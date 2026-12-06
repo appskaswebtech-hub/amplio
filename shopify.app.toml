@@ -2,7 +2,7 @@
 
 client_id = "ae494d3f37a71952b4eb467c505969da"
 name = "Amplio-test"
-application_url = "https://optimize-precision-simpson-subsequently.trycloudflare.com"
+application_url = "https://amplio.onrender.com"
 embedded = true
 
 [webhooks]
@@ -34,7 +34,11 @@ api_version = "2027-01"
 scopes = "read_customers,read_orders,read_products,write_app_proxy,write_discounts,write_order_edits,write_orders"
 
 [auth]
-redirect_urls = [ "https://optimize-precision-simpson-subsequently.trycloudflare.com/api/auth" ]
+redirect_urls = [
+  "https://amplio.onrender.com/auth/callback",
+  "https://amplio.onrender.com/auth/shopify/callback",
+  "https://amplio.onrender.com/api/auth/callback"
+]
 
 [build]
 automatically_update_urls_on_dev = true
@@ -43,6 +47,14 @@ automatically_update_urls_on_dev = true
 #   https://<store>/apps/track  →  <app url>/proxy  (app/routes/proxy.tsx)
 # `npm run dev` rewrites the host to the tunnel URL automatically.
 [app_proxy]
-url = "https://optimize-precision-simpson-subsequently.trycloudflare.com/proxy"
+url = "https://amplio.onrender.com/proxy"
 subpath = "track"
 prefix = "apps"
+
+# Storefront network access (required from Dec 8, 2026 for apps with an app proxy).
+# The tracking page is served from the store's own domain through the app proxy
+# and only shows Shopify-hosted images, so it calls no external servers.
+# Carrier "Track with carrier" links go to many different hosts; they're left
+# out on purpose (customers see Shopify's exit notice before leaving).
+[network_access]
+allowed_sources = []

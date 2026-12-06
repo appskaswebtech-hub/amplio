@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ActionFunctionArgs, HeadersFunction, LoaderFunctionArgs } from "react-router";
+import { StateSaveBar, useResyncOnLoad } from "../components/state-save-bar";
 import { Form, useActionData, useLoaderData } from "react-router";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
@@ -144,8 +145,8 @@ export default function CheckoutSettings() {
   const [countries, setCountries] = useState<Row[]>(toRows(d.freeShipping.countries));
   const [currencies, setCurrencies] = useState<Row[]>(toRows(d.freeShipping.currencies));
   const [hidden, setHidden] = useState<Row[]>(d.freeShipping.hidden.map((code) => ({ code, threshold: "" })));
-  const hiddenInput = useRef<HTMLInputElement>(null);
-  const first = useRef(true);
+  const formRef = useRef<HTMLFormElement>(null);
+  const [autoRefund, setAutoRefund] = useState(d.autoRefundShipping);
 
   useEffect(() => {
     if (result) shopify.toast.show(result.message, { isError: !result.ok });
@@ -156,14 +157,13 @@ export default function CheckoutSettings() {
     currencies: fromRows(currencies),
     hidden: hidden.map((h) => h.code).filter(Boolean),
   });
-  // Rows live in React state; tell the save bar the form changed.
-  useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
-    hiddenInput.current?.dispatchEvent(new Event("change", { bubbles: true }));
-  }, [value]);
+  // What's saved, in the same shape as `value`.
+  const saved = JSON.stringify({
+    countries: fromRows(toRows(d.freeShipping.countries)),
+    currencies: fromRows(toRows(d.freeShipping.currencies)),
+    hidden: d.freeShipping.hidden,
+  });
+  const dirty = value !== saved || autoRefund !== d.autoRefundShipping;
 
   const region = (code: string) => {
     try {
@@ -177,12 +177,15 @@ export default function CheckoutSettings() {
     setCountries(toRows(d.freeShipping.countries));
     setCurrencies(toRows(d.freeShipping.currencies));
     setHidden(d.freeShipping.hidden.map((code) => ({ code, threshold: "" })));
+    setAutoRefund(d.autoRefundShipping);
   }
+  useResyncOnLoad(d, reset);
 
   return (
-    <Form method="post" data-save-bar data-discard-confirmation onReset={reset}>
+    <Form method="post" ref={formRef}>
+      <StateSaveBar id="checkout-save-bar" dirty={dirty} onSave={() => formRef.current?.requestSubmit()} onDiscard={reset} />
       <style>{STYLE}</style>
-      <input type="hidden" name="freeShipping" value={value} ref={hiddenInput} />
+      <input type="hidden" name="freeShipping" value={value} />
       <s-stack gap="base">
         <SettingsHeading>Checkout - Free Shipping Bar</SettingsHeading>
 
@@ -200,7 +203,8 @@ export default function CheckoutSettings() {
           <s-checkbox
             name="autoRefundShipping"
             label="Auto-refund shipping when an add crosses the free-shipping threshold"
-            defaultChecked={d.autoRefundShipping}
+            checked={autoRefund}
+            onChange={(e) => setAutoRefund((e.currentTarget as unknown as { checked: boolean }).checked)}
           />
           <s-text color="subdued">
             Store credit automatically falls back to the original payment method when store credit is not enabled on the

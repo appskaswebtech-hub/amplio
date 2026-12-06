@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ActionFunctionArgs, HeadersFunction, LoaderFunctionArgs } from "react-router";
+import { StateSaveBar, useResyncOnLoad } from "../components/state-save-bar";
 import { Form, useActionData, useLoaderData } from "react-router";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
@@ -44,20 +45,12 @@ export default function CustomizeSettings() {
   const result = useActionData<typeof action>();
   const shopify = useAppBridge();
   const [color, setColor] = useState(d.brandColor);
-  const hidden = useRef<HTMLInputElement>(null);
-  const first = useRef(true);
+  const formRef = useRef<HTMLFormElement>(null);
+  useResyncOnLoad(d.brandColor, setColor);
 
   useEffect(() => {
     if (result) shopify.toast.show(result.message, { isError: !result.ok });
   }, [result, shopify]);
-  // The picker isn't a form field; tell the save bar when the color changes.
-  useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
-    hidden.current?.dispatchEvent(new Event("change", { bubbles: true }));
-  }, [color]);
 
   const preset = PRESETS.find((p) => p.hex === color.toLowerCase());
   const pick = (hex: string) => {
@@ -66,9 +59,15 @@ export default function CustomizeSettings() {
   };
 
   return (
-    <Form method="post" data-save-bar data-discard-confirmation onReset={() => setColor(d.brandColor)}>
+    <Form method="post" ref={formRef}>
+      <StateSaveBar
+        id="customize-save-bar"
+        dirty={color.toLowerCase() !== d.brandColor.toLowerCase()}
+        onSave={() => formRef.current?.requestSubmit()}
+        onDiscard={() => setColor(d.brandColor)}
+      />
       <style>{STYLE}</style>
-      <input type="hidden" name="brandColor" value={color} ref={hidden} />
+      <input type="hidden" name="brandColor" value={color} />
       <s-stack gap="base">
         <SettingsHeading>Customize</SettingsHeading>
         <SettingsCard

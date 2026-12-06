@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ActionFunctionArgs, HeadersFunction, LoaderFunctionArgs } from "react-router";
+import { StateSaveBar, useResyncOnLoad } from "../components/state-save-bar";
 import { Form, useActionData, useLoaderData } from "react-router";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
@@ -58,8 +59,8 @@ export default function AnalyticsSettings() {
   const result = useActionData<typeof action>();
   const shopify = useAppBridge();
   const [costs, setCosts] = useState<SupportCosts>(d.costs);
-  const hidden = useRef<HTMLInputElement>(null);
-  const first = useRef(true);
+  const formRef = useRef<HTMLFormElement>(null);
+  useResyncOnLoad(d.costs, setCosts);
   const symbol =
     new Intl.NumberFormat(undefined, { style: "currency", currency: d.currency, currencyDisplay: "narrowSymbol" })
       .formatToParts(0)
@@ -69,13 +70,7 @@ export default function AnalyticsSettings() {
     if (result) shopify.toast.show(result.message, { isError: !result.ok });
   }, [result, shopify]);
   const value = JSON.stringify(costs);
-  useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
-    hidden.current?.dispatchEvent(new Event("change", { bubbles: true }));
-  }, [value]);
+  const dirty = value !== JSON.stringify(d.costs);
 
   const num = (s: string) => {
     const n = Number(s.replace(",", "."));
@@ -85,9 +80,10 @@ export default function AnalyticsSettings() {
     setCosts((c) => ({ ...c, types: { ...c.types, [k]: { ...c.types[k], ...patch } } }));
 
   return (
-    <Form method="post" data-save-bar data-discard-confirmation onReset={() => setCosts(d.costs)}>
+    <Form method="post" ref={formRef}>
+      <StateSaveBar id="analytics-save-bar" dirty={dirty} onSave={() => formRef.current?.requestSubmit()} onDiscard={() => setCosts(d.costs)} />
       <style>{STYLE}</style>
-      <input type="hidden" name="supportCosts" value={value} ref={hidden} />
+      <input type="hidden" name="supportCosts" value={value} />
       <s-stack gap="base">
         <SettingsHeading>Analytics</SettingsHeading>
         <SettingsCard

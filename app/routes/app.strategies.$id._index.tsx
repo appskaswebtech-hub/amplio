@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ActionFunctionArgs, HeadersFunction, LoaderFunctionArgs } from "react-router";
+import { StateSaveBar, useResyncOnLoad } from "../components/state-save-bar";
 import { Form, redirect, useActionData, useFetcher, useLoaderData, useNavigation, useSubmit } from "react-router";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
@@ -491,33 +492,17 @@ export default function StrategyEditor() {
   const [marketSearch, setMarketSearch] = useState("");
   const [audienceDraft, setAudienceDraft] = useState<"ALL" | "SPEND">("ALL");
   const [spendDraft, setSpendDraft] = useState("");
-  const hidden = useRef<HTMLInputElement>(null);
-  const first = useRef(true);
+  const formRef = useRef<HTMLFormElement>(null);
 
   const set = <K extends keyof StrategyForm>(k: K, v: StrategyForm[K]) => setF((p) => ({ ...p, [k]: v }));
   const value = JSON.stringify(f);
 
-  // State lives in React; tell the save bar the form changed.
-  useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
-    hidden.current?.dispatchEvent(new Event("change", { bubbles: true }));
-  }, [value]);
   useEffect(() => {
     if (result?.message) shopify.toast.show(result.message, { isError: !result.ok });
   }, [result, shopify]);
   // After a save the loader returns the stored values (e.g. status may become Scheduled).
-  const loaded = JSON.stringify(d.form);
-  const lastLoaded = useRef(loaded);
-  useEffect(() => {
-    if (loaded !== lastLoaded.current) {
-      lastLoaded.current = loaded;
-      first.current = true;
-      setF(d.form);
-    }
-  }, [loaded, d.form]);
+  useResyncOnLoad(d.form, setF);
+  const dirty = value !== JSON.stringify(d.form);
 
   const money = (n: number) => formatMoney(n, d.currency);
   const open = (id: string) => (document.getElementById(id) as (HTMLElement & { showOverlay?: () => void }) | null)?.showOverlay?.();
@@ -658,8 +643,9 @@ export default function StrategyEditor() {
         Delete strategy
       </s-button>
 
-      <Form method="post" data-save-bar data-discard-confirmation onReset={() => setF(d.form)}>
-        <input type="hidden" name="data" value={value} ref={hidden} />
+      <StateSaveBar id="strategy-save-bar" dirty={dirty} onSave={() => formRef.current?.requestSubmit()} onDiscard={() => setF(d.form)} />
+      <Form method="post" ref={formRef}>
+        <input type="hidden" name="data" value={value} />
         <div className="pp-ed">
           <div className="pp-ed-grid">
             <s-stack gap="base">
