@@ -1,0 +1,72 @@
+import jwt from "jsonwebtoken";
+
+/**
+ * Helpers for the post-purchase (checkout_post_purchase) extension endpoints.
+ * Those requests are not signed with an App Bridge session token. Instead the
+ * extension forwards `inputData.token`, a JWT Shopify signs with the app secret.
+ */
+
+export const CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Max-Age": "7200",
+};
+
+export function json(data: unknown, init: ResponseInit = {}) {
+  return new Response(JSON.stringify(data), {
+    ...init,
+    headers: { "Content-Type": "application/json", ...CORS_HEADERS, ...init.headers },
+  });
+}
+
+export function preflight(request: Request) {
+  if (request.method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: CORS_HEADERS });
+  }
+  return json({ error: "Method not allowed" }, { status: 405 });
+}
+
+interface PostPurchaseClaims {
+  dest?: string;
+  input_data?: {
+    shop?: { domain?: string };
+    initialPurchase?: { referenceId?: string };
+  };
+}
+
+/** Verifies the Shopify-signed token and returns the shop domain it is for. */
+export function verifyPostPurchaseToken(request: Request) {
+  const header = request.headers.get("Authorization") || "";
+  const token = header.replace(/^Bearer\s+/i, "");
+  if (!token) throw json({ error: "Missing token" }, { status: 401 });
+
+  let claims: PostPurchaseClaims;
+  try {
+    claims = jwt.verify(token, process.env.SHOPIFY_API_SECRET || "") as PostPurchaseClaims;
+  } catch {
+    throw json({ error: "Invalid token" }, { status: 401 });
+  }
+
+  const shop = (claims.input_data?.shop?.domain || claims.dest || "").replace(
+    /^https?:\/\//,
+    "",
+  );
+  if (!shop) throw json({ error: "Token has no shop" }, { status: 401 });
+
+  return { shop, referenceId: claims.input_data?.initialPurchase?.referenceId };
+}
+
+/** Signs the changeset that `applyChangeset` sends to Shopify. */
+export function signChangeset(referenceId: string, changes: unknown[]) {
+  return jwt.sign(
+    {
+      iss: process.env.SHOPIFY_API_KEY,
+      jti: crypto.randomUUID(),
+      iat: Date.now(),
+      sub: referenceId,
+      changes,
+    },
+    process.env.SHOPIFY_API_SECRET || "",
+  );
+}

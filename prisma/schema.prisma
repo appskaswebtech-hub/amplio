@@ -1,0 +1,284 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// SQLite is fine for development. For production switch the provider to
+// "postgresql" or "mysql" and set url = env("DATABASE_URL").
+datasource db {
+  provider = "sqlite"
+  url      = "file:dev.sqlite"
+}
+
+model Session {
+  id                  String    @id
+  shop                String
+  state               String
+  isOnline            Boolean   @default(false)
+  scope               String?
+  expires             DateTime?
+  accessToken         String
+  userId              BigInt?
+  firstName           String?
+  lastName            String?
+  email               String?
+  accountOwner        Boolean   @default(false)
+  locale              String?
+  collaborator        Boolean?  @default(false)
+  emailVerified       Boolean?  @default(false)
+  refreshToken        String?
+  refreshTokenExpires DateTime?
+}
+
+/// One row per shop. Everything the merchant configures outside of offers.
+model ShopSettings {
+  id   String @id @default(cuid())
+  shop String @unique
+
+  // Post-purchase upsell
+  upsellEnabled Boolean @default(true)
+
+  // Thank-you page
+  thankYouEnabled      Boolean @default(true)
+  surveyEnabled        Boolean @default(true)
+  surveyQuestion       String  @default("How did you hear about us?")
+  surveyOptions        String  @default("[\"Instagram\",\"Facebook\",\"Google search\",\"Friend or family\",\"YouTube\",\"Other\"]")
+  rewardEnabled        Boolean @default(false)
+  rewardHeading        String  @default("A gift for your next order")
+  rewardCode           String  @default("")
+  rewardText           String  @default("Use this code on your next purchase.")
+  recommendEnabled     Boolean @default(false)
+  recommendHeading     String  @default("You may also like")
+  recommendProductIds  String  @default("[]")
+
+  // Thank-you page upsell: customer picks items and checks out a new order
+  // with an automatic discount code.
+  tyUpsellEnabled      Boolean @default(false)
+  tyUpsellHeading      String  @default("Your new order is on the way!")
+  tyUpsellSubheading   String  @default("Why not add a few more picks?")
+  tyUpsellButtonText   String  @default("Add to new order")
+  tyUpsellProductIds   String  @default("[]")
+  tyUpsellDiscount     Int     @default(10)
+  tyUpsellDiscountId   String  @default("")
+  tyUpsellDiscountCode String  @default("")
+  tyUpsellSyncedKey    String  @default("")
+  tyUpsellCompact      Boolean @default(false) // tighter cards
+  tyUpsellFillBestSellers Boolean @default(true) // top up the grid with best sellers
+
+  // Customer self-serve order editing
+  editEnabled          Boolean @default(true)
+  editWindowMinutes    Int     @default(60)
+  allowAddressChange   Boolean @default(true)
+  allowQuantityChange  Boolean @default(true)
+  allowCancel          Boolean @default(true)
+  allowContactChange   Boolean @default(true)
+  allowVariantSwap     Boolean @default(true)
+  allowDiscountCode    Boolean @default(false)
+  allowPickupChange    Boolean @default(false)
+  blockOrder           String  @default("[]") // JSON array of block keys (App blocks page)
+
+  // Forgotten discount code recovery
+  discountMaxCredit    Float?            // absolute cap in shop currency, null = no cap
+  discountMaxPercent   Int?              // cap as % of order subtotal, null = no cap
+  discountExcludedCodes String @default("") // one code per line, never honoured
+  discountRefundMethod String  @default("STORE_CREDIT") // STORE_CREDIT | ORIGINAL_PAYMENT
+
+  // Cancellation: offer a gift card (order value + bonus) instead of a refund
+  cancelGiftCardBonus  Float?            // bonus in shop currency, null = no offer
+
+  // Webshipper integration (pickup point changes)
+  webshipperAccount    String  @default("")
+  webshipperToken      String  @default("") // AES-256-GCM encrypted, never sent to the browser
+  webshipperCheckedAt  DateTime?
+
+  // Dashboard setup guide: when the checkout blocks last loaded in a real store
+  thankYouSeenAt       DateTime?
+  orderStatusSeenAt    DateTime?
+  welcomeDismissed     Boolean @default(false)
+  supportCostPerEdit   Float   @default(5) // shop currency, for "Support Cost Savings"
+
+  // Settings → General
+  contactName          String  @default("")
+  contactEmail         String  @default("")
+  supportEmail         String  @default("")
+  supportPhone         String  @default("")
+  slackWebhookUrl      String  @default("") // AES-256-GCM encrypted
+  notifyOnEdit         Boolean @default(true)
+  notifyOnCancel       Boolean @default(true)
+
+  // Settings → Post-Purchase Editing
+  timeWindows          String  @default("[]") // JSON [{from:"HH:MM",to:"HH:MM",minutes}]
+  noEditCountries      String  @default("[]") // JSON ["US", ...]
+  noHoldChannels       String  @default("[]") // JSON order sourceName values
+  lockTags             String  @default("[]") // JSON ["B2G", ...]
+  lockAttributes       String  @default("[]") // JSON [{name,value}]
+  postEditPayment      String  @default("REDIRECT") // REDIRECT | INLINE
+  fulfillmentHold      Boolean @default(false)
+  productExclusions    String  @default("[]") // JSON [{id,title}]
+  recommendMatching    Boolean @default(false)
+  hideFreeItems        Boolean @default(false)
+
+  // Settings → Checkout (free shipping bar)
+  freeShipping         String  @default("{}") // JSON {countries:[{code,threshold}],currencies:[{code,threshold}],hidden:[code]}
+  autoRefundShipping   Boolean @default(false)
+
+  // Settings → Analytics
+  supportCosts         String  @default("{}") // JSON {types:{ADDRESS:{on,minutes,cost}},wismoRate,wismoCost}
+
+  // Strategies → global settings
+  globalDiscount       Float?  // % applied when a strategy has no discount of its own
+  productDiscounts     String  @default("[]") // JSON [{id,title,percent}]
+
+  // Tracking page
+  trackingEnabled      Boolean @default(true)
+  trackingHeading      String  @default("Track your order")
+  brandColor           String  @default("#2563eb")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+/// A post-purchase upsell offer shown right after checkout.
+model Offer {
+  id   String @id @default(cuid())
+  shop String
+
+  title         String
+  headline      String  @default("Wait! Add this to your order")
+  description   String  @default("")
+  buttonText    String  @default("Pay now")
+
+  productId     String
+  variantId     String
+  productTitle  String
+  productImage  String?
+
+  discountType  String  @default("PERCENTAGE") // PERCENTAGE | FIXED_AMOUNT
+  discountValue Float   @default(10)
+
+  triggerType       String @default("ALL") // ALL | PRODUCTS | MIN_TOTAL
+  triggerProductIds String @default("[]")  // JSON array of product GIDs
+  minOrderTotal     Float  @default(0)
+
+  priority Int     @default(0)
+  active   Boolean @default(true) // kept in sync with status (true only when ACTIVE)
+
+  // Strategies page
+  status     String    @default("ACTIVE") // ACTIVE | DRAFT | SCHEDULED | ARCHIVED
+  placements String    @default("[\"POST_PURCHASE\"]") // JSON: POST_PURCHASE | THANK_YOU | ORDER_STATUS | CHECKOUT
+  market     String    @default("ALL") // ALL or a country code, e.g. DK
+  startsAt   DateTime? // SCHEDULED strategies go live at this time
+  endsAt     DateTime? // paused automatically after this time
+  scheduleTz String    @default("") // IANA zone the schedule was entered in
+
+  // Strategy editor
+  buildMode        String @default("ADVANCED") // ADVANCED | GUIDED
+  conditions       String @default("[]") // JSON [{type:"ORDER_TOTAL",op,amount,group}|{type:"PRODUCTS",ids,titles,group}]; [] = everyone
+  modules          String @default("[]") // JSON [{productId,variantId,title,image,price}], first match not in the order is offered
+  discountCode     String @default("") // name customers see
+  stackWithSale    Boolean @default(false) // true = discount on top of a sale price, false = never discount twice
+  buyQty           Int     @default(1) // Buy X, get Y
+  getQty           Int     @default(1)
+  getPercent       Float   @default(100) // % off the Y items (100 = free)
+  maxQuantity      Int?   // per order, null = no limit
+  offerBehavior    String @default("RESHOW") // RESHOW | FALLBACK | NONE
+  fallbackOfferId  String @default("")
+  countdownMinutes Int?   // one-click timer, null = no timer
+  productSelection String @default("FIRST") // FIRST | GRID
+  freeShippingPick String @default("ANY") // SELECTED | ANY
+
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+  events    OfferEvent[]
+
+  @@index([shop, active])
+}
+
+model OfferEvent {
+  id        String   @id @default(cuid())
+  shop      String
+  offerId   String
+  offer     Offer    @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  type      String // VIEW | ACCEPT | DECLINE
+  orderRef  String?
+  revenue   Float    @default(0)
+  orderTotal Float   @default(0) // original order total, for "Upsell vs. AOV"
+  createdAt DateTime @default(now())
+
+  @@index([shop, type, createdAt])
+  @@index([offerId])
+}
+
+model SurveyResponse {
+  id        String   @id @default(cuid())
+  shop      String
+  orderId   String
+  answer    String
+  createdAt DateTime @default(now())
+
+  @@unique([shop, orderId])
+  @@index([shop, createdAt])
+}
+
+/// Audit log of edits customers made to their own orders.
+model OrderEditLog {
+  id        String   @id @default(cuid())
+  shop      String
+  orderId   String
+  orderName String
+  action    String // ADDRESS | QUANTITY | CANCEL
+  details   String   @default("")
+  createdAt DateTime @default(now())
+
+  @@index([shop, createdAt])
+}
+
+/// Thank-you page upsell: a customer opened checkout for the picked items.
+model ThankYouUpsellEvent {
+  id        String   @id @default(cuid())
+  shop      String
+  type      String // CLICK
+  orderRef  String?
+  items     Int      @default(0)
+  value     Float    @default(0)
+  createdAt DateTime @default(now())
+
+  @@index([shop, createdAt])
+}
+
+// One storefront tracking-page lookup (Analytics → Tracking). No customer data.
+model TrackingLookup {
+  id        String   @id @default(cuid())
+  shop      String
+  found     Boolean
+  status    String   @default("") // fulfillment status of the found order
+  createdAt DateTime @default(now())
+
+  @@index([shop, createdAt])
+}
+
+/// Strategies → Create split test. Variant B is a copy of the strategy
+/// (an Offer kept in DRAFT); HOLDOUT tests show no offer to part of the orders.
+model SplitTest {
+  id         String    @id @default(cuid())
+  shop       String
+  name       String
+  hypothesis String    @default("")
+  type       String    @default("AB") // AB | HOLDOUT
+  strategyId String // Offer id of the control (A)
+  variantId  String    @default("") // Offer id of Variant B (AB only)
+  split      Int       @default(50) // % of orders that see Variant B / the holdout
+  metric     String    @default("CONVERSION") // CONVERSION | RPV | AOV
+  winnerMode String    @default("MANUAL") // MANUAL | AUTO_SIG | AUTO_DATE
+  winnerDate DateTime?
+  status     String    @default("DRAFT") // DRAFT | RUNNING | ENDED
+  winner     String    @default("") // A | B | HOLDOUT
+  startedAt  DateTime?
+  endedAt    DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([shop, status])
+}

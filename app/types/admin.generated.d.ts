@@ -1,0 +1,285 @@
+/* eslint-disable eslint-comments/disable-enable-pair */
+/* eslint-disable eslint-comments/no-unlimited-disable */
+/* eslint-disable */
+import type * as AdminTypes from './admin.types.js';
+
+export type CustomerOrderForEditQueryVariables = AdminTypes.Exact<{
+  id: AdminTypes.Scalars['ID']['input'];
+}>;
+
+
+export type CustomerOrderForEditQuery = { order?: AdminTypes.Maybe<(
+    Pick<AdminTypes.Order, 'id' | 'name' | 'createdAt' | 'cancelledAt' | 'displayFulfillmentStatus' | 'email' | 'sourceName' | 'tags'>
+    & { customAttributes: Array<Pick<AdminTypes.Attribute, 'key' | 'value'>>, customer?: AdminTypes.Maybe<Pick<AdminTypes.Customer, 'id'>>, shippingAddress?: AdminTypes.Maybe<Pick<AdminTypes.MailingAddress, 'firstName' | 'lastName' | 'address1' | 'address2' | 'city' | 'province' | 'provinceCode' | 'zip' | 'country' | 'phone' | 'countryCodeV2'>>, lineItems: { nodes: Array<(
+        Pick<AdminTypes.LineItem, 'id' | 'title' | 'variantTitle' | 'currentQuantity'>
+        & { originalUnitPriceSet: { shopMoney: Pick<AdminTypes.MoneyV2, 'amount'> }, image?: AdminTypes.Maybe<Pick<AdminTypes.Image, 'url'>> }
+      )> } }
+  )>, shop: Pick<AdminTypes.Shop, 'ianaTimezone'> };
+
+export type CustomerUpdateShippingMutationVariables = AdminTypes.Exact<{
+  input: AdminTypes.OrderInput;
+}>;
+
+
+export type CustomerUpdateShippingMutation = { orderUpdate?: AdminTypes.Maybe<{ order?: AdminTypes.Maybe<Pick<AdminTypes.Order, 'id'>>, userErrors: Array<Pick<AdminTypes.UserError, 'field' | 'message'>> }> };
+
+export type CustomerEditBeginMutationVariables = AdminTypes.Exact<{
+  id: AdminTypes.Scalars['ID']['input'];
+}>;
+
+
+export type CustomerEditBeginMutation = { orderEditBegin?: AdminTypes.Maybe<{ calculatedOrder?: AdminTypes.Maybe<(
+      Pick<AdminTypes.CalculatedOrder, 'id'>
+      & { lineItems: { nodes: Array<Pick<AdminTypes.CalculatedLineItem, 'id' | 'quantity'>> } }
+    )>, userErrors: Array<Pick<AdminTypes.UserError, 'field' | 'message'>> }> };
+
+export type CustomerEditSetQtyMutationVariables = AdminTypes.Exact<{
+  id: AdminTypes.Scalars['ID']['input'];
+  lineItemId: AdminTypes.Scalars['ID']['input'];
+  quantity: AdminTypes.Scalars['Int']['input'];
+}>;
+
+
+export type CustomerEditSetQtyMutation = { orderEditSetQuantity?: AdminTypes.Maybe<{ calculatedOrder?: AdminTypes.Maybe<Pick<AdminTypes.CalculatedOrder, 'id'>>, userErrors: Array<Pick<AdminTypes.UserError, 'field' | 'message'>> }> };
+
+export type CustomerEditCommitMutationVariables = AdminTypes.Exact<{
+  id: AdminTypes.Scalars['ID']['input'];
+}>;
+
+
+export type CustomerEditCommitMutation = { orderEditCommit?: AdminTypes.Maybe<{ order?: AdminTypes.Maybe<Pick<AdminTypes.Order, 'id'>>, userErrors: Array<Pick<AdminTypes.UserError, 'field' | 'message'>> }> };
+
+export type CustomerCancelOrderMutationVariables = AdminTypes.Exact<{
+  orderId: AdminTypes.Scalars['ID']['input'];
+  staffNote?: AdminTypes.InputMaybe<AdminTypes.Scalars['String']['input']>;
+}>;
+
+
+export type CustomerCancelOrderMutation = { orderCancel?: AdminTypes.Maybe<{ job?: AdminTypes.Maybe<Pick<AdminTypes.Job, 'id'>>, orderCancelUserErrors: Array<Pick<AdminTypes.OrderCancelUserError, 'field' | 'message' | 'code'>> }> };
+
+export type RecommendationProductsQueryVariables = AdminTypes.Exact<{
+  ids: Array<AdminTypes.Scalars['ID']['input']> | AdminTypes.Scalars['ID']['input'];
+}>;
+
+
+export type RecommendationProductsQuery = { shop: Pick<AdminTypes.Shop, 'currencyCode'>, nodes: Array<AdminTypes.Maybe<(
+    Pick<AdminTypes.Product, 'id' | 'title' | 'handle' | 'status' | 'onlineStoreUrl'>
+    & { featuredMedia?: AdminTypes.Maybe<{ preview?: AdminTypes.Maybe<{ image?: AdminTypes.Maybe<Pick<AdminTypes.Image, 'url'>> }> }>, priceRangeV2: { minVariantPrice: Pick<AdminTypes.MoneyV2, 'amount' | 'currencyCode'> } }
+  )>> };
+
+export type ThankYouUpsellDiscountDeleteMutationVariables = AdminTypes.Exact<{
+  id: AdminTypes.Scalars['ID']['input'];
+}>;
+
+
+export type ThankYouUpsellDiscountDeleteMutation = { discountCodeDelete?: AdminTypes.Maybe<(
+    Pick<AdminTypes.DiscountCodeDeletePayload, 'deletedCodeDiscountId'>
+    & { userErrors: Array<Pick<AdminTypes.DiscountUserError, 'field' | 'message'>> }
+  )> };
+
+export type ThankYouUpsellDiscountCreateMutationVariables = AdminTypes.Exact<{
+  discount: AdminTypes.DiscountCodeBasicInput;
+}>;
+
+
+export type ThankYouUpsellDiscountCreateMutation = { discountCodeBasicCreate?: AdminTypes.Maybe<{ codeDiscountNode?: AdminTypes.Maybe<Pick<AdminTypes.DiscountCodeNode, 'id'>>, userErrors: Array<Pick<AdminTypes.DiscountUserError, 'field' | 'message'>> }> };
+
+export type ThankYouUpsellProductsQueryVariables = AdminTypes.Exact<{
+  ids: Array<AdminTypes.Scalars['ID']['input']> | AdminTypes.Scalars['ID']['input'];
+}>;
+
+
+export type ThankYouUpsellProductsQuery = { shop: Pick<AdminTypes.Shop, 'currencyCode'>, nodes: Array<AdminTypes.Maybe<(
+    Pick<AdminTypes.Product, 'id' | 'title' | 'status'>
+    & { featuredMedia?: AdminTypes.Maybe<{ preview?: AdminTypes.Maybe<{ image?: AdminTypes.Maybe<Pick<AdminTypes.Image, 'url'>> }> }>, variants: { nodes: Array<Pick<AdminTypes.ProductVariant, 'id' | 'title' | 'price' | 'availableForSale'>> } }
+  )>> };
+
+export type UpsellBestSellersQueryVariables = AdminTypes.Exact<{
+  after?: AdminTypes.InputMaybe<AdminTypes.Scalars['String']['input']>;
+  query?: AdminTypes.InputMaybe<AdminTypes.Scalars['String']['input']>;
+}>;
+
+
+export type UpsellBestSellersQuery = { orders: { pageInfo: Pick<AdminTypes.PageInfo, 'hasNextPage' | 'endCursor'>, nodes: Array<{ lineItems: { nodes: Array<(
+          Pick<AdminTypes.LineItem, 'quantity'>
+          & { product?: AdminTypes.Maybe<Pick<AdminTypes.Product, 'id'>> }
+        )> } }> } };
+
+export type PostPurchaseVariantQueryVariables = AdminTypes.Exact<{
+  id: AdminTypes.Scalars['ID']['input'];
+}>;
+
+
+export type PostPurchaseVariantQuery = { productVariant?: AdminTypes.Maybe<(
+    Pick<AdminTypes.ProductVariant, 'id' | 'title' | 'price' | 'compareAtPrice' | 'availableForSale'>
+    & { image?: AdminTypes.Maybe<Pick<AdminTypes.Image, 'url'>>, product: (
+      Pick<AdminTypes.Product, 'title'>
+      & { featuredMedia?: AdminTypes.Maybe<{ preview?: AdminTypes.Maybe<{ image?: AdminTypes.Maybe<Pick<AdminTypes.Image, 'url'>> }> }> }
+    ) }
+  )> };
+
+export type SignChangesetVariantQueryVariables = AdminTypes.Exact<{
+  id: AdminTypes.Scalars['ID']['input'];
+}>;
+
+
+export type SignChangesetVariantQuery = { productVariant?: AdminTypes.Maybe<Pick<AdminTypes.ProductVariant, 'price' | 'compareAtPrice'>> };
+
+export type DashboardShopQueryVariables = AdminTypes.Exact<{ [key: string]: never; }>;
+
+
+export type DashboardShopQuery = { shop: (
+    Pick<AdminTypes.Shop, 'currencyCode'>
+    & { primaryDomain: Pick<AdminTypes.Domain, 'host'> }
+  ) };
+
+export type AnalyticsOrdersQueryVariables = AdminTypes.Exact<{
+  after?: AdminTypes.InputMaybe<AdminTypes.Scalars['String']['input']>;
+  query?: AdminTypes.InputMaybe<AdminTypes.Scalars['String']['input']>;
+}>;
+
+
+export type AnalyticsOrdersQuery = { orders: { pageInfo: Pick<AdminTypes.PageInfo, 'hasNextPage' | 'endCursor'>, nodes: Array<Pick<AdminTypes.Order, 'createdAt'>> } };
+
+export type AnalyticsShopQueryVariables = AdminTypes.Exact<{ [key: string]: never; }>;
+
+
+export type AnalyticsShopQuery = { shop: (
+    Pick<AdminTypes.Shop, 'currencyCode'>
+    & { primaryDomain: Pick<AdminTypes.Domain, 'host'> }
+  ) };
+
+export type BlockShopQueryVariables = AdminTypes.Exact<{ [key: string]: never; }>;
+
+
+export type BlockShopQuery = { shop: Pick<AdminTypes.Shop, 'currencyCode'> };
+
+export type SettingsGeneralShopQueryVariables = AdminTypes.Exact<{ [key: string]: never; }>;
+
+
+export type SettingsGeneralShopQuery = { shop: Pick<AdminTypes.Shop, 'name' | 'currencyCode' | 'ianaTimezone' | 'timezoneOffset'> };
+
+export type SettingsAnalyticsShopQueryVariables = AdminTypes.Exact<{ [key: string]: never; }>;
+
+
+export type SettingsAnalyticsShopQuery = { shop: Pick<AdminTypes.Shop, 'currencyCode'> };
+
+export type SettingsCheckoutShopQueryVariables = AdminTypes.Exact<{ [key: string]: never; }>;
+
+
+export type SettingsCheckoutShopQuery = { shop: (
+    Pick<AdminTypes.Shop, 'currencyCode' | 'shipsToCountries'>
+    & { currencySettings: { nodes: Array<Pick<AdminTypes.CurrencySetting, 'currencyCode' | 'enabled'>> } }
+  ) };
+
+export type SettingsChannelsQueryVariables = AdminTypes.Exact<{
+  after?: AdminTypes.InputMaybe<AdminTypes.Scalars['String']['input']>;
+  query?: AdminTypes.InputMaybe<AdminTypes.Scalars['String']['input']>;
+}>;
+
+
+export type SettingsChannelsQuery = { orders: { pageInfo: Pick<AdminTypes.PageInfo, 'hasNextPage' | 'endCursor'>, nodes: Array<(
+      Pick<AdminTypes.Order, 'sourceName'>
+      & { app?: AdminTypes.Maybe<Pick<AdminTypes.OrderApp, 'name'>> }
+    )> } };
+
+export type SettingsTimezoneQueryVariables = AdminTypes.Exact<{ [key: string]: never; }>;
+
+
+export type SettingsTimezoneQuery = { shop: Pick<AdminTypes.Shop, 'ianaTimezone'> };
+
+export type SettingsTrackingShopQueryVariables = AdminTypes.Exact<{ [key: string]: never; }>;
+
+
+export type SettingsTrackingShopQuery = { shop: { primaryDomain: Pick<AdminTypes.Domain, 'host'> } };
+
+export type PlanVolumeQueryVariables = AdminTypes.Exact<{
+  query?: AdminTypes.InputMaybe<AdminTypes.Scalars['String']['input']>;
+}>;
+
+
+export type PlanVolumeQuery = { ordersCount?: AdminTypes.Maybe<Pick<AdminTypes.Count, 'count'>> };
+
+export type SplitTestShopQueryVariables = AdminTypes.Exact<{ [key: string]: never; }>;
+
+
+export type SplitTestShopQuery = { shop: Pick<AdminTypes.Shop, 'currencyCode'> };
+
+export type StrategyEditorShopQueryVariables = AdminTypes.Exact<{ [key: string]: never; }>;
+
+
+export type StrategyEditorShopQuery = { shop: Pick<AdminTypes.Shop, 'currencyCode' | 'shipsToCountries' | 'ianaTimezone'> };
+
+export type StrategyModulePricesQueryVariables = AdminTypes.Exact<{
+  ids: Array<AdminTypes.Scalars['ID']['input']> | AdminTypes.Scalars['ID']['input'];
+}>;
+
+
+export type StrategyModulePricesQuery = { nodes: Array<AdminTypes.Maybe<Pick<AdminTypes.ProductVariant, 'id' | 'price'>>> };
+
+export type StrategyAnalyticsShopQueryVariables = AdminTypes.Exact<{ [key: string]: never; }>;
+
+
+export type StrategyAnalyticsShopQuery = { shop: Pick<AdminTypes.Shop, 'currencyCode'> };
+
+export type StrategiesShopQueryVariables = AdminTypes.Exact<{ [key: string]: never; }>;
+
+
+export type StrategiesShopQuery = { shop: Pick<AdminTypes.Shop, 'currencyCode'> };
+
+export type TrackOrderQueryVariables = AdminTypes.Exact<{
+  query: AdminTypes.Scalars['String']['input'];
+}>;
+
+
+export type TrackOrderQuery = { orders: { nodes: Array<(
+      Pick<AdminTypes.Order, 'name' | 'email' | 'createdAt' | 'cancelledAt' | 'displayFinancialStatus' | 'displayFulfillmentStatus'>
+      & { totalPriceSet: { presentmentMoney: Pick<AdminTypes.MoneyV2, 'amount' | 'currencyCode'> }, shippingAddress?: AdminTypes.Maybe<Pick<AdminTypes.MailingAddress, 'city'>>, lineItems: { nodes: Array<(
+          Pick<AdminTypes.LineItem, 'title' | 'variantTitle' | 'currentQuantity'>
+          & { image?: AdminTypes.Maybe<Pick<AdminTypes.Image, 'url'>> }
+        )> }, fulfillments: Array<(
+        Pick<AdminTypes.Fulfillment, 'displayStatus' | 'estimatedDeliveryAt' | 'deliveredAt' | 'inTransitAt'>
+        & { trackingInfo: Array<Pick<AdminTypes.FulfillmentTrackingInfo, 'company' | 'number' | 'url'>> }
+      )> }
+    )> } };
+
+interface GeneratedQueryTypes {
+  "#graphql\n    query CustomerOrderForEdit($id: ID!) {\n      order(id: $id) {\n        id\n        name\n        createdAt\n        cancelledAt\n        displayFulfillmentStatus\n        email\n        sourceName\n        tags\n        customAttributes { key value }\n        customer { id }\n        shippingAddress {\n          firstName lastName address1 address2 city province provinceCode zip country phone countryCodeV2\n        }\n        lineItems(first: 50) {\n          nodes {\n            id\n            title\n            variantTitle\n            currentQuantity\n            originalUnitPriceSet { shopMoney { amount } }\n            image { url(transform: { maxWidth: 160, maxHeight: 160 }) }\n          }\n        }\n      }\n      shop { ianaTimezone }\n    }": {return: CustomerOrderForEditQuery, variables: CustomerOrderForEditQueryVariables},
+  "#graphql\n    query RecommendationProducts($ids: [ID!]!) {\n      shop { currencyCode }\n      nodes(ids: $ids) {\n        ... on Product {\n          id\n          title\n          handle\n          status\n          onlineStoreUrl\n          featuredMedia { preview { image { url } } }\n          priceRangeV2 { minVariantPrice { amount currencyCode } }\n        }\n      }\n    }": {return: RecommendationProductsQuery, variables: RecommendationProductsQueryVariables},
+  "#graphql\n    query ThankYouUpsellProducts($ids: [ID!]!) {\n      shop { currencyCode }\n      nodes(ids: $ids) {\n        ... on Product {\n          id\n          title\n          status\n          featuredMedia { preview { image { url(transform: { maxWidth: 200, maxHeight: 200 }) } } }\n          variants(first: 20) {\n            nodes { id title price availableForSale }\n          }\n        }\n      }\n    }": {return: ThankYouUpsellProductsQuery, variables: ThankYouUpsellProductsQueryVariables},
+  "#graphql\n      query UpsellBestSellers($after: String, $query: String) {\n        orders(first: 50, after: $after, query: $query, sortKey: CREATED_AT, reverse: true) {\n          pageInfo { hasNextPage endCursor }\n          nodes { lineItems(first: 10) { nodes { quantity product { id } } } }\n        }\n      }": {return: UpsellBestSellersQuery, variables: UpsellBestSellersQueryVariables},
+  "#graphql\n      query PostPurchaseVariant($id: ID!) {\n        productVariant(id: $id) {\n          id\n          title\n          price\n          compareAtPrice\n          availableForSale\n          image { url }\n          product { title featuredMedia { preview { image { url } } } }\n        }\n      }": {return: PostPurchaseVariantQuery, variables: PostPurchaseVariantQueryVariables},
+  "#graphql\n      query SignChangesetVariant($id: ID!) { productVariant(id: $id) { price compareAtPrice } }": {return: SignChangesetVariantQuery, variables: SignChangesetVariantQueryVariables},
+  "#graphql\n      query DashboardShop { shop { currencyCode primaryDomain { host } } }": {return: DashboardShopQuery, variables: DashboardShopQueryVariables},
+  "#graphql\n      query AnalyticsOrders($after: String, $query: String) {\n        orders(first: 250, after: $after, query: $query, sortKey: CREATED_AT) {\n          pageInfo { hasNextPage endCursor }\n          nodes { createdAt }\n        }\n      }": {return: AnalyticsOrdersQuery, variables: AnalyticsOrdersQueryVariables},
+  "#graphql\n      query AnalyticsShop { shop { currencyCode primaryDomain { host } } }": {return: AnalyticsShopQuery, variables: AnalyticsShopQueryVariables},
+  "#graphql\n    query BlockShop { shop { currencyCode } }": {return: BlockShopQuery, variables: BlockShopQueryVariables},
+  "#graphql\n      query SettingsGeneralShop { shop { name currencyCode ianaTimezone timezoneOffset } }": {return: SettingsGeneralShopQuery, variables: SettingsGeneralShopQueryVariables},
+  "#graphql\n      query SettingsAnalyticsShop { shop { currencyCode } }": {return: SettingsAnalyticsShopQuery, variables: SettingsAnalyticsShopQueryVariables},
+  "#graphql\n      query SettingsCheckoutShop {\n        shop { currencyCode shipsToCountries currencySettings(first: 50) { nodes { currencyCode enabled } } }\n      }": {return: SettingsCheckoutShopQuery, variables: SettingsCheckoutShopQueryVariables},
+  "#graphql\n      query SettingsChannels($after: String, $query: String) {\n        orders(first: 250, after: $after, query: $query, sortKey: CREATED_AT, reverse: true) {\n          pageInfo { hasNextPage endCursor }\n          nodes { sourceName app { name } }\n        }\n      }": {return: SettingsChannelsQuery, variables: SettingsChannelsQueryVariables},
+  "#graphql\n      query SettingsTimezone { shop { ianaTimezone } }": {return: SettingsTimezoneQuery, variables: SettingsTimezoneQueryVariables},
+  "#graphql\n      query SettingsTrackingShop { shop { primaryDomain { host } } }": {return: SettingsTrackingShopQuery, variables: SettingsTrackingShopQueryVariables},
+  "#graphql\n      query PlanVolume($query: String) { ordersCount(query: $query, limit: null) { count } }": {return: PlanVolumeQuery, variables: PlanVolumeQueryVariables},
+  "#graphql\n      query SplitTestShop { shop { currencyCode } }": {return: SplitTestShopQuery, variables: SplitTestShopQueryVariables},
+  "#graphql\n      query StrategyEditorShop { shop { currencyCode shipsToCountries ianaTimezone } }": {return: StrategyEditorShopQuery, variables: StrategyEditorShopQueryVariables},
+  "#graphql\n      query StrategyModulePrices($ids: [ID!]!) { nodes(ids: $ids) { ... on ProductVariant { id price } } }": {return: StrategyModulePricesQuery, variables: StrategyModulePricesQueryVariables},
+  "#graphql\n      query StrategyAnalyticsShop { shop { currencyCode } }": {return: StrategyAnalyticsShopQuery, variables: StrategyAnalyticsShopQueryVariables},
+  "#graphql\n      query StrategiesShop { shop { currencyCode } }": {return: StrategiesShopQuery, variables: StrategiesShopQueryVariables},
+  "#graphql\n    query TrackOrder($query: String!) {\n      orders(first: 5, query: $query) {\n        nodes {\n          name\n          email\n          createdAt\n          cancelledAt\n          displayFinancialStatus\n          displayFulfillmentStatus\n          totalPriceSet { presentmentMoney { amount currencyCode } }\n          shippingAddress { city }\n          lineItems(first: 20) {\n            nodes {\n              title\n              variantTitle\n              currentQuantity\n              image { url(transform: { maxWidth: 120, maxHeight: 120 }) }\n            }\n          }\n          fulfillments(first: 10) {\n            displayStatus\n            estimatedDeliveryAt\n            deliveredAt\n            inTransitAt\n            trackingInfo(first: 1) { company number url }\n          }\n        }\n      }\n    }": {return: TrackOrderQuery, variables: TrackOrderQueryVariables},
+}
+
+interface GeneratedMutationTypes {
+  "#graphql\n    mutation CustomerUpdateShipping($input: OrderInput!) {\n      orderUpdate(input: $input) {\n        order { id }\n        userErrors { field message }\n      }\n    }": {return: CustomerUpdateShippingMutation, variables: CustomerUpdateShippingMutationVariables},
+  "#graphql\n    mutation CustomerEditBegin($id: ID!) {\n      orderEditBegin(id: $id) {\n        calculatedOrder {\n          id\n          lineItems(first: 50) { nodes { id quantity } }\n        }\n        userErrors { field message }\n      }\n    }": {return: CustomerEditBeginMutation, variables: CustomerEditBeginMutationVariables},
+  "#graphql\n      mutation CustomerEditSetQty($id: ID!, $lineItemId: ID!, $quantity: Int!) {\n        orderEditSetQuantity(id: $id, lineItemId: $lineItemId, quantity: $quantity, restock: true) {\n          calculatedOrder { id }\n          userErrors { field message }\n        }\n      }": {return: CustomerEditSetQtyMutation, variables: CustomerEditSetQtyMutationVariables},
+  "#graphql\n    mutation CustomerEditCommit($id: ID!) {\n      orderEditCommit(id: $id, notifyCustomer: true, staffNote: \"Edited by customer via Amplio\") {\n        order { id }\n        userErrors { field message }\n      }\n    }": {return: CustomerEditCommitMutation, variables: CustomerEditCommitMutationVariables},
+  "#graphql\n    mutation CustomerCancelOrder($orderId: ID!, $staffNote: String) {\n      orderCancel(\n        orderId: $orderId\n        reason: CUSTOMER\n        refundMethod: { originalPaymentMethodsRefund: true }\n        restock: true\n        notifyCustomer: true\n        staffNote: $staffNote\n      ) {\n        job { id }\n        orderCancelUserErrors { field message code }\n      }\n    }": {return: CustomerCancelOrderMutation, variables: CustomerCancelOrderMutationVariables},
+  "#graphql\n      mutation ThankYouUpsellDiscountDelete($id: ID!) {\n        discountCodeDelete(id: $id) {\n          deletedCodeDiscountId\n          userErrors { field message }\n        }\n      }": {return: ThankYouUpsellDiscountDeleteMutation, variables: ThankYouUpsellDiscountDeleteMutationVariables},
+  "#graphql\n    mutation ThankYouUpsellDiscountCreate($discount: DiscountCodeBasicInput!) {\n      discountCodeBasicCreate(basicCodeDiscount: $discount) {\n        codeDiscountNode { id }\n        userErrors { field message }\n      }\n    }": {return: ThankYouUpsellDiscountCreateMutation, variables: ThankYouUpsellDiscountCreateMutationVariables},
+}
+declare module '@shopify/admin-api-client' {
+  type InputMaybe<T> = AdminTypes.InputMaybe<T>;
+  interface AdminQueries extends GeneratedQueryTypes {}
+  interface AdminMutations extends GeneratedMutationTypes {}
+}

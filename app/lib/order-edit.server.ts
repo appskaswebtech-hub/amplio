@@ -1,0 +1,347 @@
+import { unauthenticated } from "../shopify.server";
+import db from "../db.server";
+import type { ShopSettings } from "../models/settings.server";
+import { parseLockAttributes, parseStrings, parseTimeWindows, windowFor } from "./edit-rules";
+import { notifyMerchant } from "./notify.server";
+import type { CountryCode } from "../types/admin.types";
+
+type Admin = Awaited<ReturnType<typeof unauthenticated.admin>>["admin"];
+
+export interface CustomerOrder {
+  id: string;
+  name: string;
+  createdAt: string;
+  cancelledAt: string | null;
+  fulfillmentStatus: string;
+  customerId: string | null;
+  email: string | null;
+  shippingAddress: Address | null;
+  /** Shipping country, e.g. "DK". */
+  countryCode: string | null;
+  /** Sales channel the order came from (Order.sourceName). */
+  sourceName: string | null;
+  tags: string[];
+  attributes: Array<{ key: string; value: string | null }>;
+  /** The store's IANA time zone, for time-of-day windows. */
+  timeZone: string;
+  lineItems: Array<{
+    id: string;
+    title: string;
+    variantTitle: string | null;
+    quantity: number;
+    image: string | null;
+    /** Unit price is 0 (gift, mystery bag item). */
+    free: boolean;
+  }>;
+}
+
+export interface Address {
+  firstName?: string | null;
+  lastName?: string | null;
+  address1?: string | null;
+  address2?: string | null;
+  city?: string | null;
+  province?: string | null;
+  provinceCode?: string | null;
+  zip?: string | null;
+  country?: string | null;
+  phone?: string | null;
+}
+
+export async function loadOrder(admin: Admin, orderId: string): Promise<CustomerOrder | null> {
+  const res = await admin.graphql(
+    `#graphql
+    query CustomerOrderForEdit($id: ID!) {
+      order(id: $id) {
+        id
+        name
+        createdAt
+        cancelledAt
+        displayFulfillmentStatus
+        email
+        sourceName
+        tags
+        customAttributes { key value }
+        customer { id }
+        shippingAddress {
+          firstName lastName address1 address2 city province provinceCode zip country phone countryCodeV2
+        }
+        lineItems(first: 50) {
+          nodes {
+            id
+            title
+            variantTitle
+            currentQuantity
+            originalUnitPriceSet { shopMoney { amount } }
+            image { url(transform: { maxWidth: 160, maxHeight: 160 }) }
+          }
+        }
+      }
+      shop { ianaTimezone }
+    }`,
+    { variables: { id: orderId } },
+  );
+  const { data } = await res.json();
+  const o = data?.order;
+  if (!o) return null;
+  return {
+    id: o.id,
+    name: o.name,
+    createdAt: o.createdAt,
+    cancelledAt: o.cancelledAt ?? null,
+    fulfillmentStatus: o.displayFulfillmentStatus,
+    customerId: o.customer?.id ?? null,
+    email: o.email ?? null,
+    shippingAddress: o.shippingAddress ? withoutCountryCode(o.shippingAddress) : null,
+    countryCode: o.shippingAddress?.countryCodeV2 ?? null,
+    sourceName: o.sourceName ?? null,
+    tags: o.tags ?? [],
+    attributes: (o.customAttributes ?? []).map((a) => ({ key: a.key, value: a.value ?? null })),
+    timeZone: data?.shop?.ianaTimezone ?? "UTC",
+    lineItems: o.lineItems.nodes
+      .filter((l: { currentQuantity: number }) => l.currentQuantity > 0)
+      .map(
+        (l: {
+          id: string;
+          title: string;
+          variantTitle?: string | null;
+          currentQuantity: number;
+          image?: { url: string } | null;
+          originalUnitPriceSet?: { shopMoney: { amount: string } } | null;
+        }) => ({
+          id: l.id,
+          title: l.title,
+          variantTitle: l.variantTitle && l.variantTitle !== "Default Title" ? l.variantTitle : null,
+          quantity: l.currentQuantity,
+          image: l.image?.url ?? null,
+          free: Number(l.originalUnitPriceSet?.shopMoney.amount ?? 1) === 0,
+        }),
+      ),
+  };
+}
+
+function withoutCountryCode(a: Address & { countryCodeV2?: string | null }): Address {
+  const copy = { ...a };
+  delete copy.countryCodeV2;
+  return copy;
+}
+
+/** Works out what the customer may still change and until when. */
+export function editEligibility(order: CustomerOrder, settings: ShopSettings) {
+  const placed = new Date(order.createdAt);
+  // A time-of-day window can shorten the edit window (or remove it: 0 minutes).
+  const window = windowFor(placed, order.timeZone, parseTimeWindows(settings.timeWindows));
+  const minutes = window ? Math.min(window.minutes, settings.editWindowMinutes) : settings.editWindowMinutes;
+  const deadline = new Date(placed.getTime() + minutes * 60_000);
+
+  const noCountry = parseStrings(settings.noEditCountries).map((c) => c.toUpperCase());
+  const noChannel = parseStrings(settings.noHoldChannels).map((c) => c.toLowerCase());
+  const lockTags = parseStrings(settings.lockTags).map((t) => t.toLowerCase());
+  const lockAttrs = parseLockAttributes(settings.lockAttributes);
+  // Locked orders (e.g. EAN invoices) keep address, contact and items as they are.
+  const locked =
+    order.tags.some((t) => lockTags.includes(t.toLowerCase())) ||
+    lockAttrs.some((a) =>
+      order.attributes.some(
+        (o) => o.key.toLowerCase() === a.name.toLowerCase() && (o.value ?? "").toLowerCase() === a.value.toLowerCase(),
+      ),
+    );
+
+  const reasons: string[] = [];
+  if (!settings.editEnabled) reasons.push("disabled");
+  if (order.countryCode && noCountry.includes(order.countryCode.toUpperCase())) reasons.push("country");
+  if (order.sourceName && noChannel.includes(order.sourceName.toLowerCase())) reasons.push("channel");
+  if (minutes === 0) reasons.push("no_window");
+  if (order.cancelledAt) reasons.push("cancelled");
+  if (order.fulfillmentStatus !== "UNFULFILLED") reasons.push("fulfilled");
+  if (Date.now() > deadline.getTime()) reasons.push("expired");
+
+  const open = reasons.length === 0;
+  return {
+    open,
+    reason: reasons[0] ?? null,
+    deadline: deadline.toISOString(),
+    locked,
+    canChangeAddress: open && !locked && settings.allowAddressChange && !!order.shippingAddress,
+    // Customers can only lower quantities here, which locked orders don't allow.
+    canChangeQuantity: open && !locked && settings.allowQuantityChange,
+    canCancel: open && !locked && settings.allowCancel,
+  };
+}
+
+const userError = (errors?: Array<{ message: string }> | null) =>
+  errors && errors.length ? errors.map((e) => e.message).join(", ") : null;
+
+export async function updateAddress(admin: Admin, order: CustomerOrder, address: Address) {
+  const clean = (v: unknown) => String(v ?? "").trim().slice(0, 120);
+  // Country and state stay as they were (shipping rates and taxes depend on
+  // them); the API takes codes, not names.
+  const input = {
+    firstName: clean(address.firstName),
+    lastName: clean(address.lastName),
+    address1: clean(address.address1),
+    address2: clean(address.address2),
+    city: clean(address.city),
+    zip: clean(address.zip),
+    phone: clean(address.phone),
+    ...(order.countryCode ? { countryCode: order.countryCode as CountryCode } : {}),
+    ...(order.shippingAddress?.provinceCode ? { provinceCode: order.shippingAddress.provinceCode } : {}),
+  };
+  if (!input.address1 || !input.city || !input.zip) {
+    return { ok: false, error: "Address, city and PIN/ZIP code are required." };
+  }
+
+  const res = await admin.graphql(
+    `#graphql
+    mutation CustomerUpdateShipping($input: OrderInput!) {
+      orderUpdate(input: $input) {
+        order { id }
+        userErrors { field message }
+      }
+    }`,
+    { variables: { input: { id: order.id, shippingAddress: input } } },
+  );
+  const { data } = await res.json();
+  const err = userError(data?.orderUpdate?.userErrors);
+  if (err) return { ok: false, error: err };
+
+  return { ok: true, details: `${input.address1}, ${input.city} ${input.zip}` };
+}
+
+/**
+ * Lowers quantities (or removes items) with the order editing API.
+ * Increasing quantities is not offered because it would need extra payment.
+ */
+export async function updateQuantities(
+  admin: Admin,
+  order: CustomerOrder,
+  changes: Array<{ lineItemId: string; quantity: number }>,
+) {
+  const current = new Map(order.lineItems.map((l) => [l.id, l]));
+  const valid = changes.filter((c) => {
+    const line = current.get(c.lineItemId);
+    return line && c.quantity >= 0 && c.quantity < line.quantity;
+  });
+  if (!valid.length) return { ok: false, error: "Nothing to change." };
+
+  // Free gifts don't count: an order of only a free item makes no sense.
+  const paid = order.lineItems.filter((l) => !l.free);
+  const remaining = (paid.length ? paid : order.lineItems).reduce((n, l) => {
+    const c = valid.find((v) => v.lineItemId === l.id);
+    return n + (c ? c.quantity : l.quantity);
+  }, 0);
+  if (remaining === 0) {
+    return { ok: false, error: "To remove every item, cancel the order instead." };
+  }
+
+  const begin = await admin.graphql(
+    `#graphql
+    mutation CustomerEditBegin($id: ID!) {
+      orderEditBegin(id: $id) {
+        calculatedOrder {
+          id
+          lineItems(first: 50) { nodes { id quantity } }
+        }
+        userErrors { field message }
+      }
+    }`,
+    { variables: { id: order.id } },
+  );
+  const beginJson = await begin.json();
+  const err = userError(beginJson.data?.orderEditBegin?.userErrors);
+  const calculated = beginJson.data?.orderEditBegin?.calculatedOrder;
+  if (err || !calculated) return { ok: false, error: err || "Could not start the edit." };
+
+  // Calculated line items share the numeric ID of the original line item.
+  const numeric = (gid: string) => gid.split("/").pop();
+  const calcByNumeric = new Map<string | undefined, string>(
+    calculated.lineItems.nodes.map((n: { id: string }) => [numeric(n.id), n.id]),
+  );
+
+  const details: string[] = [];
+  for (const change of valid) {
+    const calcId = calcByNumeric.get(numeric(change.lineItemId));
+    if (!calcId) return { ok: false, error: "Item could not be found." };
+    const res = await admin.graphql(
+      `#graphql
+      mutation CustomerEditSetQty($id: ID!, $lineItemId: ID!, $quantity: Int!) {
+        orderEditSetQuantity(id: $id, lineItemId: $lineItemId, quantity: $quantity, restock: true) {
+          calculatedOrder { id }
+          userErrors { field message }
+        }
+      }`,
+      { variables: { id: calculated.id, lineItemId: calcId, quantity: change.quantity } },
+    );
+    const json = await res.json();
+    const e = userError(json.data?.orderEditSetQuantity?.userErrors);
+    if (e) return { ok: false, error: e };
+    const line = current.get(change.lineItemId)!;
+    details.push(`${line.title} ${line.quantity}→${change.quantity}`);
+  }
+
+  const commit = await admin.graphql(
+    `#graphql
+    mutation CustomerEditCommit($id: ID!) {
+      orderEditCommit(id: $id, notifyCustomer: true, staffNote: "Edited by customer via Amplio") {
+        order { id }
+        userErrors { field message }
+      }
+    }`,
+    { variables: { id: calculated.id } },
+  );
+  const commitJson = await commit.json();
+  const commitErr = userError(commitJson.data?.orderEditCommit?.userErrors);
+  if (commitErr) return { ok: false, error: commitErr };
+
+  return { ok: true, details: details.join(", ") };
+}
+
+export async function cancelOrder(admin: Admin, order: CustomerOrder, reasonNote: string) {
+  const res = await admin.graphql(
+    `#graphql
+    mutation CustomerCancelOrder($orderId: ID!, $staffNote: String) {
+      orderCancel(
+        orderId: $orderId
+        reason: CUSTOMER
+        refundMethod: { originalPaymentMethodsRefund: true }
+        restock: true
+        notifyCustomer: true
+        staffNote: $staffNote
+      ) {
+        job { id }
+        orderCancelUserErrors { field message code }
+      }
+    }`,
+    {
+      variables: {
+        orderId: order.id,
+        staffNote: `Cancelled by customer via Amplio${reasonNote ? `: ${reasonNote}` : ""}`.slice(
+          0,
+          255,
+        ),
+      },
+    },
+  );
+  const { data } = await res.json();
+  const err = userError(data?.orderCancel?.orderCancelUserErrors);
+  if (err) return { ok: false, error: err };
+  return { ok: true, details: reasonNote };
+}
+
+export async function logEdit(
+  shop: string,
+  order: CustomerOrder,
+  action: "ADDRESS" | "QUANTITY" | "CANCEL",
+  details = "",
+) {
+  await db.orderEditLog.create({
+    data: { shop, orderId: order.id, orderName: order.name, action, details: details.slice(0, 500) },
+  });
+  const what = action === "ADDRESS" ? "changed the shipping address" : action === "QUANTITY" ? "changed item quantities" : "cancelled the order";
+  // In the background: the customer shouldn't wait for Slack.
+  void notifyMerchant(
+    shop,
+    action === "CANCEL" ? "cancel" : "edit",
+    `Order ${order.name}: the customer ${what}${action === "CANCEL" && details ? ` (reason: ${details.slice(0, 200)})` : ""}.`,
+  );
+}

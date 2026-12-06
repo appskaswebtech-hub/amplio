@@ -1,0 +1,132 @@
+-- RedefineTables
+PRAGMA defer_foreign_keys=ON;
+PRAGMA foreign_keys=OFF;
+CREATE TABLE "new_Offer" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "shop" TEXT NOT NULL,
+    "title" TEXT NOT NULL,
+    "headline" TEXT NOT NULL DEFAULT 'Wait! Add this to your order',
+    "description" TEXT NOT NULL DEFAULT '',
+    "buttonText" TEXT NOT NULL DEFAULT 'Pay now',
+    "productId" TEXT NOT NULL,
+    "variantId" TEXT NOT NULL,
+    "productTitle" TEXT NOT NULL,
+    "productImage" TEXT,
+    "discountType" TEXT NOT NULL DEFAULT 'PERCENTAGE',
+    "discountValue" REAL NOT NULL DEFAULT 10,
+    "triggerType" TEXT NOT NULL DEFAULT 'ALL',
+    "triggerProductIds" TEXT NOT NULL DEFAULT '[]',
+    "minOrderTotal" REAL NOT NULL DEFAULT 0,
+    "priority" INTEGER NOT NULL DEFAULT 0,
+    "active" BOOLEAN NOT NULL DEFAULT true,
+    "status" TEXT NOT NULL DEFAULT 'ACTIVE',
+    "placements" TEXT NOT NULL DEFAULT '["POST_PURCHASE"]',
+    "market" TEXT NOT NULL DEFAULT 'ALL',
+    "startsAt" DATETIME,
+    "endsAt" DATETIME,
+    "scheduleTz" TEXT NOT NULL DEFAULT '',
+    "buildMode" TEXT NOT NULL DEFAULT 'ADVANCED',
+    "conditions" TEXT NOT NULL DEFAULT '[]',
+    "modules" TEXT NOT NULL DEFAULT '[]',
+    "discountCode" TEXT NOT NULL DEFAULT '',
+    "maxQuantity" INTEGER,
+    "offerBehavior" TEXT NOT NULL DEFAULT 'RESHOW',
+    "fallbackOfferId" TEXT NOT NULL DEFAULT '',
+    "countdownMinutes" INTEGER,
+    "productSelection" TEXT NOT NULL DEFAULT 'FIRST',
+    "freeShippingPick" TEXT NOT NULL DEFAULT 'ANY',
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" DATETIME NOT NULL
+);
+INSERT INTO "new_Offer" ("active", "buttonText", "createdAt", "description", "discountType", "discountValue", "headline", "id", "market", "minOrderTotal", "placements", "priority", "productId", "productImage", "productTitle", "shop", "startsAt", "status", "title", "triggerProductIds", "triggerType", "updatedAt", "variantId") SELECT "active", "buttonText", "createdAt", "description", "discountType", "discountValue", "headline", "id", "market", "minOrderTotal", "placements", "priority", "productId", "productImage", "productTitle", "shop", "startsAt", "status", "title", "triggerProductIds", "triggerType", "updatedAt", "variantId" FROM "Offer";
+DROP TABLE "Offer";
+ALTER TABLE "new_Offer" RENAME TO "Offer";
+CREATE INDEX "Offer_shop_active_idx" ON "Offer"("shop", "active");
+CREATE TABLE "new_ShopSettings" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "shop" TEXT NOT NULL,
+    "upsellEnabled" BOOLEAN NOT NULL DEFAULT true,
+    "thankYouEnabled" BOOLEAN NOT NULL DEFAULT true,
+    "surveyEnabled" BOOLEAN NOT NULL DEFAULT true,
+    "surveyQuestion" TEXT NOT NULL DEFAULT 'How did you hear about us?',
+    "surveyOptions" TEXT NOT NULL DEFAULT '["Instagram","Facebook","Google search","Friend or family","YouTube","Other"]',
+    "rewardEnabled" BOOLEAN NOT NULL DEFAULT false,
+    "rewardHeading" TEXT NOT NULL DEFAULT 'A gift for your next order',
+    "rewardCode" TEXT NOT NULL DEFAULT '',
+    "rewardText" TEXT NOT NULL DEFAULT 'Use this code on your next purchase.',
+    "recommendEnabled" BOOLEAN NOT NULL DEFAULT false,
+    "recommendHeading" TEXT NOT NULL DEFAULT 'You may also like',
+    "recommendProductIds" TEXT NOT NULL DEFAULT '[]',
+    "tyUpsellEnabled" BOOLEAN NOT NULL DEFAULT false,
+    "tyUpsellHeading" TEXT NOT NULL DEFAULT 'Your new order is on the way!',
+    "tyUpsellSubheading" TEXT NOT NULL DEFAULT 'Why not add a few more picks?',
+    "tyUpsellButtonText" TEXT NOT NULL DEFAULT 'Add to new order',
+    "tyUpsellProductIds" TEXT NOT NULL DEFAULT '[]',
+    "tyUpsellDiscount" INTEGER NOT NULL DEFAULT 10,
+    "tyUpsellDiscountId" TEXT NOT NULL DEFAULT '',
+    "tyUpsellDiscountCode" TEXT NOT NULL DEFAULT '',
+    "tyUpsellSyncedKey" TEXT NOT NULL DEFAULT '',
+    "tyUpsellCompact" BOOLEAN NOT NULL DEFAULT false,
+    "tyUpsellFillBestSellers" BOOLEAN NOT NULL DEFAULT true,
+    "editEnabled" BOOLEAN NOT NULL DEFAULT true,
+    "editWindowMinutes" INTEGER NOT NULL DEFAULT 60,
+    "allowAddressChange" BOOLEAN NOT NULL DEFAULT true,
+    "allowQuantityChange" BOOLEAN NOT NULL DEFAULT true,
+    "allowCancel" BOOLEAN NOT NULL DEFAULT true,
+    "allowContactChange" BOOLEAN NOT NULL DEFAULT true,
+    "allowVariantSwap" BOOLEAN NOT NULL DEFAULT true,
+    "allowDiscountCode" BOOLEAN NOT NULL DEFAULT false,
+    "allowPickupChange" BOOLEAN NOT NULL DEFAULT false,
+    "blockOrder" TEXT NOT NULL DEFAULT '[]',
+    "discountMaxCredit" REAL,
+    "discountMaxPercent" INTEGER,
+    "discountExcludedCodes" TEXT NOT NULL DEFAULT '',
+    "discountRefundMethod" TEXT NOT NULL DEFAULT 'STORE_CREDIT',
+    "cancelGiftCardBonus" REAL,
+    "webshipperAccount" TEXT NOT NULL DEFAULT '',
+    "webshipperToken" TEXT NOT NULL DEFAULT '',
+    "webshipperCheckedAt" DATETIME,
+    "thankYouSeenAt" DATETIME,
+    "orderStatusSeenAt" DATETIME,
+    "welcomeDismissed" BOOLEAN NOT NULL DEFAULT false,
+    "supportCostPerEdit" REAL NOT NULL DEFAULT 5,
+    "contactName" TEXT NOT NULL DEFAULT '',
+    "contactEmail" TEXT NOT NULL DEFAULT '',
+    "supportEmail" TEXT NOT NULL DEFAULT '',
+    "supportPhone" TEXT NOT NULL DEFAULT '',
+    "slackWebhookUrl" TEXT NOT NULL DEFAULT '',
+    "notifyOnEdit" BOOLEAN NOT NULL DEFAULT true,
+    "notifyOnCancel" BOOLEAN NOT NULL DEFAULT true,
+    "timeWindows" TEXT NOT NULL DEFAULT '[]',
+    "noEditCountries" TEXT NOT NULL DEFAULT '[]',
+    "noHoldChannels" TEXT NOT NULL DEFAULT '[]',
+    "lockTags" TEXT NOT NULL DEFAULT '[]',
+    "lockAttributes" TEXT NOT NULL DEFAULT '[]',
+    "postEditPayment" TEXT NOT NULL DEFAULT 'REDIRECT',
+    "fulfillmentHold" BOOLEAN NOT NULL DEFAULT false,
+    "productExclusions" TEXT NOT NULL DEFAULT '[]',
+    "recommendMatching" BOOLEAN NOT NULL DEFAULT false,
+    "hideFreeItems" BOOLEAN NOT NULL DEFAULT false,
+    "freeShipping" TEXT NOT NULL DEFAULT '{}',
+    "autoRefundShipping" BOOLEAN NOT NULL DEFAULT false,
+    "supportCosts" TEXT NOT NULL DEFAULT '{}',
+    "globalDiscount" REAL,
+    "productDiscounts" TEXT NOT NULL DEFAULT '[]',
+    "trackingEnabled" BOOLEAN NOT NULL DEFAULT true,
+    "trackingHeading" TEXT NOT NULL DEFAULT 'Track your order',
+    "brandColor" TEXT NOT NULL DEFAULT '#2563eb',
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" DATETIME NOT NULL
+);
+INSERT INTO "new_ShopSettings" ("allowAddressChange", "allowCancel", "allowContactChange", "allowDiscountCode", "allowPickupChange", "allowQuantityChange", "allowVariantSwap", "autoRefundShipping", "blockOrder", "brandColor", "cancelGiftCardBonus", "contactEmail", "contactName", "createdAt", "discountExcludedCodes", "discountMaxCredit", "discountMaxPercent", "discountRefundMethod", "editEnabled", "editWindowMinutes", "freeShipping", "fulfillmentHold", "hideFreeItems", "id", "lockAttributes", "lockTags", "noEditCountries", "noHoldChannels", "notifyOnCancel", "notifyOnEdit", "orderStatusSeenAt", "postEditPayment", "productExclusions", "recommendEnabled", "recommendHeading", "recommendMatching", "recommendProductIds", "rewardCode", "rewardEnabled", "rewardHeading", "rewardText", "shop", "slackWebhookUrl", "supportCostPerEdit", "supportCosts", "supportEmail", "supportPhone", "surveyEnabled", "surveyOptions", "surveyQuestion", "thankYouEnabled", "thankYouSeenAt", "timeWindows", "trackingEnabled", "trackingHeading", "tyUpsellButtonText", "tyUpsellCompact", "tyUpsellDiscount", "tyUpsellDiscountCode", "tyUpsellDiscountId", "tyUpsellEnabled", "tyUpsellFillBestSellers", "tyUpsellHeading", "tyUpsellProductIds", "tyUpsellSubheading", "tyUpsellSyncedKey", "updatedAt", "upsellEnabled", "webshipperAccount", "webshipperCheckedAt", "webshipperToken", "welcomeDismissed") SELECT "allowAddressChange", "allowCancel", "allowContactChange", "allowDiscountCode", "allowPickupChange", "allowQuantityChange", "allowVariantSwap", "autoRefundShipping", "blockOrder", "brandColor", "cancelGiftCardBonus", "contactEmail", "contactName", "createdAt", "discountExcludedCodes", "discountMaxCredit", "discountMaxPercent", "discountRefundMethod", "editEnabled", "editWindowMinutes", "freeShipping", "fulfillmentHold", "hideFreeItems", "id", "lockAttributes", "lockTags", "noEditCountries", "noHoldChannels", "notifyOnCancel", "notifyOnEdit", "orderStatusSeenAt", "postEditPayment", "productExclusions", "recommendEnabled", "recommendHeading", "recommendMatching", "recommendProductIds", "rewardCode", "rewardEnabled", "rewardHeading", "rewardText", "shop", "slackWebhookUrl", "supportCostPerEdit", "supportCosts", "supportEmail", "supportPhone", "surveyEnabled", "surveyOptions", "surveyQuestion", "thankYouEnabled", "thankYouSeenAt", "timeWindows", "trackingEnabled", "trackingHeading", "tyUpsellButtonText", "tyUpsellCompact", "tyUpsellDiscount", "tyUpsellDiscountCode", "tyUpsellDiscountId", "tyUpsellEnabled", "tyUpsellFillBestSellers", "tyUpsellHeading", "tyUpsellProductIds", "tyUpsellSubheading", "tyUpsellSyncedKey", "updatedAt", "upsellEnabled", "webshipperAccount", "webshipperCheckedAt", "webshipperToken", "welcomeDismissed" FROM "ShopSettings";
+DROP TABLE "ShopSettings";
+ALTER TABLE "new_ShopSettings" RENAME TO "ShopSettings";
+CREATE UNIQUE INDEX "ShopSettings_shop_key" ON "ShopSettings"("shop");
+PRAGMA foreign_keys=ON;
+PRAGMA defer_foreign_keys=OFF;
+
+
+-- Backfill: the single product becomes the first module; old triggers become filters.
+UPDATE "Offer" SET "modules" = json_array(json_object('productId', "productId", 'variantId', "variantId", 'title', "productTitle", 'image', "productImage", 'price', 0)) WHERE "productId" != '';
+UPDATE "Offer" SET "conditions" = json_array(json_object('type', 'ORDER_TOTAL', 'op', 'GTE', 'amount', "minOrderTotal", 'group', 1)) WHERE "triggerType" = 'MIN_TOTAL';
+UPDATE "Offer" SET "conditions" = json_array(json_object('type', 'PRODUCTS', 'ids', json("triggerProductIds"), 'titles', json('[]'), 'group', 1)) WHERE "triggerType" = 'PRODUCTS';

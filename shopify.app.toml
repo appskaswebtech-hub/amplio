@@ -1,0 +1,48 @@
+# Learn more about configuring your app at https://shopify.dev/docs/apps/tools/cli/configuration
+
+client_id = "ae494d3f37a71952b4eb467c505969da"
+name = "Amplio-test"
+application_url = "https://optimize-precision-simpson-subsequently.trycloudflare.com"
+embedded = true
+
+[webhooks]
+api_version = "2027-01"
+
+  [[webhooks.subscriptions]]
+  topics = [ "app/uninstalled" ]
+  uri = "/webhooks/app/uninstalled"
+
+  [[webhooks.subscriptions]]
+  topics = [ "app/scopes_update" ]
+  uri = "/webhooks/app/scopes_update"
+
+  # Mandatory privacy (GDPR) webhooks.
+  [[webhooks.subscriptions]]
+  compliance_topics = [ "customers/data_request" ]
+  uri = "/webhooks/customers/data_request"
+
+  [[webhooks.subscriptions]]
+  compliance_topics = [ "customers/redact" ]
+  uri = "/webhooks/customers/redact"
+
+  [[webhooks.subscriptions]]
+  compliance_topics = [ "shop/redact" ]
+  uri = "/webhooks/shop/redact"
+
+[access_scopes]
+# Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
+scopes = "read_customers,read_orders,read_products,write_app_proxy,write_discounts,write_order_edits,write_orders"
+
+[auth]
+redirect_urls = [ "https://optimize-precision-simpson-subsequently.trycloudflare.com/api/auth" ]
+
+[build]
+automatically_update_urls_on_dev = true
+
+# Storefront order tracking page:
+#   https://<store>/apps/track  →  <app url>/proxy  (app/routes/proxy.tsx)
+# `npm run dev` rewrites the host to the tunnel URL automatically.
+[app_proxy]
+url = "https://optimize-precision-simpson-subsequently.trycloudflare.com/proxy"
+subpath = "track"
+prefix = "apps"

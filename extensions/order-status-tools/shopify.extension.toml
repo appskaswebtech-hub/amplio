@@ -1,0 +1,16 @@
+api_version = "2026-10"
+
+[[extensions]]
+name = "Amplio order tools"
+handle = "order-status-tools"
+uid = "d42567a1-3ee2-17ba-58b3-b0450d27bfa23adb7b63"
+type = "ui_extension"
+
+# Customer account order status page: edit address / items, cancel, track.
+[[extensions.targeting]]
+module = "./src/OrderStatus.jsx"
+target = "customer-account.order-status.block.render"
+
+[extensions.capabilities]
+api_access = true
+network_access = true

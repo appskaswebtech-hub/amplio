@@ -1,0 +1,7 @@
+# One-click upsell shown between checkout and the thank-you page.
+# Post-purchase extensions need access: Partner Dashboard → your app →
+# API access → "Post-purchase extensions" → request access.
+name = "Amplio upsell"
+handle = "purchasepilot-upsell"
+type = "checkout_post_purchase"
+uid = "ca737374-7949-5e0a-9730-956313667434b7d7bdea"
