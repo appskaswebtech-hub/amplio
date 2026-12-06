@@ -3,13 +3,30 @@
 /* eslint-disable */
 import type * as AdminTypes from './admin.types.js';
 
+export type AddToOrderSearchQueryVariables = AdminTypes.Exact<{
+  query: AdminTypes.Scalars['String']['input'];
+}>;
+
+
+export type AddToOrderSearchQuery = { products: { nodes: Array<Pick<AdminTypes.Product, 'id'>> } };
+
+export type AddToOrderVariantQueryVariables = AdminTypes.Exact<{
+  id: AdminTypes.Scalars['ID']['input'];
+}>;
+
+
+export type AddToOrderVariantQuery = { productVariant?: AdminTypes.Maybe<(
+    Pick<AdminTypes.ProductVariant, 'availableForSale'>
+    & { product: Pick<AdminTypes.Product, 'id' | 'status'> }
+  )> };
+
 export type CustomerOrderForEditQueryVariables = AdminTypes.Exact<{
   id: AdminTypes.Scalars['ID']['input'];
 }>;
 
 
 export type CustomerOrderForEditQuery = { order?: AdminTypes.Maybe<(
-    Pick<AdminTypes.Order, 'id' | 'name' | 'createdAt' | 'cancelledAt' | 'displayFulfillmentStatus' | 'email' | 'sourceName' | 'tags'>
+    Pick<AdminTypes.Order, 'id' | 'name' | 'confirmationNumber' | 'createdAt' | 'cancelledAt' | 'displayFulfillmentStatus' | 'email' | 'sourceName' | 'tags'>
     & { customAttributes: Array<Pick<AdminTypes.Attribute, 'key' | 'value'>>, customer?: AdminTypes.Maybe<Pick<AdminTypes.Customer, 'id'>>, shippingAddress?: AdminTypes.Maybe<Pick<AdminTypes.MailingAddress, 'firstName' | 'lastName' | 'address1' | 'address2' | 'city' | 'province' | 'provinceCode' | 'zip' | 'country' | 'phone' | 'countryCodeV2'>>, lineItems: { nodes: Array<(
         Pick<AdminTypes.LineItem, 'id' | 'title' | 'variantTitle' | 'currentQuantity'>
         & { originalUnitPriceSet: { shopMoney: Pick<AdminTypes.MoneyV2, 'amount'> }, image?: AdminTypes.Maybe<Pick<AdminTypes.Image, 'url'>> }
@@ -48,6 +65,32 @@ export type CustomerEditCommitMutationVariables = AdminTypes.Exact<{
 
 
 export type CustomerEditCommitMutation = { orderEditCommit?: AdminTypes.Maybe<{ order?: AdminTypes.Maybe<Pick<AdminTypes.Order, 'id'>>, userErrors: Array<Pick<AdminTypes.UserError, 'field' | 'message'>> }> };
+
+export type CustomerAddBeginMutationVariables = AdminTypes.Exact<{
+  id: AdminTypes.Scalars['ID']['input'];
+}>;
+
+
+export type CustomerAddBeginMutation = { orderEditBegin?: AdminTypes.Maybe<{ calculatedOrder?: AdminTypes.Maybe<Pick<AdminTypes.CalculatedOrder, 'id'>>, userErrors: Array<Pick<AdminTypes.UserError, 'field' | 'message'>> }> };
+
+export type CustomerAddVariantMutationVariables = AdminTypes.Exact<{
+  id: AdminTypes.Scalars['ID']['input'];
+  variantId: AdminTypes.Scalars['ID']['input'];
+  quantity: AdminTypes.Scalars['Int']['input'];
+}>;
+
+
+export type CustomerAddVariantMutation = { orderEditAddVariant?: AdminTypes.Maybe<{ calculatedLineItem?: AdminTypes.Maybe<Pick<AdminTypes.CalculatedLineItem, 'title' | 'variantTitle'>>, userErrors: Array<Pick<AdminTypes.UserError, 'field' | 'message'>> }> };
+
+export type CustomerAddCommitMutationVariables = AdminTypes.Exact<{
+  id: AdminTypes.Scalars['ID']['input'];
+}>;
+
+
+export type CustomerAddCommitMutation = { orderEditCommit?: AdminTypes.Maybe<{ order?: AdminTypes.Maybe<(
+      Pick<AdminTypes.Order, 'statusPageUrl'>
+      & { totalOutstandingSet: { presentmentMoney: Pick<AdminTypes.MoneyV2, 'amount' | 'currencyCode'> }, paymentCollectionDetails: Pick<AdminTypes.OrderPaymentCollectionDetails, 'additionalPaymentCollectionUrl'> }
+    )>, userErrors: Array<Pick<AdminTypes.UserError, 'field' | 'message'>> }> };
 
 export type CustomerCancelOrderMutationVariables = AdminTypes.Exact<{
   orderId: AdminTypes.Scalars['ID']['input'];
@@ -244,7 +287,9 @@ export type TrackOrderQuery = { orders: { nodes: Array<(
     )> } };
 
 interface GeneratedQueryTypes {
-  "#graphql\n    query CustomerOrderForEdit($id: ID!) {\n      order(id: $id) {\n        id\n        name\n        createdAt\n        cancelledAt\n        displayFulfillmentStatus\n        email\n        sourceName\n        tags\n        customAttributes { key value }\n        customer { id }\n        shippingAddress {\n          firstName lastName address1 address2 city province provinceCode zip country phone countryCodeV2\n        }\n        lineItems(first: 50) {\n          nodes {\n            id\n            title\n            variantTitle\n            currentQuantity\n            originalUnitPriceSet { shopMoney { amount } }\n            image { url(transform: { maxWidth: 160, maxHeight: 160 }) }\n          }\n        }\n      }\n      shop { ianaTimezone }\n    }": {return: CustomerOrderForEditQuery, variables: CustomerOrderForEditQueryVariables},
+  "#graphql\n    query AddToOrderSearch($query: String!) {\n      products(first: 12, query: $query) { nodes { id } }\n    }": {return: AddToOrderSearchQuery, variables: AddToOrderSearchQueryVariables},
+  "#graphql\n    query AddToOrderVariant($id: ID!) {\n      productVariant(id: $id) { availableForSale product { id status } }\n    }": {return: AddToOrderVariantQuery, variables: AddToOrderVariantQueryVariables},
+  "#graphql\n    query CustomerOrderForEdit($id: ID!) {\n      order(id: $id) {\n        id\n        name\n        confirmationNumber\n        createdAt\n        cancelledAt\n        displayFulfillmentStatus\n        email\n        sourceName\n        tags\n        customAttributes { key value }\n        customer { id }\n        shippingAddress {\n          firstName lastName address1 address2 city province provinceCode zip country phone countryCodeV2\n        }\n        lineItems(first: 50) {\n          nodes {\n            id\n            title\n            variantTitle\n            currentQuantity\n            originalUnitPriceSet { shopMoney { amount } }\n            image { url(transform: { maxWidth: 160, maxHeight: 160 }) }\n          }\n        }\n      }\n      shop { ianaTimezone }\n    }": {return: CustomerOrderForEditQuery, variables: CustomerOrderForEditQueryVariables},
   "#graphql\n    query RecommendationProducts($ids: [ID!]!) {\n      shop { currencyCode }\n      nodes(ids: $ids) {\n        ... on Product {\n          id\n          title\n          handle\n          status\n          onlineStoreUrl\n          featuredMedia { preview { image { url } } }\n          priceRangeV2 { minVariantPrice { amount currencyCode } }\n        }\n      }\n    }": {return: RecommendationProductsQuery, variables: RecommendationProductsQueryVariables},
   "#graphql\n    query ThankYouUpsellProducts($ids: [ID!]!) {\n      shop { currencyCode }\n      nodes(ids: $ids) {\n        ... on Product {\n          id\n          title\n          status\n          featuredMedia { preview { image { url(transform: { maxWidth: 200, maxHeight: 200 }) } } }\n          variants(first: 20) {\n            nodes { id title price availableForSale }\n          }\n        }\n      }\n    }": {return: ThankYouUpsellProductsQuery, variables: ThankYouUpsellProductsQueryVariables},
   "#graphql\n      query UpsellBestSellers($after: String, $query: String) {\n        orders(first: 50, after: $after, query: $query, sortKey: CREATED_AT, reverse: true) {\n          pageInfo { hasNextPage endCursor }\n          nodes { lineItems(first: 10) { nodes { quantity product { id } } } }\n        }\n      }": {return: UpsellBestSellersQuery, variables: UpsellBestSellersQueryVariables},
@@ -274,6 +319,9 @@ interface GeneratedMutationTypes {
   "#graphql\n    mutation CustomerEditBegin($id: ID!) {\n      orderEditBegin(id: $id) {\n        calculatedOrder {\n          id\n          lineItems(first: 50) { nodes { id quantity } }\n        }\n        userErrors { field message }\n      }\n    }": {return: CustomerEditBeginMutation, variables: CustomerEditBeginMutationVariables},
   "#graphql\n      mutation CustomerEditSetQty($id: ID!, $lineItemId: ID!, $quantity: Int!) {\n        orderEditSetQuantity(id: $id, lineItemId: $lineItemId, quantity: $quantity, restock: true) {\n          calculatedOrder { id }\n          userErrors { field message }\n        }\n      }": {return: CustomerEditSetQtyMutation, variables: CustomerEditSetQtyMutationVariables},
   "#graphql\n    mutation CustomerEditCommit($id: ID!) {\n      orderEditCommit(id: $id, notifyCustomer: true, staffNote: \"Edited by customer via Amplio\") {\n        order { id }\n        userErrors { field message }\n      }\n    }": {return: CustomerEditCommitMutation, variables: CustomerEditCommitMutationVariables},
+  "#graphql\n    mutation CustomerAddBegin($id: ID!) {\n      orderEditBegin(id: $id) {\n        calculatedOrder { id }\n        userErrors { field message }\n      }\n    }": {return: CustomerAddBeginMutation, variables: CustomerAddBeginMutationVariables},
+  "#graphql\n    mutation CustomerAddVariant($id: ID!, $variantId: ID!, $quantity: Int!) {\n      orderEditAddVariant(id: $id, variantId: $variantId, quantity: $quantity, allowDuplicates: true) {\n        calculatedLineItem { title variantTitle }\n        userErrors { field message }\n      }\n    }": {return: CustomerAddVariantMutation, variables: CustomerAddVariantMutationVariables},
+  "#graphql\n    mutation CustomerAddCommit($id: ID!) {\n      orderEditCommit(id: $id, notifyCustomer: true, staffNote: \"Product added by customer via Amplio\") {\n        order {\n          statusPageUrl\n          totalOutstandingSet { presentmentMoney { amount currencyCode } }\n          paymentCollectionDetails { additionalPaymentCollectionUrl }\n        }\n        userErrors { field message }\n      }\n    }": {return: CustomerAddCommitMutation, variables: CustomerAddCommitMutationVariables},
   "#graphql\n    mutation CustomerCancelOrder($orderId: ID!, $staffNote: String) {\n      orderCancel(\n        orderId: $orderId\n        reason: CUSTOMER\n        refundMethod: { originalPaymentMethodsRefund: true }\n        restock: true\n        notifyCustomer: true\n        staffNote: $staffNote\n      ) {\n        job { id }\n        orderCancelUserErrors { field message code }\n      }\n    }": {return: CustomerCancelOrderMutation, variables: CustomerCancelOrderMutationVariables},
   "#graphql\n      mutation ThankYouUpsellDiscountDelete($id: ID!) {\n        discountCodeDelete(id: $id) {\n          deletedCodeDiscountId\n          userErrors { field message }\n        }\n      }": {return: ThankYouUpsellDiscountDeleteMutation, variables: ThankYouUpsellDiscountDeleteMutationVariables},
   "#graphql\n    mutation ThankYouUpsellDiscountCreate($discount: DiscountCodeBasicInput!) {\n      discountCodeBasicCreate(basicCodeDiscount: $discount) {\n        codeDiscountNode { id }\n        userErrors { field message }\n      }\n    }": {return: ThankYouUpsellDiscountCreateMutation, variables: ThankYouUpsellDiscountCreateMutationVariables},

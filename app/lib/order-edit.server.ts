@@ -10,6 +10,8 @@ type Admin = Awaited<ReturnType<typeof unauthenticated.admin>>["admin"];
 export interface CustomerOrder {
   id: string;
   name: string;
+  /** Shown on the thank-you page; proves the customer placed this order. */
+  confirmationNumber: string | null;
   createdAt: string;
   cancelledAt: string | null;
   fulfillmentStatus: string;
@@ -55,6 +57,7 @@ export async function loadOrder(admin: Admin, orderId: string): Promise<Customer
       order(id: $id) {
         id
         name
+        confirmationNumber
         createdAt
         cancelledAt
         displayFulfillmentStatus
@@ -87,6 +90,7 @@ export async function loadOrder(admin: Admin, orderId: string): Promise<Customer
   return {
     id: o.id,
     name: o.name,
+    confirmationNumber: o.confirmationNumber ?? null,
     createdAt: o.createdAt,
     cancelledAt: o.cancelledAt ?? null,
     fulfillmentStatus: o.displayFulfillmentStatus,
@@ -296,6 +300,76 @@ export async function updateQuantities(
   return { ok: true, details: details.join(", ") };
 }
 
+/**
+ * Adds a product variant to the order with the order editing API. The order
+ * then has an outstanding balance; the customer pays it on Shopify's payment
+ * page (`paymentUrl`), and Shopify also emails them the updated order.
+ */
+export async function addToOrder(admin: Admin, order: CustomerOrder, variantId: string, quantity: number) {
+  const begin = await admin.graphql(
+    `#graphql
+    mutation CustomerAddBegin($id: ID!) {
+      orderEditBegin(id: $id) {
+        calculatedOrder { id }
+        userErrors { field message }
+      }
+    }`,
+    { variables: { id: order.id } },
+  );
+  const beginJson = await begin.json();
+  const beginErr = userError(beginJson.data?.orderEditBegin?.userErrors);
+  const calculatedId = beginJson.data?.orderEditBegin?.calculatedOrder?.id;
+  if (beginErr || !calculatedId) return { ok: false as const, error: beginErr || "Could not start the edit." };
+
+  const add = await admin.graphql(
+    `#graphql
+    mutation CustomerAddVariant($id: ID!, $variantId: ID!, $quantity: Int!) {
+      orderEditAddVariant(id: $id, variantId: $variantId, quantity: $quantity, allowDuplicates: true) {
+        calculatedLineItem { title variantTitle }
+        userErrors { field message }
+      }
+    }`,
+    { variables: { id: calculatedId, variantId, quantity } },
+  );
+  const addJson = await add.json();
+  const addErr = userError(addJson.data?.orderEditAddVariant?.userErrors);
+  const line = addJson.data?.orderEditAddVariant?.calculatedLineItem;
+  if (addErr || !line) return { ok: false as const, error: addErr || "Could not add the product." };
+
+  const commit = await admin.graphql(
+    `#graphql
+    mutation CustomerAddCommit($id: ID!) {
+      orderEditCommit(id: $id, notifyCustomer: true, staffNote: "Product added by customer via Amplio") {
+        order {
+          statusPageUrl
+          totalOutstandingSet { presentmentMoney { amount currencyCode } }
+          paymentCollectionDetails { additionalPaymentCollectionUrl }
+        }
+        userErrors { field message }
+      }
+    }`,
+    { variables: { id: calculatedId } },
+  );
+  const commitJson = await commit.json();
+  const commitErr = userError(commitJson.data?.orderEditCommit?.userErrors);
+  const committed = commitJson.data?.orderEditCommit?.order;
+  if (commitErr || !committed) return { ok: false as const, error: commitErr || "Could not save the order." };
+
+  const title = `${line.title}${line.variantTitle && line.variantTitle !== "Default Title" ? ` (${line.variantTitle})` : ""}`;
+  const due = committed.totalOutstandingSet?.presentmentMoney;
+  return {
+    ok: true as const,
+    details: `${quantity} × ${title}`,
+    title,
+    amountDue: Number(due?.amount ?? 0),
+    currency: (due?.currencyCode as string) ?? null,
+    paymentUrl:
+      (committed.paymentCollectionDetails?.additionalPaymentCollectionUrl as string | null) ??
+      (committed.statusPageUrl as string | null) ??
+      null,
+  };
+}
+
 export async function cancelOrder(admin: Admin, order: CustomerOrder, reasonNote: string) {
   const res = await admin.graphql(
     `#graphql
@@ -331,13 +405,20 @@ export async function cancelOrder(admin: Admin, order: CustomerOrder, reasonNote
 export async function logEdit(
   shop: string,
   order: CustomerOrder,
-  action: "ADDRESS" | "QUANTITY" | "CANCEL",
+  action: "ADDRESS" | "QUANTITY" | "CANCEL" | "PRODUCT",
   details = "",
 ) {
   await db.orderEditLog.create({
     data: { shop, orderId: order.id, orderName: order.name, action, details: details.slice(0, 500) },
   });
-  const what = action === "ADDRESS" ? "changed the shipping address" : action === "QUANTITY" ? "changed item quantities" : "cancelled the order";
+  const what =
+    action === "ADDRESS"
+      ? "changed the shipping address"
+      : action === "QUANTITY"
+        ? "changed item quantities"
+        : action === "PRODUCT"
+          ? `added ${details || "products"}`
+          : "cancelled the order";
   // In the background: the customer shouldn't wait for Slack.
   void notifyMerchant(
     shop,

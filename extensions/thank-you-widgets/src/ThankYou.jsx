@@ -2,12 +2,15 @@
  * Amplio block for the thank-you (order confirmation) page:
  * post-purchase survey, reward code for the next order, product picks and a
  * link to the tracking page. Content comes from the app's admin settings.
+ * While the order can still be edited it also shows a countdown and lets the
+ * customer add products to the same order (AddToOrder.jsx).
  */
 import "@shopify/ui-extensions/preact";
 import { render } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { APP_URL } from "./config.js";
 import { ErrorBoundary, devLog, reportError } from "./debug.jsx";
+import { AddToOrder } from "./AddToOrder.jsx";
 
 export default async () => {
   try {
@@ -38,6 +41,15 @@ async function api(path, init = {}) {
 }
 
 function ThankYou() {
+  return (
+    <s-stack gap="base">
+      <AddToOrder />
+      <ThankYouContent />
+    </s-stack>
+  );
+}
+
+function ThankYouContent() {
   const orderId = shopify.orderConfirmation.value?.order?.id ?? "";
   const [config, setConfig] = useState(null);
   const [failed, setFailed] = useState("");
