@@ -1,0 +1,11 @@
+﻿Built-in image_gen tool. Generated transparent PNG illustrations for the dashboard.
+
+Saved assets:
+public/images/dashboard-laptop.png
+public/images/dashboard-storefront.png
+
+Prompt 1:
+Use case: stylized-concept. Create a transparent-background 3D illustration asset for a bright blue ecommerce dashboard. A compact open cobalt blue laptop viewed almost frontally with a slight three-quarter angle, showing a white analytics screen with four rounded ascending blue bars and a tiny blue dot and pale gray abstract UI lines. Laptop thick glossy royal blue frame, dark navy inner rim, pale blue highlights, extended blue keyboard base pointing slightly right. Small bright green leafy houseplant in a white and pale blue pot on the right. Three small orange excitement rays to the left. Premium soft 3D clay/plastic rendering, rounded edges, crisp glossy highlights and soft contact shadow. Exactly the subject composition of a friendly SaaS dashboard empty-state illustration. Wide 1.8:1 composition. Objects fill the canvas tightly with a little transparent margin. No words, letters, numbers, logos, background, environment, banner, UI screenshot, or extra objects. True alpha transparency.
+
+Prompt 2:
+Use case: stylized-concept. Create a transparent-background 3D illustration asset for a bright blue ecommerce dashboard. A small storefront-shaped tablet, nearly frontal slight three-quarter perspective, rounded navy and vivid royal blue frame, white screen showing a simple royal blue line shopping cart icon. A striped blue and white shop canopy extends across the top, thick glossy rounded scalloped awning. Two little blue shopping bags on left, and bright green circular glossy badge with a bold white checkmark overlapping right side. Three small orange excitement rays near the left top. Premium soft 3D clay/plastic rendering, rounded edges, crisp glossy highlights and soft contact shadow. Wide 1.6:1 composition, tightly frame all objects with a little transparent margin. No words, letters, numbers, logos, background, environment, banner, UI screenshot or extra objects. True alpha transparency.

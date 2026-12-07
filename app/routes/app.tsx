@@ -17,6 +17,7 @@ export default function App() {
 
   return (
     <AppProvider apiKey={apiKey}>
+      <style>{`.app-section-heading { margin:0; font-size:14px; line-height:1.4; font-weight:650; }`}</style>
       <s-app-nav>
         {/* Not shown in the menu: tells Shopify the app home is /app, not / */}
         <s-link href="/app" {...{ rel: "home" }}>

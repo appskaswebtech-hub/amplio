@@ -1,13 +1,31 @@
 import { useState } from "react";
-import type { ActionFunctionArgs, HeadersFunction, LoaderFunctionArgs } from "react-router";
-import { useFetcher, useLoaderData, useNavigate, useNavigation, useSearchParams } from "react-router";
+import type {
+  ActionFunctionArgs,
+  HeadersFunction,
+  LoaderFunctionArgs,
+} from "react-router";
+import {
+  Link,
+  useFetcher,
+  useLoaderData,
+  useNavigate,
+  useNavigation,
+  useSearchParams,
+} from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import db from "../db.server";
 import { authenticate } from "../shopify.server";
 import { getSettings, updateSettings } from "../models/settings.server";
 import { parseSupportCosts, type EditTypeKey } from "../lib/support-costs";
 import { formatMoney } from "../components/ui";
-import { AreaChart, Donut, MultiAreaChart, Sparkline, shortDate, type Slice } from "../components/charts";
+import {
+  AreaChart,
+  Donut,
+  MultiAreaChart,
+  Sparkline,
+  shortDate,
+  type Slice,
+} from "../components/charts";
 
 const RANGES = [7, 30, 90] as const;
 /** Shopify only lets apps read the last 60 days of orders without read_all_orders. */
@@ -16,7 +34,10 @@ const ORDER_PAGES = 8;
 type Admin = Awaited<ReturnType<typeof authenticate.admin>>["admin"];
 
 /** Orders per day (UTC) for the range, cached for 10 minutes per shop and range. */
-const orderCache = new Map<string, { at: number; perDay: Record<string, number>; capped: boolean }>();
+const orderCache = new Map<
+  string,
+  { at: number; perDay: Record<string, number>; capped: boolean }
+>();
 async function ordersPerDay(admin: Admin, shop: string, since: Date) {
   const key = `${shop}:${since.toISOString().slice(0, 10)}`;
   const hit = orderCache.get(key);
@@ -35,9 +56,12 @@ async function ordersPerDay(admin: Admin, shop: string, since: Date) {
       }`,
       { variables: { after, query: `created_at:>=${since.toISOString()}` } },
     );
-    const data: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: { createdAt: string }[] } | undefined = (
-      await res.json()
-    ).data?.orders;
+    const data:
+      | {
+          pageInfo: { hasNextPage: boolean; endCursor: string | null };
+          nodes: { createdAt: string }[];
+        }
+      | undefined = (await res.json()).data?.orders;
     if (!data) break;
     for (const o of data.nodes) {
       const k = o.createdAt.slice(0, 10);
@@ -74,46 +98,66 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const days = (RANGES as readonly number[]).includes(asked) ? asked : 30;
   const since = new Date(Date.now() - days * 86_400_000);
 
-  const [settings, events, edits, lookups, shopRes, orders] = await Promise.all([
-    getSettings(shop),
-    db.offerEvent.findMany({
-      where: { shop, createdAt: { gte: since } },
-      select: {
-        type: true,
-        revenue: true,
-        orderTotal: true,
-        createdAt: true,
-        offer: { select: { productId: true, productTitle: true, productImage: true } },
-      },
-    }),
-    db.orderEditLog.findMany({
-      where: { shop, createdAt: { gte: since } },
-      select: { orderId: true, action: true, details: true, createdAt: true },
-    }),
-    db.trackingLookup.findMany({
-      where: { shop, createdAt: { gte: since } },
-      select: { found: true, status: true, createdAt: true },
-    }),
-    admin.graphql(`#graphql
+  const [settings, events, edits, lookups, shopRes, orders] = await Promise.all(
+    [
+      getSettings(shop),
+      db.offerEvent.findMany({
+        where: { shop, createdAt: { gte: since } },
+        select: {
+          type: true,
+          revenue: true,
+          orderTotal: true,
+          createdAt: true,
+          offer: {
+            select: { productId: true, productTitle: true, productImage: true },
+          },
+        },
+      }),
+      db.orderEditLog.findMany({
+        where: { shop, createdAt: { gte: since } },
+        select: { orderId: true, action: true, details: true, createdAt: true },
+      }),
+      db.trackingLookup.findMany({
+        where: { shop, createdAt: { gte: since } },
+        select: { found: true, status: true, createdAt: true },
+      }),
+      admin.graphql(`#graphql
       query AnalyticsShop { shop { currencyCode primaryDomain { host } } }`),
-    ordersPerDay(admin, shop, since).catch((e) => {
-      console.error("analytics orders query failed", e);
-      return { perDay: {} as Record<string, number>, capped: false };
-    }),
-  ]);
+      ordersPerDay(admin, shop, since).catch((e) => {
+        console.error("analytics orders query failed", e);
+        return { perDay: {} as Record<string, number>, capped: false };
+      }),
+    ],
+  );
   const shopData = (await shopRes.json()).data?.shop;
 
   const labels: string[] = [];
-  for (let i = days - 1; i >= 0; i--) labels.push(new Date(Date.now() - i * 86_400_000).toISOString().slice(0, 10));
+  for (let i = days - 1; i >= 0; i--)
+    labels.push(
+      new Date(Date.now() - i * 86_400_000).toISOString().slice(0, 10),
+    );
   const blank = () => new Map(labels.map((l) => [l, 0]));
   const day = (d: Date) => d.toISOString().slice(0, 10);
   const round = (n: number) => Math.round(n * 100) / 100;
   const pct = (a: number, b: number) => (b ? Math.min(100, (a / b) * 100) : 0);
 
   // Upsell events.
-  const revenue = blank(), accepts = blank(), declines = blank(), upsellSum = blank(), totalSum = blank(), withTotal = blank();
-  const products = new Map<string, { title: string; image: string | null; units: number; revenue: number }>();
-  let revenueTotal = 0, acceptTotal = 0, declineTotal = 0, aovSum = 0, aovCount = 0, aovUpsell = 0;
+  const revenue = blank(),
+    accepts = blank(),
+    declines = blank(),
+    upsellSum = blank(),
+    totalSum = blank(),
+    withTotal = blank();
+  const products = new Map<
+    string,
+    { title: string; image: string | null; units: number; revenue: number }
+  >();
+  let revenueTotal = 0,
+    acceptTotal = 0,
+    declineTotal = 0,
+    aovSum = 0,
+    aovCount = 0,
+    aovUpsell = 0;
   for (const e of events) {
     const k = day(e.createdAt);
     if (e.type === "ACCEPT") {
@@ -133,7 +177,12 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
           withTotal.set(k, withTotal.get(k)! + 1);
         }
       }
-      const p = products.get(e.offer.productId) ?? { title: e.offer.productTitle, image: e.offer.productImage, units: 0, revenue: 0 };
+      const p = products.get(e.offer.productId) ?? {
+        title: e.offer.productTitle,
+        image: e.offer.productImage,
+        units: 0,
+        revenue: 0,
+      };
       p.units++;
       p.revenue += e.revenue;
       products.set(e.offer.productId, p);
@@ -144,10 +193,18 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   }
 
   // Order edits. Minutes and cost saved per edit type come from Settings → Analytics.
-  const costs = parseSupportCosts(settings.supportCosts, settings.supportCostPerEdit);
-  const typeCost = (action: string) => costs.types[action as EditTypeKey] ?? { on: false, minutes: 0, cost: 0 };
-  const editsPerDay = blank(), minutesPerDay = blank(), costPerDay = blank();
-  let supportEdits = 0, minutesTotal = 0, costTotal = 0;
+  const costs = parseSupportCosts(
+    settings.supportCosts,
+    settings.supportCostPerEdit,
+  );
+  const typeCost = (action: string) =>
+    costs.types[action as EditTypeKey] ?? { on: false, minutes: 0, cost: 0 };
+  const editsPerDay = blank(),
+    minutesPerDay = blank(),
+    costPerDay = blank();
+  let supportEdits = 0,
+    minutesTotal = 0,
+    costTotal = 0;
   const editedPerDay = new Map(labels.map((l) => [l, new Set<string>()]));
   const typeCounts = new Map<string, number>();
   const reasons = new Map<string, number>();
@@ -179,7 +236,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const series = (f: (l: string) => number) => labels.map((l) => round(f(l)));
 
   // Tracking lookups.
-  const lookupsPerDay = blank(), foundPerDay = blank();
+  const lookupsPerDay = blank(),
+    foundPerDay = blank();
   const statuses = new Map<string, number>();
   for (const t of lookups) {
     const k = day(t.createdAt);
@@ -187,7 +245,11 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       lookupsPerDay.set(k, lookupsPerDay.get(k)! + 1);
       if (t.found) foundPerDay.set(k, foundPerDay.get(k)! + 1);
     }
-    if (t.found) statuses.set(t.status || "UNKNOWN", (statuses.get(t.status || "UNKNOWN") ?? 0) + 1);
+    if (t.found)
+      statuses.set(
+        t.status || "UNKNOWN",
+        (statuses.get(t.status || "UNKNOWN") ?? 0) + 1,
+      );
   }
   const found = lookups.filter((t) => t.found).length;
 
@@ -216,14 +278,28 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       revenue: series((l) => revenue.get(l)!),
       checkout: labels.map(() => 0),
       minutes: series((l) => minutesPerDay.get(l)!),
-      perEdit: series((l) => (editedPerDay.get(l)!.size ? revenue.get(l)! / editedPerDay.get(l)!.size : 0)),
+      perEdit: series((l) =>
+        editedPerDay.get(l)!.size
+          ? revenue.get(l)! / editedPerDay.get(l)!.size
+          : 0,
+      ),
       editedOrders: series((l) => editedPerDay.get(l)!.size),
       conversion: series((l) => pct(accepts.get(l)!, orders.perDay[l] ?? 0)),
-      capture: series((l) => pct(accepts.get(l)!, accepts.get(l)! + declines.get(l)!)),
-      editToUpsell: series((l) => pct(accepts.get(l)!, editedPerDay.get(l)!.size)),
-      upsellVsAov: series((l) => (totalSum.get(l)! ? (upsellSum.get(l)! / totalSum.get(l)!) * 100 : 0)),
-      avgUpsell: series((l) => (accepts.get(l)! ? revenue.get(l)! / accepts.get(l)! : 0)),
-      editRate: series((l) => pct(editedPerDay.get(l)!.size, orders.perDay[l] ?? 0)),
+      capture: series((l) =>
+        pct(accepts.get(l)!, accepts.get(l)! + declines.get(l)!),
+      ),
+      editToUpsell: series((l) =>
+        pct(accepts.get(l)!, editedPerDay.get(l)!.size),
+      ),
+      upsellVsAov: series((l) =>
+        totalSum.get(l)! ? (upsellSum.get(l)! / totalSum.get(l)!) * 100 : 0,
+      ),
+      avgUpsell: series((l) =>
+        accepts.get(l)! ? revenue.get(l)! / accepts.get(l)! : 0,
+      ),
+      editRate: series((l) =>
+        pct(editedPerDay.get(l)!.size, orders.perDay[l] ?? 0),
+      ),
       supportCost: series((l) => costPerDay.get(l)!),
       lookups: series((l) => lookupsPerDay.get(l)!),
       foundRate: series((l) => pct(foundPerDay.get(l)!, lookupsPerDay.get(l)!)),
@@ -236,27 +312,43 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         benchmark: avgUpsell ? (p.revenue / p.units / avgUpsell - 1) * 100 : 0,
       }))
       .sort((a, b) => b.revenue - a.revenue),
-    editTypes: EDIT_TYPES.map((t) => ({ ...t, value: typeCounts.get(t.key) ?? 0 })),
-    reasons: [...reasons.entries()].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count).slice(0, 6),
+    editTypes: EDIT_TYPES.map((t) => ({
+      ...t,
+      value: typeCounts.get(t.key) ?? 0,
+    })),
+    reasons: [...reasons.entries()]
+      .map(([reason, count]) => ({ reason, count }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 6),
     features: {
-      giftCard: settings.cancelGiftCardBonus != null && settings.cancelGiftCardBonus > 0,
+      giftCard:
+        settings.cancelGiftCardBonus != null &&
+        settings.cancelGiftCardBonus > 0,
       cancel: settings.allowCancel,
       discount: settings.allowDiscountCode,
       tracking: settings.trackingEnabled,
     },
     tracking: {
       wismoRate: costs.wismoRate,
-      wismoSaved: round((lookups.length * costs.wismoRate * costs.wismoCost) / 100),
+      wismoSaved: round(
+        (lookups.length * costs.wismoRate * costs.wismoCost) / 100,
+      ),
       lookups: lookups.length,
       found,
       notFound: lookups.length - found,
-      statuses: [...statuses.entries()].map(([status, count]) => ({ status, count })).sort((a, b) => b.count - a.count),
+      statuses: [...statuses.entries()]
+        .map(([status, count]) => ({ status, count }))
+        .sort((a, b) => b.count - a.count),
     },
   };
 };
 
 /** "Turn it on" buttons in the Customer Service cards. */
-const TOGGLES = ["allowCancel", "allowDiscountCode", "trackingEnabled"] as const;
+const TOGGLES = [
+  "allowCancel",
+  "allowDiscountCode",
+  "trackingEnabled",
+] as const;
 
 export const action = async ({ request }: ActionFunctionArgs) => {
   const { session } = await authenticate.admin(request);
@@ -286,16 +378,132 @@ const STATUS_LABEL: Record<string, string> = {
   UNKNOWN: "Unknown",
 };
 
+function AnalyticsIcon({ name }: { name: string }) {
+  const paths: Record<string, React.ReactNode> = {
+    bars: (
+      <>
+        <path d="M3 19h5v12H3zM13 11h5v20h-5zM23 3h5v28h-5z" />
+      </>
+    ),
+    revenue: (
+      <>
+        <ellipse cx="16" cy="7" rx="12" ry="4" />
+        <path d="M4 7v19c0 5 24 5 24 0V7M4 14c0 5 24 5 24 0M4 21c0 5 24 5 24 0" />
+      </>
+    ),
+    clock: (
+      <>
+        <circle cx="17" cy="17" r="14" />
+        <path d="M17 8v9l6 4" />
+      </>
+    ),
+    layers: <path d="m17 3 14 7-14 7L3 10ZM3 17l14 7 14-7M3 24l14 7 14-7" />,
+    cart: (
+      <>
+        <path d="M2 5h5l5 18h16l4-13H8M12 27h15" />
+        <circle cx="14" cy="31" r="1" />
+        <circle cx="26" cy="31" r="1" />
+      </>
+    ),
+    chart: (
+      <path d="M3 26v6M11 20v12M19 24v8M27 13v19M4 18l9-9 7 4L31 2m-8 0h8v8" />
+    ),
+    funnel: <path d="M3 4h28L21 17v14h-8V17Z" />,
+    edit: (
+      <>
+        <path d="m5 22-2 9 9-3L30 10l-6-6ZM20 8l6 6" />
+      </>
+    ),
+    tag: (
+      <>
+        <path d="M18 3h12v12L13 32 1 20Z" />
+        <circle cx="25" cy="8" r="1.5" />
+      </>
+    ),
+    gift: (
+      <>
+        <path d="M3 13h28v8H3ZM6 21v12h22V21M17 13v20" />
+        <path d="M17 13C0 15 5-3 17 13c12-16 17 2 0 0Z" />
+      </>
+    ),
+    cancel: (
+      <>
+        <circle cx="17" cy="17" r="14" />
+        <path d="m7 7 20 20" />
+      </>
+    ),
+    bag: (
+      <>
+        <path d="M6 12h22l3 20H3ZM11 13V7a6 6 0 0 1 12 0v6" />
+      </>
+    ),
+    trophy: (
+      <>
+        <path d="M9 3h16v9c0 14-16 14-16 0ZM9 6H3v6c0 7 6 8 9 6M25 6h6v6c0 7-6 8-9 6M17 23v8M10 31h14" />
+      </>
+    ),
+    support: (
+      <>
+        <path d="M3 21v-7a14 14 0 0 1 28 0v7M5 16H2v12h6V16ZM29 16h3v12h-6V16ZM27 28c0 6-6 5-10 5" />
+      </>
+    ),
+    savings: (
+      <>
+        <path d="m11 3 6 5 6-5M11 8h12c0 9 9 11 9 20 0 7-30 7-30 0 0-9 9-11 9-20Z" />
+        <path d="M21 17c-8-4-12 6-3 7 7 1 4 9-4 5M17 15v16" />
+      </>
+    ),
+    calendar: (
+      <>
+        <rect x="4" y="7" width="26" height="24" rx="3" />
+        <path d="M10 3v9M24 3v9M4 15h26M10 21h3M20 21h3M10 26h3" />
+      </>
+    ),
+    table: (
+      <>
+        <rect x="3" y="3" width="28" height="28" rx="3" />
+        <path d="M3 12h28M3 22h28M12 3v28M22 3v28" />
+      </>
+    ),
+  };
+  return (
+    <svg
+      className="pp-an-icon"
+      viewBox="0 0 36 36"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {paths[name] ?? paths.chart}
+    </svg>
+  );
+}
+const chartStyle = (title: string) =>
+  /Capture|Savings|Found/.test(title)
+    ? { icon: "layers", color: "#00bf79" }
+    : /Edit to/.test(title)
+      ? { icon: "edit", color: "#ff883e" }
+      : /Upsell vs/.test(title)
+        ? { icon: "cart", color: "#ed34d6" }
+        : /Conversion|Average/.test(title)
+          ? { icon: "funnel", color: "#8845ff" }
+          : /Self-serve/.test(title)
+            ? { icon: "tag", color: "#0751ff" }
+            : { icon: "revenue", color: "#087fff" };
+
 const STYLE = `
 .pp-an { --line:#ebebeb; --muted:#616161; --soft:#8a8a8a; }
 @media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) .pp-an { --line:#333; --muted:#a8a8a8; --soft:#8a8a8a; } }
-.pp-an-h1 { margin:0; font-size:1.375rem; line-height:1.75rem; font-weight:650; }
+.pp-an-h1 { margin:0; font-size:1.1875rem; line-height:1.75rem; font-weight:650; }
 .pp-tabs { display:flex; gap:4px; border-bottom:1px solid var(--line); }
 .pp-tab { all:unset; cursor:pointer; padding:8px 14px; font-size:13px; color:var(--muted); border-bottom:2px solid transparent; margin-bottom:-1px; }
 .pp-tab:hover { color:inherit; }
 .pp-tab:focus-visible { outline:2px solid #005bd3; outline-offset:-2px; border-radius:4px; }
 .pp-tab[aria-selected="true"] { color:inherit; border-bottom-color:#303030; font-weight:500; }
-.pp-h2 { margin:0; font-size:1.125rem; line-height:1.5rem; font-weight:650; }
+.pp-h2 { margin:0; font-size:0.9375rem; line-height:1.5rem; font-weight:650; }
 .pp-cq { container-type:inline-size; }
 .pp-kpis { display:grid; grid-template-columns:repeat(2, 1fr); }
 @container (inline-size > 900px) { .pp-kpis { grid-template-columns:repeat(4, 1fr); } }
@@ -346,6 +554,40 @@ const STYLE = `
 @media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) .pp-bar-track > div { background:#e3e3e3; } }
 .pp-foot { border-top:1px solid var(--line); padding:24px 0 8px; text-align:center; display:flex; flex-direction:column; gap:4px; }
 .pp-sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+body:has(.pp-analytics-page) { margin:0; min-height:100vh; background:linear-gradient(115deg,#fbfcff,#f4f7ff 58%,#edf1ff); }
+.pp-analytics-page { box-sizing:border-box; position:relative; isolation:isolate; width:100%; max-width:1200px; margin:0 auto; padding:17px 24px 30px; color:#080e43; font:14px/1.4 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+.pp-analytics-page *,.pp-analytics-page *::before,.pp-analytics-page *::after { box-sizing:border-box; }
+.pp-analytics-page::before { content:""; position:absolute; z-index:-1; top:0; right:0; width:73%; height:170px; pointer-events:none; opacity:.6; background:linear-gradient(155deg,transparent 0 19%,#c4c2ff 19% 34%,#e3e3ff 34% 39%,#d6d9ff 39% 56%,transparent 56%); mask-image:linear-gradient(to right,transparent,#000 35%); -webkit-mask-image:linear-gradient(to right,transparent,#000 35%); }
+.pp-an { --line:#dce4fa; --muted:#34436d; --soft:#4c5e87; }
+.pp-an-home { position:absolute; right:24px; top:3px; color:#4b669d; font-size:11px; text-decoration:none; }
+.pp-an-layout { display:flex; flex-direction:column; gap:15px; }
+.pp-an-header-group { display:flex; flex-direction:column; align-items:flex-start; gap:16px; }.pp-an-header { display:flex; align-items:center; justify-content:space-between; width:100%; gap:16px; }.pp-an-title-group { display:flex; align-items:center; gap:16px; }.pp-an-logo { display:grid; place-items:center; width:48px; height:47px; border-radius:12px; background:linear-gradient(140deg,#0bb9ff,#0076ff 70%,#0044dc); box-shadow:0 4px 6px #2566d63b,inset 0 1px 1px #55c5ff; }.pp-an-logo .pp-an-icon { color:white; width:32px; height:32px; }.pp-an .pp-an-h1 { font-size:23px; font-weight:800; line-height:1.15; letter-spacing:-.9px; }.pp-an-title-group p { margin:1px 0 0; font-size:13px; color:#1c2d68; }.pp-an-header-actions { display:flex; align-items:center; gap:10px; }
+.pp-an-icon { display:block; flex:none; width:26px; height:27px; color:#0751ff; }
+.pp-an-date { display:flex; align-items:center; gap:9px; min-height:38px; padding:8px 13px; border:1px solid #d7dcff; border-radius:16px; color:#0751ff; background:linear-gradient(#fff,#f4f7ff); box-shadow:0 4px 5px #495cdb24,inset 0 1px 1px white; }.pp-an-date .pp-an-icon { width:20px; height:20px; }.pp-an-date select { border:0; background:transparent; color:#080e43; font:750 13px/1.3 Inter,sans-serif; cursor:pointer; }
+.pp-an .pp-tabs { display:flex; gap:0; width:fit-content; border:1px solid #c4d0ff; border-radius:20px; background:linear-gradient(#fff,#f3f7ff); box-shadow:0 3px 5px #495cdb26; overflow:hidden; }.pp-an .pp-tab { box-sizing:border-box; display:flex; justify-content:center; min-width:130px; padding:9px 18px; margin:0; border:0; border-radius:20px; color:#080e43; font-size:13px; font-weight:750; }.pp-an .pp-tab[aria-selected="true"] { color:white; background:linear-gradient(#078cff,#0751ff 70%,#0040d6); box-shadow:0 3px 5px #495cdb26; }
+.pp-an .pp-kpis { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:13px; }.pp-an .pp-kpi { position:relative; overflow:hidden; min-height:120px; padding:15px 18px; border:1px solid #dfd6ff; border-radius:19px; background:linear-gradient(115deg,#fff,#f7f0ff); box-shadow:0 3px 5px #495cdb20,inset 0 1px 1px white; gap:6px; }.pp-an .pp-kpi:nth-child(2) { background:linear-gradient(115deg,#fff,#edf7ff); border-color:#d8e5ff; }.pp-an .pp-kpi:nth-child(3) { background:linear-gradient(115deg,#fff,#e8f8f3); border-color:#d7eced; }.pp-an .pp-kpi:nth-child(4) { background:linear-gradient(115deg,#fff,#fff3f0); border-color:#ebddf9; }
+.pp-an .pp-kpi-top { position:relative; z-index:1; display:flex; justify-content:flex-start; gap:14px; }.pp-an-kpi-icon { display:grid; place-items:center; width:41px; height:40px; flex:none; border-radius:10px; color:white; background:linear-gradient(145deg,#d685ff,#ab43ed); box-shadow:0 3px 5px #9c4adc24; }.pp-an-kpi-icon .pp-an-icon { width:27px; height:27px; color:white; }.pp-an .pp-kpi:nth-child(2) .pp-an-kpi-icon { background:linear-gradient(145deg,#1b9fff,#63bcff); box-shadow:0 3px 5px #3499e833; }.pp-an .pp-kpi:nth-child(3) .pp-an-kpi-icon { background:linear-gradient(145deg,#09c68b,#4ad5b0); box-shadow:0 3px 5px #34bda133; }.pp-an .pp-kpi:nth-child(4) .pp-an-kpi-icon { background:linear-gradient(145deg,#ff985c,#ffc1a2); box-shadow:0 3px 5px #de7d3733; }
+.pp-an .pp-dash { border:0; }.pp-an .pp-kpi-top .pp-dash { display:block; font-size:13px; font-weight:800; letter-spacing:-.4px; line-height:1.25; }.pp-an .pp-range { display:block; margin-top:4px; font-size:10px; color:#56648e; }.pp-an .pp-kpi-row { margin-left:55px; margin-top:-2px; }.pp-an .pp-kpi-value { font-size:26px; font-weight:800; letter-spacing:-.7px; line-height:1.15; }.pp-an .pp-hint { position:relative; z-index:1; font-size:12px; color:#3d4f82; }.pp-an .pp-kpi-row .pp-spark { position:absolute; bottom:12px; right:0; width:35%; max-width:110px; color:#b055ff; opacity:.85; }.pp-an .pp-kpi:nth-child(2) .pp-spark { color:#268bff; }.pp-an .pp-kpi:nth-child(3) .pp-spark { color:#0dc48b; }.pp-an .pp-kpi:nth-child(4) .pp-spark { color:#ff7b30; }
+.pp-an-card,.pp-an-revenue { min-width:0; border:1px solid #d7d4ff; border-radius:18px; padding:15px 17px; color:#080e43; background:linear-gradient(120deg,#ffffffde,#f8faffc9); box-shadow:0 3px 5px #495cdb21,inset 0 1px 1px white; }
+.pp-an-revenue { margin-top:15px; padding:14px 18px 17px; }.pp-an-revenue-header { display:flex; justify-content:space-between; align-items:center; gap:16px; margin-bottom:7px; }.pp-an-revenue-header h2 { display:flex; align-items:center; gap:11px; margin:0; font-size:15px; font-weight:750; letter-spacing:-.5px; }
+.pp-an-button { display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:5px 13px; border:1px solid #bfccff; border-radius:17px; background:linear-gradient(#fff,#eef2ff); color:#0751ff; box-shadow:0 2px 3px #495cdb24; font:700 12px/1.3 Inter,sans-serif; text-decoration:none; cursor:pointer; white-space:nowrap; }.pp-an-button .pp-an-icon { width:15px; height:15px; }.pp-an-button:disabled { opacity:.6; cursor:wait; }
+.pp-an-group { display:flex; flex-direction:column; gap:12px; padding:14px 16px 18px; margin:0 -16px; border:1px solid #e1e5ff; border-radius:27px; background:linear-gradient(120deg,#ffffff99,#f5f8ff66); box-shadow:inset 0 0 0 1px white; }.pp-an .pp-h2 { display:flex; align-items:center; gap:11px; margin:0; padding-left:4px; font-size:15px; font-weight:750; line-height:1.3; letter-spacing:-.5px; }
+.pp-an .pp-g3 { grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }.pp-an .pp-g2 { grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.pp-an .pp-card-head { gap:10px; margin-bottom:12px; }.pp-an .pp-card-title { display:inline-flex; align-items:center; gap:10px; font-size:13px; font-weight:750; line-height:1.3; letter-spacing:-.3px; }.pp-an .pp-card-title>.pp-an-icon { width:26px; height:27px; color:var(--an-accent,#0751ff); }.pp-an .pp-card-value strong { font-size:23px; font-weight:800; letter-spacing:-.5px; line-height:1.2; }.pp-an .pp-card-value span { display:block; font-size:11px; color:#263b74; }.pp-an .pp-card-value { max-width:48%; }
+.pp-an .pp-chart { --series-1:#0751ff; --fill:#0751ff; --grid:#e5e9fb; --axis-text:#172053; --tip-bg:#fff; --tip-text:#080e43; --surface:#fff; font-family:inherit; }.pp-an .pp-an-chart-card .pp-chart { --series-1:var(--an-accent); --fill:var(--an-accent); }.pp-an .pp-multi { --s1:#077aff; --s2:#8845ff; --grid:#e3e7fb; --axis-text:#172053; --tip-bg:#fff; --tip-text:#080e43; --surface:#fff; font-family:inherit; }.pp-an .pp-legend { margin-top:10px; gap:25px; font-size:12px; }.pp-an .pp-multi .pp-key { width:10px; height:10px; border-radius:50%; }
+.pp-an .pp-empty { min-height:160px; padding:14px; gap:10px; }.pp-an .pp-empty p { color:#18245b; font-size:13px; }.pp-an .pp-empty>.pp-an-icon { width:49px; height:49px; color:#9372ff; filter:drop-shadow(0 4px 2px #a59aff44); }.pp-an .pp-an-empty-card .pp-empty { min-height:130px; }.pp-an-empty-card .pp-card-head>.pp-card-title>.pp-an-icon { color:#bb35ff; }
+.pp-an .pp-donut-wrap { flex-wrap:nowrap; justify-content:space-between; gap:16px; }.pp-an .pp-donut-wrap>.pp-empty { flex:1; min-width:0; }.pp-an .pp-legend-list { gap:5px; }.pp-an .pp-legend-list button { font-size:12px; }.pp-an .pp-legend-list .zero { color:#1d2d64; }.pp-an-empty-ring { width:110px; height:110px; border:22px solid #ddd8ff; border-right-color:#bbadff; border-top-color:#9675ff; border-radius:50%; display:grid; place-items:center; transform:rotate(-20deg); }.pp-an-empty-ring .pp-an-icon { width:30px; height:30px; color:#9c80ff; transform:rotate(20deg); }
+.pp-an .pp-funnel { grid-template-columns:repeat(4,minmax(0,1fr)); }.pp-an .pp-funnel>div { border-left-color:#c9c4ff; padding:4px 20px; gap:4px; }.pp-an .pp-funnel>div:first-child { padding-left:0; }.pp-an .pp-funnel strong { font-size:24px; font-weight:800; }.pp-an .pp-funnel .pp-hint { font-size:11px; }.pp-an .pp-funnel .pp-dash { font-weight:750; }
+.pp-an .pp-top { border-color:#d4def6; border-radius:12px; }.pp-an .pp-top th { background:#edf3ff; color:#1c306a; font-weight:750; }.pp-an .pp-top td { border-color:#e1e8f8; }.pp-an .pp-bar-track { background:#e2e8fb; }.pp-an .pp-bar-track>div { background:linear-gradient(90deg,#8e67ff,#0751ff); }.pp-an .pp-foot { text-align:left; padding:20px 12px 8px; border-color:#d9e3f9; gap:2px; }
+.pp-analytics-page :is(a,button,select):focus-visible { outline:3px solid #0751ff; outline-offset:3px; }
+@media(max-width:950px) { .pp-an .pp-kpi { padding:14px; }.pp-an .pp-kpi-top { gap:10px; }.pp-an .pp-kpi-value { font-size:23px; }.pp-an .pp-kpi-row { margin-left:50px; }.pp-an .pp-card-title { font-size:13px; gap:7px; }.pp-an .pp-card-value strong { font-size:20px; }.pp-an .pp-card-title>.pp-an-icon { width:23px; }.pp-an-card { padding:13px; }.pp-an .pp-donut-wrap { flex-wrap:wrap; justify-content:center; }.pp-an .pp-legend-list { gap:4px; } }
+@media(max-width:700px) { .pp-analytics-page { padding:16px 14px 25px; }.pp-an .pp-kpis,.pp-an .pp-g3,.pp-an .pp-g2 { grid-template-columns:repeat(2,minmax(0,1fr)); }.pp-an-group { padding:13px 10px; margin:0 -7px; border-radius:21px; }.pp-an .pp-kpi-row { margin-left:0; margin-top:4px; }.pp-an .pp-kpi-top .pp-dash { font-size:13px; }.pp-an .pp-kpi-top { gap:9px; }.pp-an-kpi-icon { width:34px; height:34px; border-radius:9px; }.pp-an-kpi-icon .pp-an-icon { width:24px; height:24px; }.pp-an .pp-kpi { min-height:124px; }.pp-an .pp-funnel { grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px 0; }.pp-an .pp-h2 { font-size:15px; }.pp-an .pp-an-h1 { font-size:22px; }.pp-an-revenue { padding:13px 8px; }.pp-an-revenue-header { padding:0 5px; }.pp-an-revenue-header h2 { font-size:14px; gap:7px; } }
+@media(max-width:480px) { .pp-an .pp-g3,.pp-an .pp-g2 { grid-template-columns:minmax(0,1fr); }.pp-an-title-group { gap:11px; }.pp-an-logo { width:42px; height:42px; }.pp-an .pp-an-h1 { font-size:20px; }.pp-an-date { padding:8px; gap:5px; }.pp-an-date select { font-size:12px; }.pp-an .pp-tab { min-width:115px; }.pp-an .pp-donut-wrap { flex-wrap:nowrap; }.pp-an-revenue-header { gap:8px; }.pp-an-revenue-header h2 { font-size:13px; }.pp-an-button { padding:5px 9px; font-size:11px; } }
+
+@media(max-width:950px) { .pp-an .pp-g3 { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media(max-width:700px) { .pp-an .pp-g2 { grid-template-columns:minmax(0,1fr); } }
+@media(max-width:600px) { .pp-an .pp-g3 { grid-template-columns:minmax(0,1fr); } }
+
 `;
 
 /** One small chart card in the Sales Channel / Customer Service grids. */
@@ -370,10 +612,15 @@ function ChartCard({
   tone?: "ink" | "green";
   note: string;
 }) {
+  const accent = chartStyle(title);
   return (
-    <s-box background="base" border="base" borderRadius="large-100" padding="base">
+    <section
+      className="pp-an-card pp-an-chart-card"
+      style={{ "--an-accent": accent.color } as React.CSSProperties}
+    >
       <div className="pp-card-head">
         <span className="pp-card-title pp-dash" title={note}>
+          <AnalyticsIcon name={accent.icon} />
           {title}
         </span>
         <div className="pp-card-value">
@@ -386,11 +633,11 @@ function ChartCard({
         format={format}
         axisFormat={axis}
         label={`${title} per day`}
-        height={200}
+        height={150}
         tone={tone}
         peakLabel={false}
       />
-    </s-box>
+    </section>
   );
 }
 
@@ -410,12 +657,25 @@ function EmptyCard({
   action?: React.ReactNode;
 }) {
   return (
-    <s-box background="base" border="base" borderRadius="large-100" padding="base">
+    <section className="pp-an-card pp-an-empty-card">
       <div className="pp-card-head">
-        <span className="pp-card-title pp-dash">{title}</span>
+        <span className="pp-card-title pp-dash">
+          <AnalyticsIcon
+            name={
+              /Revenue/.test(title)
+                ? "gift"
+                : /Cancellation/.test(title)
+                  ? "cancel"
+                  : "tag"
+            }
+          />
+          {title}
+        </span>
         {value !== undefined ? (
           <div className="pp-card-value">
-            <strong style={{ fontSize: 14, color: "var(--soft)" }}>{value}</strong>
+            <strong style={{ fontSize: 14, color: "var(--soft)" }}>
+              {value}
+            </strong>
           </div>
         ) : null}
       </div>
@@ -425,7 +685,7 @@ function EmptyCard({
         <p>{text}</p>
         {action}
       </div>
-    </s-box>
+    </section>
   );
 }
 
@@ -442,7 +702,12 @@ export default function Analytics() {
 
   const money = (n: number) => formatMoney(n, currency);
   const moneyAxis = (n: number) =>
-    new Intl.NumberFormat(undefined, { style: "currency", currency, notation: "compact", maximumFractionDigits: 1 }).format(n);
+    new Intl.NumberFormat(undefined, {
+      style: "currency",
+      currency,
+      notation: "compact",
+      maximumFractionDigits: 1,
+    }).format(n);
   const pct2 = (n: number) => `${n.toFixed(2)}%`;
   const pct1 = (n: number) => `${n.toFixed(1)}%`;
   const pct0 = (n: number) => `${Math.round(n)}%`;
@@ -456,107 +721,186 @@ export default function Analytics() {
   };
   const pending = (field: string) => fetcher.formData?.get("field") === field;
   const turnOn = (field: (typeof TOGGLES)[number]) => (
-    <s-button onClick={() => fetcher.submit({ field }, { method: "post" })} {...(pending(field) ? { loading: true } : {})}>
+    <button
+      type="button"
+      className="pp-an-button"
+      disabled={pending(field)}
+      aria-busy={pending(field)}
+      onClick={() => fetcher.submit({ field }, { method: "post" })}
+    >
       Turn it on
-    </s-button>
+    </button>
   );
 
   const kpiTiles = [
-    { label: "Revenue", value: money(kpis.revenue), hint: `From ${kpis.upsells} paid upsells`, data: lines.revenue },
-    { label: "Support Time Saved", value: formatDuration(kpis.minutes), hint: `${kpis.supportEdits} support edits`, data: lines.minutes },
+    {
+      label: "Revenue",
+      value: money(kpis.revenue),
+      hint: `From ${kpis.upsells} paid upsells`,
+      data: lines.revenue,
+    },
+    {
+      label: "Support Time Saved",
+      value: formatDuration(kpis.minutes),
+      hint: `${kpis.supportEdits} support edits`,
+      data: lines.minutes,
+    },
     {
       label: "Revenue per Edit",
       value: money(kpis.perEdit),
       hint: `${money(kpis.revenue)} ÷ ${kpis.editedOrders} edited orders`,
       data: lines.perEdit,
     },
-    { label: "Edited Orders", value: kpis.editedOrders.toLocaleString(), hint: "", data: lines.editedOrders },
+    {
+      label: "Edited Orders",
+      value: kpis.editedOrders.toLocaleString(),
+      hint: "",
+      data: lines.editedOrders,
+    },
   ];
   const resolved = kpis.upsells + kpis.declines;
   const totalUnits = sum(d.topProducts.map((p) => p.units));
-  const slices: Slice[] = d.editTypes.map((t) => ({ key: t.key, label: t.label, value: t.value, color: t.color }));
+  const slices: Slice[] = d.editTypes.map((t) => ({
+    key: t.key,
+    label: t.label,
+    value: t.value,
+    color: t.color,
+  }));
   const reasonMax = Math.max(1, ...d.reasons.map((r) => r.count));
 
   return (
-    <s-page inlineSize="large">
+    <main className="pp-analytics-page">
       <style>{STYLE}</style>
-      <s-link slot="breadcrumb-actions" href="/app">
+      <Link className="pp-an-home" to="/app">
         Home
-      </s-link>
+      </Link>
       <div className="pp-an pp-cq">
-        <s-stack gap="large">
+        <div className="pp-an-layout">
           {/* Header */}
-          <s-stack gap="base">
-            <s-stack direction="inline" justifyContent="space-between" alignItems="start" gap="base">
-              <s-stack gap="small-300">
-                <h1 className="pp-an-h1">Analytics</h1>
-                <s-text color="subdued">Last processed Just now</s-text>
-              </s-stack>
-              <s-stack direction="inline" gap="small" alignItems="center">
-                {navigation.state === "loading" ? <s-spinner size="base" accessibilityLabel="Loading" /> : null}
-                <s-button icon="calendar" commandFor="analytics-range">
-                  Last {days} days
-                </s-button>
-                <s-menu id="analytics-range" accessibilityLabel="Date range">
-                  {RANGES.map((r) => (
-                    <s-button key={r} onClick={() => go({ range: String(r) })}>
-                      Last {r} days
-                    </s-button>
-                  ))}
-                </s-menu>
-              </s-stack>
-            </s-stack>
+          <div className="pp-an-header-group">
+            <header className="pp-an-header">
+              <div className="pp-an-title-group">
+                <span className="pp-an-logo">
+                  <AnalyticsIcon name="bars" />
+                </span>
+                <div>
+                  <h1 className="pp-an-h1">Analytics</h1>
+                  <p>Last processed Just now</p>
+                </div>
+              </div>
+              <div className="pp-an-header-actions">
+                {navigation.state === "loading" ? (
+                  <s-spinner size="base" accessibilityLabel="Loading" />
+                ) : null}
+                <label className="pp-an-date">
+                  <AnalyticsIcon name="calendar" />
+                  <select
+                    aria-label="Date range"
+                    value={days}
+                    onChange={(event) => go({ range: event.target.value })}
+                  >
+                    {RANGES.map((range) => (
+                      <option key={range} value={range}>
+                        Last {range} days
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            </header>
             <div className="pp-tabs" role="tablist" aria-label="Analytics">
-              <button type="button" role="tab" className="pp-tab" aria-selected={tab === "editing"} onClick={() => go({ tab: "editing" })}>
+              <button
+                type="button"
+                role="tab"
+                className="pp-tab"
+                aria-selected={tab === "editing"}
+                onClick={() => go({ tab: "editing" })}
+              >
                 Order Editing
               </button>
-              <button type="button" role="tab" className="pp-tab" aria-selected={tab === "tracking"} onClick={() => go({ tab: "tracking" })}>
+              <button
+                type="button"
+                role="tab"
+                className="pp-tab"
+                aria-selected={tab === "tracking"}
+                onClick={() => go({ tab: "tracking" })}
+              >
                 Tracking
               </button>
             </div>
-          </s-stack>
+          </div>
 
           {tab === "editing" ? (
             <>
               {/* KPIs + main chart */}
-              <s-box background="base" border="base" borderRadius="large-100" overflow="hidden">
+              <div className="pp-an-overview">
                 <div className="pp-cq">
                   <div className="pp-kpis">
-                    {kpiTiles.map((t) => (
+                    {kpiTiles.map((t, index) => (
                       <div className="pp-kpi" key={t.label}>
                         <div className="pp-kpi-top">
-                          <span className="pp-dash">{t.label}</span>
-                          <span className="pp-range">Last {days} days</span>
+                          <span className="pp-an-kpi-icon">
+                            <AnalyticsIcon
+                              name={
+                                ["revenue", "clock", "layers", "cart"][index]
+                              }
+                            />
+                          </span>
+                          <span>
+                            <span className="pp-dash">{t.label}</span>
+                            <span className="pp-range">Last {days} days</span>
+                          </span>
                         </div>
                         <div className="pp-kpi-row">
                           <span className="pp-kpi-value">{t.value}</span>
                           <Sparkline data={t.data} />
                         </div>
-                        {t.hint ? <span className="pp-hint">{t.hint}</span> : null}
+                        {t.hint ? (
+                          <span className="pp-hint">{t.hint}</span>
+                        ) : null}
                       </div>
                     ))}
                   </div>
                 </div>
-                <s-box padding="base">
+                <section className="pp-an-revenue">
                   <s-stack gap="small">
-                    <s-stack direction="inline" justifyContent="end">
-                      <s-button variant="tertiary" onClick={() => setTable((v) => !v)}>
+                    <div className="pp-an-revenue-header">
+                      <h2>
+                        <AnalyticsIcon name="chart" />
+                        Revenue Overview
+                      </h2>
+                      <button
+                        type="button"
+                        className="pp-an-button"
+                        onClick={() => setTable((v) => !v)}
+                      >
+                        <AnalyticsIcon name="table" />
                         {table ? "Show as chart" : "Show as table"}
-                      </s-button>
-                    </s-stack>
+                      </button>
+                    </div>
                     {table ? (
                       <s-table variant="auto">
                         <s-table-header-row>
-                          <s-table-header listSlot="primary">Day</s-table-header>
-                          <s-table-header format="currency">Checkout</s-table-header>
-                          <s-table-header format="currency">Post Purchase</s-table-header>
+                          <s-table-header listSlot="primary">
+                            Day
+                          </s-table-header>
+                          <s-table-header format="currency">
+                            Checkout
+                          </s-table-header>
+                          <s-table-header format="currency">
+                            Post Purchase
+                          </s-table-header>
                         </s-table-header-row>
                         <s-table-body>
                           {labels.map((l, i) => (
                             <s-table-row key={l}>
                               <s-table-cell>{shortDate(l)}</s-table-cell>
-                              <s-table-cell>{money(lines.checkout[i])}</s-table-cell>
-                              <s-table-cell>{money(lines.revenue[i])}</s-table-cell>
+                              <s-table-cell>
+                                {money(lines.checkout[i])}
+                              </s-table-cell>
+                              <s-table-cell>
+                                {money(lines.revenue[i])}
+                              </s-table-cell>
                             </s-table-row>
                           ))}
                         </s-table-body>
@@ -565,8 +909,16 @@ export default function Analytics() {
                       <MultiAreaChart
                         labels={labels}
                         series={[
-                          { key: "checkout", label: "Checkout", values: lines.checkout },
-                          { key: "post", label: "Post Purchase", values: lines.revenue },
+                          {
+                            key: "checkout",
+                            label: "Checkout",
+                            values: lines.checkout,
+                          },
+                          {
+                            key: "post",
+                            label: "Post Purchase",
+                            values: lines.revenue,
+                          },
                         ]}
                         format={money}
                         axisFormat={moneyAxis}
@@ -574,12 +926,15 @@ export default function Analytics() {
                       />
                     )}
                   </s-stack>
-                </s-box>
-              </s-box>
+                </section>
+              </div>
 
               {/* Sales Channel */}
-              <s-stack gap="base">
-                <h2 className="pp-h2">Sales Channel</h2>
+              <section className="pp-an-group">
+                <h2 className="pp-h2">
+                  <AnalyticsIcon name="bars" />
+                  Sales Channel
+                </h2>
                 <div className="pp-g3">
                   <ChartCard
                     title="Upsell Conversion Rate"
@@ -624,7 +979,11 @@ export default function Analytics() {
                   />
                   <ChartCard
                     title="Upsell vs. AOV"
-                    value={kpis.upsellVsAov === null ? "—" : `+${pct1(kpis.upsellVsAov)}`}
+                    value={
+                      kpis.upsellVsAov === null
+                        ? "—"
+                        : `+${pct1(kpis.upsellVsAov)}`
+                    }
                     sub={
                       kpis.upsellVsAov === null
                         ? "No orders with a total yet"
@@ -659,11 +1018,16 @@ export default function Analytics() {
                     axis={pct0}
                     note="Orders customers edited themselves ÷ all orders."
                   />
-                  <s-box background="base" border="base" borderRadius="large-100" padding="base">
+                  <section className="pp-an-card">
                     <s-stack gap="small">
                       <div className="pp-card-head">
-                        <span className="pp-card-title pp-dash">Top Upsell Products</span>
-                        <s-button href="/app/strategies">View all</s-button>
+                        <span className="pp-card-title pp-dash">
+                          <AnalyticsIcon name="trophy" />
+                          Top Upsell Products
+                        </span>
+                        <Link className="pp-an-button" to="/app/strategies">
+                          View all
+                        </Link>
                       </div>
                       <s-stack direction="inline" gap="base">
                         <s-text type="strong">{money(kpis.revenue)}</s-text>
@@ -680,7 +1044,10 @@ export default function Analytics() {
                                 <th className="num">Units</th>
                                 <th className="num">Revenue</th>
                                 <th className="num">
-                                  <span className="pp-dash" title="Revenue per unit compared with the average upsell value">
+                                  <span
+                                    className="pp-dash"
+                                    title="Revenue per unit compared with the average upsell value"
+                                  >
                                     Benchmark
                                   </span>
                                 </th>
@@ -691,14 +1058,20 @@ export default function Analytics() {
                                 <tr key={p.id}>
                                   <td>
                                     <div className="pp-prod">
-                                      {p.image ? <img src={p.image} alt="" /> : <span className="ph" />}
+                                      {p.image ? (
+                                        <img src={p.image} alt="" />
+                                      ) : (
+                                        <span className="ph" />
+                                      )}
                                       <span>{p.title}</span>
                                     </div>
                                   </td>
                                   <td className="num">{p.units}</td>
                                   <td className="num">{money(p.revenue)}</td>
                                   <td className="num">
-                                    <span className={`pp-bench ${p.benchmark >= 0 ? "up" : "down"}`}>
+                                    <span
+                                      className={`pp-bench ${p.benchmark >= 0 ? "up" : "down"}`}
+                                    >
                                       {p.benchmark >= 0 ? "+" : ""}
                                       {Math.round(p.benchmark)}%
                                     </span>
@@ -710,28 +1083,52 @@ export default function Analytics() {
                         </div>
                       ) : (
                         <div className="pp-empty" style={{ minHeight: 160 }}>
+                          <AnalyticsIcon name="bag" />
                           <p>No upsells paid in the last {days} days.</p>
                         </div>
                       )}
                     </s-stack>
-                  </s-box>
+                  </section>
                 </div>
 
-                <s-box background="base" border="base" borderRadius="large-100" padding="base">
+                <section className="pp-an-card">
                   <s-stack gap="base">
-                    <span className="pp-card-title pp-dash" style={{ alignSelf: "flex-start" }}>
+                    <span
+                      className="pp-card-title pp-dash"
+                      style={{ alignSelf: "flex-start" }}
+                    >
+                      <AnalyticsIcon name="funnel" />
                       Checkout Upsell Funnel
                     </span>
                     <div className="pp-cq">
                       <div className="pp-funnel">
                         {[
-                          { label: "Views", value: "0", hint: "checkouts shown an offer" },
-                          { label: "Add-clicks", value: "0", hint: "checkouts that added one" },
-                          { label: "Conversions", value: "0", hint: "orders that kept the upsell" },
-                          { label: "Revenue", value: money(0), hint: "confirmed upsell revenue" },
+                          {
+                            label: "Views",
+                            value: "0",
+                            hint: "checkouts shown an offer",
+                          },
+                          {
+                            label: "Add-clicks",
+                            value: "0",
+                            hint: "checkouts that added one",
+                          },
+                          {
+                            label: "Conversions",
+                            value: "0",
+                            hint: "orders that kept the upsell",
+                          },
+                          {
+                            label: "Revenue",
+                            value: money(0),
+                            hint: "confirmed upsell revenue",
+                          },
                         ].map((f) => (
                           <div key={f.label}>
-                            <span className="pp-dash" style={{ alignSelf: "flex-start", fontSize: 13 }}>
+                            <span
+                              className="pp-dash"
+                              style={{ alignSelf: "flex-start", fontSize: 13 }}
+                            >
                               {f.label}
                             </span>
                             <strong>{f.value}</strong>
@@ -741,16 +1138,22 @@ export default function Analytics() {
                       </div>
                     </div>
                   </s-stack>
-                </s-box>
-              </s-stack>
+                </section>
+              </section>
 
               {/* Customer Service */}
-              <s-stack gap="base">
-                <h2 className="pp-h2">Customer Service</h2>
+              <section className="pp-an-group">
+                <h2 className="pp-h2">
+                  <AnalyticsIcon name="support" />
+                  Customer Service
+                </h2>
                 <div className="pp-g2">
-                  <s-box background="base" border="base" borderRadius="large-100" padding="base">
+                  <section className="pp-an-card">
                     <s-stack gap="small">
-                      <span className="pp-card-title pp-dash" style={{ alignSelf: "flex-start" }}>
+                      <span
+                        className="pp-card-title pp-dash"
+                        style={{ alignSelf: "flex-start" }}
+                      >
                         Edit Types
                       </span>
                       <span className="pp-kpi-value" style={{ fontSize: 24 }}>
@@ -758,9 +1161,23 @@ export default function Analytics() {
                       </span>
                       <div className="pp-donut-wrap">
                         {kpis.edits ? (
-                          <Donut slices={slices} label="Order edits by type" active={activeType} onActive={setActiveType} />
+                          <Donut
+                            slices={slices}
+                            label="Order edits by type"
+                            active={activeType}
+                            onActive={setActiveType}
+                          />
                         ) : (
-                          <div className="pp-empty" style={{ minHeight: 220 }}>
+                          <div
+                            className="pp-empty pp-an-donut-empty"
+                            style={{ minHeight: 180 }}
+                          >
+                            <div
+                              className="pp-an-empty-ring"
+                              aria-hidden="true"
+                            >
+                              <AnalyticsIcon name="layers" />
+                            </div>
                             <p>No order edits in the last {days} days.</p>
                           </div>
                         )}
@@ -770,19 +1187,29 @@ export default function Analytics() {
                               <button
                                 type="button"
                                 className={s.value ? "" : "zero"}
-                                onPointerEnter={() => setActiveType(s.value ? s.key : null)}
+                                onPointerEnter={() =>
+                                  setActiveType(s.value ? s.key : null)
+                                }
                                 onPointerLeave={() => setActiveType(null)}
                               >
-                                <span className="pp-dot" style={{ background: s.color, opacity: s.value ? 1 : 0.45 }} />
+                                <span
+                                  className="pp-dot"
+                                  style={{
+                                    background: s.color,
+                                    opacity: s.value ? 1 : 0.45,
+                                  }}
+                                />
                                 {s.label}
-                                {s.value ? <s-text color="subdued">{s.value}</s-text> : null}
+                                {s.value ? (
+                                  <s-text color="subdued">{s.value}</s-text>
+                                ) : null}
                               </button>
                             </li>
                           ))}
                         </ul>
                       </div>
                     </s-stack>
-                  </s-box>
+                  </section>
                   <ChartCard
                     title="Support Cost Savings"
                     value={money(kpis.supportCost)}
@@ -811,7 +1238,14 @@ export default function Analytics() {
                       sub="via gift card conversions"
                       heading="Gift-card conversion is turned off"
                       text="Offer a gift card instead of a refund when a customer cancels, and keep the revenue."
-                      action={<s-button href="/app/app-blocks/cancel">Turn it on</s-button>}
+                      action={
+                        <Link
+                          className="pp-an-button"
+                          to="/app/app-blocks/cancel"
+                        >
+                          Turn it on
+                        </Link>
+                      }
                     />
                   )}
 
@@ -824,10 +1258,13 @@ export default function Analytics() {
                       action={turnOn("allowCancel")}
                     />
                   ) : d.reasons.length ? (
-                    <s-box background="base" border="base" borderRadius="large-100" padding="base">
+                    <section className="pp-an-card">
                       <s-stack gap="base">
                         <s-stack gap="small-300">
-                          <span className="pp-card-title pp-dash" style={{ alignSelf: "flex-start" }}>
+                          <span
+                            className="pp-card-title pp-dash"
+                            style={{ alignSelf: "flex-start" }}
+                          >
                             Cancellation Reasons
                           </span>
                           <s-text color="subdued">Why customers cancel</s-text>
@@ -838,13 +1275,17 @@ export default function Analytics() {
                               <span>{r.reason}</span>
                               <s-text color="subdued">{r.count}</s-text>
                               <div className="pp-bar-track">
-                                <div style={{ width: `${(r.count / reasonMax) * 100}%` }} />
+                                <div
+                                  style={{
+                                    width: `${(r.count / reasonMax) * 100}%`,
+                                  }}
+                                />
                               </div>
                             </div>
                           ))}
                         </div>
                       </s-stack>
-                    </s-box>
+                    </section>
                   ) : (
                     <EmptyCard
                       title="Cancellation Reasons"
@@ -873,29 +1314,57 @@ export default function Analytics() {
                     />
                   )}
                 </div>
-              </s-stack>
+              </section>
             </>
           ) : (
             /* Tracking tab */
             <s-stack gap="base">
-              <s-box background="base" border="base" borderRadius="large-100" overflow="hidden">
+              <div className="pp-an-overview">
                 <div className="pp-cq">
                   <div className="pp-kpis">
                     {[
-                      { label: "Tracking Lookups", value: d.tracking.lookups.toLocaleString(), hint: "Searches on the status page", data: lines.lookups },
-                      { label: "Orders Found", value: d.tracking.found.toLocaleString(), hint: "Order number and email matched", data: lines.lookups.map((n, i) => (n * lines.foundRate[i]) / 100) },
-                      { label: "Not Found", value: d.tracking.notFound.toLocaleString(), hint: "Wrong number or email", data: lines.lookups.map((n, i) => n - (n * lines.foundRate[i]) / 100) },
+                      {
+                        label: "Tracking Lookups",
+                        value: d.tracking.lookups.toLocaleString(),
+                        hint: "Searches on the status page",
+                        data: lines.lookups,
+                      },
+                      {
+                        label: "Orders Found",
+                        value: d.tracking.found.toLocaleString(),
+                        hint: "Order number and email matched",
+                        data: lines.lookups.map(
+                          (n, i) => (n * lines.foundRate[i]) / 100,
+                        ),
+                      },
+                      {
+                        label: "Not Found",
+                        value: d.tracking.notFound.toLocaleString(),
+                        hint: "Wrong number or email",
+                        data: lines.lookups.map(
+                          (n, i) => n - (n * lines.foundRate[i]) / 100,
+                        ),
+                      },
                       {
                         label: "WISMO Savings",
                         value: money(d.tracking.wismoSaved),
                         hint: `Lookups × ${d.tracking.wismoRate}% deflected × cost per ticket`,
                         data: lines.lookups,
                       },
-                    ].map((t) => (
+                    ].map((t, index) => (
                       <div className="pp-kpi" key={t.label}>
                         <div className="pp-kpi-top">
-                          <span className="pp-dash">{t.label}</span>
-                          <span className="pp-range">Last {days} days</span>
+                          <span className="pp-an-kpi-icon">
+                            <AnalyticsIcon
+                              name={
+                                ["revenue", "clock", "layers", "cart"][index]
+                              }
+                            />
+                          </span>
+                          <span>
+                            <span className="pp-dash">{t.label}</span>
+                            <span className="pp-range">Last {days} days</span>
+                          </span>
                         </div>
                         <div className="pp-kpi-row">
                           <span className="pp-kpi-value">{t.value}</span>
@@ -906,10 +1375,13 @@ export default function Analytics() {
                     ))}
                   </div>
                 </div>
-                <s-box padding="base">
+                <section className="pp-an-revenue">
                   {d.tracking.lookups ? (
                     <AreaChart
-                      data={labels.map((l, i) => ({ label: l, value: lines.lookups[i] }))}
+                      data={labels.map((l, i) => ({
+                        label: l,
+                        value: lines.lookups[i],
+                      }))}
                       format={(n) => `${n} lookups`}
                       label="Tracking lookups per day"
                     />
@@ -930,8 +1402,8 @@ export default function Analytics() {
                       )}
                     </div>
                   )}
-                </s-box>
-              </s-box>
+                </section>
+              </div>
 
               <div className="pp-g2">
                 <ChartCard
@@ -945,13 +1417,18 @@ export default function Analytics() {
                   tone="green"
                   note="Lookups that found an order ÷ all lookups."
                 />
-                <s-box background="base" border="base" borderRadius="large-100" padding="base">
+                <section className="pp-an-card">
                   <s-stack gap="base">
                     <s-stack gap="small-300">
-                      <span className="pp-card-title pp-dash" style={{ alignSelf: "flex-start" }}>
+                      <span
+                        className="pp-card-title pp-dash"
+                        style={{ alignSelf: "flex-start" }}
+                      >
                         Order Status When Tracked
                       </span>
-                      <s-text color="subdued">Fulfillment status of the orders customers looked up</s-text>
+                      <s-text color="subdued">
+                        Fulfillment status of the orders customers looked up
+                      </s-text>
                     </s-stack>
                     {d.tracking.statuses.length ? (
                       <div className="pp-bars">
@@ -960,7 +1437,11 @@ export default function Analytics() {
                             <span>{STATUS_LABEL[s.status] ?? s.status}</span>
                             <s-text color="subdued">{s.count}</s-text>
                             <div className="pp-bar-track">
-                              <div style={{ width: `${(s.count / Math.max(1, d.tracking.found)) * 100}%` }} />
+                              <div
+                                style={{
+                                  width: `${(s.count / Math.max(1, d.tracking.found)) * 100}%`,
+                                }}
+                              />
                             </div>
                           </div>
                         ))}
@@ -971,23 +1452,28 @@ export default function Analytics() {
                       </div>
                     )}
                   </s-stack>
-                </s-box>
+                </section>
               </div>
             </s-stack>
           )}
 
           {d.ordersCapped ? (
-            <s-text color="subdued">Order counts include the most recent 2,000 orders in this period.</s-text>
+            <s-text color="subdued">
+              Order counts include the most recent 2,000 orders in this period.
+            </s-text>
           ) : null}
 
           <div className="pp-foot">
             <s-text type="strong">Amplio</s-text>
-            <s-text color="subdued">Helping Shopify merchants grow revenue with post-purchase upsells</s-text>
+            <s-text color="subdued">
+              Helping Shopify merchants grow revenue with post-purchase upsells
+            </s-text>
           </div>
-        </s-stack>
+        </div>
       </div>
-    </s-page>
+    </main>
   );
 }
 
-export const headers: HeadersFunction = (headersArgs) => boundary.headers(headersArgs);
+export const headers: HeadersFunction = (headersArgs) =>
+  boundary.headers(headersArgs);

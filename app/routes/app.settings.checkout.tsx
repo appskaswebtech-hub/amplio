@@ -1,13 +1,29 @@
 import { useEffect, useRef, useState } from "react";
-import type { ActionFunctionArgs, HeadersFunction, LoaderFunctionArgs } from "react-router";
+import type {
+  ActionFunctionArgs,
+  HeadersFunction,
+  LoaderFunctionArgs,
+} from "react-router";
 import { StateSaveBar, useResyncOnLoad } from "../components/state-save-bar";
 import { Form, useActionData, useLoaderData } from "react-router";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import { getSettings, updateSettings } from "../models/settings.server";
-import { parseFreeShipping, type FreeShipping, type Threshold } from "../lib/free-shipping";
-import { SettingsCard, SettingsHeading } from "../components/settings-ui";
+import {
+  parseFreeShipping,
+  type FreeShipping,
+  type Threshold,
+} from "../lib/free-shipping";
+import {
+  GeneralCard as SettingsCard,
+  ThemeSettingsHeading as SettingsHeading,
+  SettingsButton,
+  SettingsNotice,
+  SettingsText,
+  GENERAL_STYLE,
+  POST_STYLE,
+} from "../components/settings-theme";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session, admin } = await authenticate.admin(request);
@@ -22,15 +38,28 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       }`);
     const shop = (await res.json()).data?.shop;
     shopCurrency = shop?.currencyCode ?? "USD";
-    countries = ((shop?.shipsToCountries ?? []) as string[]).filter((c) => c !== "REST_OF_WORLD");
-    currencies = ((shop?.currencySettings?.nodes ?? []) as { currencyCode: string; enabled: boolean }[])
+    countries = ((shop?.shipsToCountries ?? []) as string[]).filter(
+      (c) => c !== "REST_OF_WORLD",
+    );
+    currencies = (
+      (shop?.currencySettings?.nodes ?? []) as {
+        currencyCode: string;
+        enabled: boolean;
+      }[]
+    )
       .filter((c) => c.enabled)
       .map((c) => c.currencyCode);
   } catch (e) {
     console.error("checkout settings shop query failed", e);
   }
   if (!currencies.includes(shopCurrency)) currencies.unshift(shopCurrency);
-  return { countries, currencies, shopCurrency, freeShipping: parseFreeShipping(s.freeShipping), autoRefundShipping: s.autoRefundShipping };
+  return {
+    countries,
+    currencies,
+    shopCurrency,
+    freeShipping: parseFreeShipping(s.freeShipping),
+    autoRefundShipping: s.autoRefundShipping,
+  };
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
@@ -40,14 +69,23 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   const clean = (rows: Threshold[], re: RegExp) => {
     const seen = new Set<string>();
     return rows
-      .map((r) => ({ code: r.code.toUpperCase(), threshold: Math.max(0, Math.round(r.threshold * 100) / 100) }))
+      .map((r) => ({
+        code: r.code.toUpperCase(),
+        threshold: Math.max(0, Math.round(r.threshold * 100) / 100),
+      }))
       .filter((r) => re.test(r.code) && !seen.has(r.code) && seen.add(r.code))
       .slice(0, 100);
   };
   const value: FreeShipping = {
     countries: clean(raw.countries, /^[A-Z]{2}$/),
     currencies: clean(raw.currencies, /^[A-Z]{3}$/),
-    hidden: [...new Set(raw.hidden.map((c) => c.toUpperCase()).filter((c) => /^[A-Z]{2}$/.test(c)))].slice(0, 100),
+    hidden: [
+      ...new Set(
+        raw.hidden
+          .map((c) => c.toUpperCase())
+          .filter((c) => /^[A-Z]{2}$/.test(c)),
+      ),
+    ].slice(0, 100),
   };
   await updateSettings(session.shop, {
     freeShipping: JSON.stringify(value),
@@ -64,6 +102,15 @@ const STYLE = `
 .pp-fs-head { display:grid; grid-template-columns:1fr 110px auto; gap:8px; font-size:12px; font-weight:550; color:#616161; }
 .pp-fs-row select, .pp-fs-row input { font:inherit; font-size:13px; height:34px; border:1px solid #8a8a8a; border-radius:8px; padding:0 10px; background:#fff; color:#303030; min-width:0; }
 .pp-fs-row select:focus-visible, .pp-fs-row input:focus-visible { outline:2px solid #005bd3; outline-offset:1px; }
+.gs-checkout-page .pp-fs-head { grid-template-columns:minmax(0,1fr) 125px 86px; color:#425778; font-size:13px; font-weight:700; padding:0 3px; }
+.gs-checkout-page .pp-fs-row { grid-template-columns:minmax(0,1fr) 125px 86px; gap:10px; padding:10px; border:1px solid #dce5f7; border-radius:13px; background:linear-gradient(110deg,#fbfdff,#f3f7ff); }
+.gs-checkout-page .pp-fs-row select,.gs-checkout-page .pp-fs-row input { width:100%; min-width:0; height:39px; border:1px solid #b6c7e5; border-radius:10px; padding:0 11px; color:#152448; background:linear-gradient(#fff,#fbfdff); box-shadow:0 2px 3px #354a9e0b; font:14px/1.4 Inter,sans-serif; }.gs-checkout-page .pp-fs-row input::placeholder { color:#71809b; opacity:1; }
+.gs-checkout-page .pp-fs-row select:focus-visible,.gs-checkout-page .pp-fs-row input:focus-visible { outline:2px solid #0751ff; outline-offset:2px; }.gs-checkout-page .pp-fs-row .gs-post-button { min-height:37px; padding:8px 11px; border-color:#e0cddd; color:#a62d51; background:linear-gradient(#fff,#fff6f9); box-shadow:0 2px 3px #9346600b; }
+.gs-checkout-refund { display:flex; align-items:flex-start; gap:12px; padding:13px; border:1px solid #dbe5ff; border-radius:13px; background:linear-gradient(110deg,#f4f8ff,#eaf1ff); color:#18284c; font-size:14px; line-height:1.5; font-weight:600; cursor:pointer; }.gs-checkout-refund input { flex:none; width:20px; height:20px; margin:1px 0 0; accent-color:#0751ff; cursor:pointer; }.gs-checkout-refund:has(input:checked) { border-color:#c7d8ff; background:linear-gradient(110deg,#eaf3ff,#e0eaff); }.gs-checkout-refund:has(input:focus-visible) { outline:2px solid #0751ff; outline-offset:2px; }
+.gs-checkout-page .gs-card-heading h2 { max-width:100%; line-height:1.35; }.gs-checkout-page .gs-heading { margin-bottom:8px; }.gs-checkout-page>.gs-wave { z-index:-1; }.gs-checkout-page .gs-post-notice { font-size:13px; }
+@media(max-width:950px) { .gs-checkout-page .pp-fs-head,.gs-checkout-page .pp-fs-row { grid-template-columns:minmax(0,1fr) 100px 76px; gap:8px; }.gs-checkout-page .pp-fs-row { padding:8px; }.gs-checkout-page .pp-fs-row select,.gs-checkout-page .pp-fs-row input { font-size:13px; padding:0 8px; } }
+@media(max-width:460px) { .gs-checkout-page .pp-fs-row { grid-template-columns:minmax(0,1fr) 90px; }.gs-checkout-page .pp-fs-row .gs-post-button { grid-column:1/-1; justify-self:end; min-height:32px; }.gs-checkout-page .pp-fs-head { grid-template-columns:minmax(0,1fr) 90px; }.gs-checkout-page .pp-fs-head>span:last-child { display:none; }.gs-checkout-refund { padding:10px; gap:9px; font-size:13px; } }
+
 `;
 
 function ThresholdRows({
@@ -89,7 +136,12 @@ function ThresholdRows({
   return (
     <s-stack gap="small">
       {rows.length ? (
-        <div className="pp-fs-head" style={withThreshold ? undefined : { gridTemplateColumns: "1fr auto" }}>
+        <div
+          className="pp-fs-head"
+          style={
+            withThreshold ? undefined : { gridTemplateColumns: "1fr auto" }
+          }
+        >
           <span>{label}</span>
           {withThreshold ? <span>Threshold</span> : null}
           <span />
@@ -100,11 +152,23 @@ function ThresholdRows({
         </span>
       )}
       {rows.map((r, i) => (
-        <div className="pp-fs-row" key={i} style={withThreshold ? undefined : { gridTemplateColumns: "1fr auto" }}>
+        <div
+          className="pp-fs-row"
+          key={i}
+          style={
+            withThreshold ? undefined : { gridTemplateColumns: "1fr auto" }
+          }
+        >
           <select
             aria-label={label}
             value={r.code}
-            onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, code: e.target.value } : x)))}
+            onChange={(e) =>
+              setRows(
+                rows.map((x, j) =>
+                  j === i ? { ...x, code: e.target.value } : x,
+                ),
+              )
+            }
           >
             <option value="">{placeholder}</option>
             {options
@@ -121,30 +185,61 @@ function ThresholdRows({
               inputMode="decimal"
               placeholder="599"
               value={r.threshold}
-              onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, threshold: e.target.value.replace(/[^\d.,]/g, "") } : x)))}
+              onChange={(e) =>
+                setRows(
+                  rows.map((x, j) =>
+                    j === i
+                      ? {
+                          ...x,
+                          threshold: e.target.value.replace(/[^\d.,]/g, ""),
+                        }
+                      : x,
+                  ),
+                )
+              }
             />
           ) : null}
-          <s-button onClick={() => setRows(rows.filter((_, j) => j !== i))}>Remove</s-button>
+          <SettingsButton
+            onClick={() => setRows(rows.filter((_, j) => j !== i))}
+          >
+            Remove
+          </SettingsButton>
         </div>
       ))}
       <s-stack direction="inline">
-        <s-button onClick={() => setRows([...rows, { code: "", threshold: "" }])}>+ {addLabel}</s-button>
+        <SettingsButton
+          onClick={() => setRows([...rows, { code: "", threshold: "" }])}
+        >
+          + {addLabel}
+        </SettingsButton>
       </s-stack>
     </s-stack>
   );
 }
 
-const toRows = (t: Threshold[]): Row[] => t.map((x) => ({ code: x.code, threshold: String(x.threshold) }));
+const toRows = (t: Threshold[]): Row[] =>
+  t.map((x) => ({ code: x.code, threshold: String(x.threshold) }));
 const fromRows = (rows: Row[]): Threshold[] =>
-  rows.filter((r) => r.code).map((r) => ({ code: r.code, threshold: Number(r.threshold.replace(",", ".")) || 0 }));
+  rows
+    .filter((r) => r.code)
+    .map((r) => ({
+      code: r.code,
+      threshold: Number(r.threshold.replace(",", ".")) || 0,
+    }));
 
 export default function CheckoutSettings() {
   const d = useLoaderData<typeof loader>();
   const result = useActionData<typeof action>();
   const shopify = useAppBridge();
-  const [countries, setCountries] = useState<Row[]>(toRows(d.freeShipping.countries));
-  const [currencies, setCurrencies] = useState<Row[]>(toRows(d.freeShipping.currencies));
-  const [hidden, setHidden] = useState<Row[]>(d.freeShipping.hidden.map((code) => ({ code, threshold: "" })));
+  const [countries, setCountries] = useState<Row[]>(
+    toRows(d.freeShipping.countries),
+  );
+  const [currencies, setCurrencies] = useState<Row[]>(
+    toRows(d.freeShipping.currencies),
+  );
+  const [hidden, setHidden] = useState<Row[]>(
+    d.freeShipping.hidden.map((code) => ({ code, threshold: "" })),
+  );
   const formRef = useRef<HTMLFormElement>(null);
   const [autoRefund, setAutoRefund] = useState(d.autoRefundShipping);
 
@@ -182,34 +277,66 @@ export default function CheckoutSettings() {
   useResyncOnLoad(d, reset);
 
   return (
-    <Form method="post" ref={formRef}>
-      <StateSaveBar id="checkout-save-bar" dirty={dirty} onSave={() => formRef.current?.requestSubmit()} onDiscard={reset} />
-      <style>{STYLE}</style>
+    <Form
+      method="post"
+      ref={formRef}
+      className="gs-page gs-post-page gs-checkout-page"
+    >
+      <StateSaveBar
+        id="checkout-save-bar"
+        dirty={dirty}
+        onSave={() => formRef.current?.requestSubmit()}
+        onDiscard={reset}
+      />
+      <style>{GENERAL_STYLE + POST_STYLE + STYLE}</style>
+      <svg
+        className="gs-wave"
+        viewBox="0 0 900 140"
+        preserveAspectRatio="none"
+        fill="none"
+        aria-hidden="true"
+      >
+        <path
+          d="M-20 140C246 132 285 59 410 86S575 67 671 10 795-13 920-20V140Z"
+          fill="#bac6ff"
+          opacity=".5"
+        />
+      </svg>
       <input type="hidden" name="freeShipping" value={value} />
       <s-stack gap="base">
-        <SettingsHeading>Checkout - Free Shipping Bar</SettingsHeading>
+        <SettingsHeading icon="billing">
+          Checkout - Free Shipping Bar
+        </SettingsHeading>
 
-        <s-banner tone="info">
-          Used <s-text type="strong">only</s-text> when Shopify has no native free-shipping rate for the customer&apos;s
-          zone (e.g. carrier-calculated rates). Amounts are in the customer&apos;s checkout currency, major units (e.g.
-          599 = 599 {d.shopCurrency}). <s-text type="strong">Country</s-text> values override{" "}
-          <s-text type="strong">currency</s-text> values.
-        </s-banner>
+        <SettingsNotice tone="info">
+          Used <SettingsText type="strong">only</SettingsText> when Shopify has
+          no native free-shipping rate for the customer&apos;s zone (e.g.
+          carrier-calculated rates). Amounts are in the customer&apos;s checkout
+          currency, major units (e.g. 599 = 599 {d.shopCurrency}).{" "}
+          <SettingsText type="strong">Country</SettingsText> values override{" "}
+          <SettingsText type="strong">currency</SettingsText> values.
+        </SettingsNotice>
 
         <SettingsCard
           heading="Refund shipping when a post-purchase add crosses the threshold"
           description="If a customer who paid for shipping adds a product after checkout that pushes their order over the free-shipping threshold, refund the shipping they paid. Reserved when the add is confirmed and issued once at the end of the edit window."
         >
-          <s-checkbox
-            name="autoRefundShipping"
-            label="Auto-refund shipping when an add crosses the free-shipping threshold"
-            checked={autoRefund}
-            onChange={(e) => setAutoRefund((e.currentTarget as unknown as { checked: boolean }).checked)}
-          />
-          <s-text color="subdued">
-            Store credit automatically falls back to the original payment method when store credit is not enabled on the
-            shop.
-          </s-text>
+          <label className="gs-checkout-refund">
+            <input
+              type="checkbox"
+              name="autoRefundShipping"
+              checked={autoRefund}
+              onChange={(event) => setAutoRefund(event.currentTarget.checked)}
+            />
+            <span>
+              Auto-refund shipping when an add crosses the free-shipping
+              threshold
+            </span>
+          </label>
+          <SettingsText color="subdued">
+            Store credit automatically falls back to the original payment method
+            when store credit is not enabled on the shop.
+          </SettingsText>
         </SettingsCard>
 
         <SettingsCard
@@ -262,4 +389,5 @@ export default function CheckoutSettings() {
   );
 }
 
-export const headers: HeadersFunction = (headersArgs) => boundary.headers(headersArgs);
+export const headers: HeadersFunction = (headersArgs) =>
+  boundary.headers(headersArgs);

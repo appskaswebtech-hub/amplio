@@ -82,7 +82,7 @@ export function PageTitle({ title, subtitle, badge }: { title: string; subtitle?
   return (
     <s-stack gap="small-300">
       <s-stack direction="inline" gap="small" alignItems="center">
-        <h1 style={{ margin: 0, fontSize: "1.375rem", lineHeight: "1.75rem", fontWeight: 650 }}>{title}</h1>
+        <h1 style={{ margin: 0, fontSize: "1.1875rem", lineHeight: "1.5rem", fontWeight: 650 }}>{title}</h1>
         {badge}
       </s-stack>
       {subtitle ? <s-text color="subdued">{subtitle}</s-text> : null}

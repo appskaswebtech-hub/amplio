@@ -294,7 +294,20 @@ function page(content: string, color: string) {
   .pp-btn--ghost{background:transparent;color:var(--pp-accent);border:1px solid currentColor;min-height:42px}
   .pp-alert{background:#fef2f2;color:#991b1b;border:1px solid #fecaca;border-radius:10px;padding:12px 14px;margin-bottom:16px}
   .pp-timeline{list-style:none;margin:8px 0 0;padding:0;display:grid;grid-template-columns:repeat(5,1fr);position:relative}
-  .pp-step{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;position:relative;font-size:13px;color:var(--pp-muted)}
+  .pp-step {
+    display: flex;
+    align-items: center;
+    min-height: 30px;
+    padding: 15px 20px;
+    border-radius: 8px;
+    background: linear-gradient(105deg,#f0f3ff,#dae5ff);
+    color: #080a38;
+    font-size: 18px;
+    line-height: 1.3;
+    font-weight: 550;
+    letter-spacing: -.4px;
+    text-decoration: none;
+}
   .pp-step:not(:last-child)::after{content:"";position:absolute;top:13px;left:calc(50% + 16px);right:calc(-50% + 16px);height:3px;border-radius:2px;background:var(--pp-line)}
   .pp-step--done:not(:last-child)::after{background:var(--pp-accent)}
   .pp-dot{width:28px;height:28px;border-radius:50%;border:3px solid var(--pp-line);background:#fff;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;color:#fff;flex:none}
@@ -317,7 +330,20 @@ function page(content: string, color: string) {
     .pp-btn{width:100%}
     .pp-ship{flex-direction:column;align-items:stretch}
     .pp-timeline{grid-template-columns:1fr;gap:0}
-    .pp-step{flex-direction:row;text-align:left;padding-bottom:20px;font-size:15px}
+    .pp-step {
+    display: flex;
+    align-items: center;
+    min-height: 30px;
+    padding: 15px 20px;
+    border-radius: 8px;
+    background: linear-gradient(105deg,#f0f3ff,#dae5ff);
+    color: #080a38;
+    font-size: 18px;
+    line-height: 1.3;
+    font-weight: 550;
+    letter-spacing: -.4px;
+    text-decoration: none;
+}
     .pp-step:not(:last-child)::after{top:30px;bottom:2px;left:12.5px;right:auto;width:3px;height:auto}
     .pp-step-label small{display:inline;margin-left:6px}
   }

@@ -95,7 +95,7 @@ export default function Webshipper() {
           <Form method="post" id="webshipper-form" data-save-bar data-discard-confirmation>
             <s-stack gap="base">
               <s-stack gap="small-300">
-                <s-heading>Connection</s-heading>
+                <h2 className="app-section-heading">Connection</h2>
                 <s-paragraph>
                   Create an API token in Webshipper under <s-text type="strong">Settings → Access and tokens</s-text> with
                   these scopes: {code("read_orders")}, {code("write_orders")}, {code("read_shipments")},{" "}
@@ -130,7 +130,7 @@ export default function Webshipper() {
         <s-section>
           <s-stack gap="small">
             <s-stack gap="small-300">
-              <s-heading>Pickup-point changes</s-heading>
+              <h2 className="app-section-heading">Pickup-point changes</h2>
               <s-paragraph>
                 Customers can move a parcel-shop order to another parcel shop from the thank-you and order status pages.
                 The new shop is written to the Webshipper order, so the label prints with it. Only possible while

@@ -1,7 +1,7 @@
 /** Building blocks for the Settings pages (cards and row links like the reference). */
 
 export const SETTINGS_STYLE = `
-.pp-set-h1 { margin:0 0 4px; font-size:1.25rem; line-height:1.75rem; font-weight:650; }
+.pp-set-h1 { margin:0 0 4px; font-size:1.0625rem; line-height:1.75rem; font-weight:650; }
 .pp-row { display:flex; align-items:center; gap:12px; padding:12px 14px; border:1px solid #e3e3e3; border-radius:10px; background:#fff; }
 .pp-row-text { flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:2px; }
 .pp-row-text b { font-weight:600; font-size:13px; }
@@ -35,7 +35,7 @@ export function SettingsCard({
       <s-stack gap="base">
         {heading || description ? (
           <s-stack gap="small-300">
-            {heading ? <s-heading>{heading}</s-heading> : null}
+            {heading ? <h2 className="app-section-heading">{heading}</h2> : null}
             {description ? <s-text color="subdued">{description}</s-text> : null}
           </s-stack>
         ) : null}
