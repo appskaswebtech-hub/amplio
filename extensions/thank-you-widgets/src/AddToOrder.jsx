@@ -111,6 +111,15 @@ function danish() {
   }
 }
 
+/** The buyer's country, for prices in their market currency. */
+function buyerCountry() {
+  try {
+    return String(shopify.localization?.country?.value?.isoCode ?? "");
+  } catch {
+    return "";
+  }
+}
+
 function setting(key) {
   try {
     const v = shopify.settings?.value?.[key];
@@ -311,7 +320,7 @@ function GridSection({ ctx }) {
         setSearching(false);
         return;
       }
-      api(`/api/thank-you-edit?q=${encodeURIComponent(term)}`)
+      api(`/api/thank-you-edit?q=${encodeURIComponent(term)}&country=${encodeURIComponent(buyerCountry())}`)
         .then((d) => setResults(d.products ?? []))
         .catch((e) => {
           reportError("search-add-to-order", e);

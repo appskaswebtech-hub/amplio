@@ -16,6 +16,8 @@ export async function strategyOfferFor(shop: string, ctx: PurchaseContext, place
   const products = await loadUpsellProducts(
     shop,
     picks.map((p) => p.productId),
+    // Prices in the customer's market currency.
+    ctx.countryCode,
   );
   if (!products.length) return null;
   return {

@@ -3,14 +3,17 @@ import { parseExcludedProducts } from "./edit-rules";
 import { getSettings, parseJsonArray, updateSettings } from "../models/settings.server";
 import type { ShopSettings } from "../models/settings.server";
 
-import type { DiscountBuyerSelection } from "../types/admin.types";
+import type { CountryCode, DiscountBuyerSelection } from "../types/admin.types";
 
 type Admin = Awaited<ReturnType<typeof unauthenticated.admin>>["admin"];
 
 export interface UpsellVariant {
   id: string; // numeric variant id, as used in cart permalinks
   title: string;
+  /** Price the customer sees: in their market's currency when a country was given. */
   price: number;
+  /** Price in the shop currency (for revenue and free-shipping maths). */
+  shopPrice: number;
 }
 
 export interface UpsellProduct {
@@ -113,12 +116,18 @@ export async function syncUpsellDiscount(admin: Admin, settings: ShopSettings) {
 }
 
 /** Products for the thank-you upsell, with their available variants. */
-export async function loadUpsellProducts(shop: string, ids: string[]): Promise<UpsellProduct[]> {
+/**
+ * Active products with their available variants. With `country`, prices and
+ * currency are the ones of that country's Shopify Market (contextual pricing:
+ * market currency, price lists and rounding).
+ */
+export async function loadUpsellProducts(shop: string, ids: string[], country?: string | null): Promise<UpsellProduct[]> {
   if (!ids.length) return [];
+  const local = !!country && /^[A-Z]{2}$/.test(country.toUpperCase());
   const { admin } = await unauthenticated.admin(shop);
   const res = await admin.graphql(
     `#graphql
-    query ThankYouUpsellProducts($ids: [ID!]!) {
+    query ThankYouUpsellProducts($ids: [ID!]!, $country: CountryCode!, $local: Boolean!) {
       shop { currencyCode }
       nodes(ids: $ids) {
         ... on Product {
@@ -127,12 +136,18 @@ export async function loadUpsellProducts(shop: string, ids: string[]): Promise<U
           status
           featuredMedia { preview { image { url(transform: { maxWidth: 200, maxHeight: 200 }) } } }
           variants(first: 20) {
-            nodes { id title price availableForSale }
+            nodes {
+              id
+              title
+              price
+              availableForSale
+              contextualPricing(context: { country: $country }) @include(if: $local) { price { amount currencyCode } }
+            }
           }
         }
       }
     }`,
-    { variables: { ids: ids.slice(0, 12) } },
+    { variables: { ids: ids.slice(0, 12), country: (local ? country!.toUpperCase() : "US") as CountryCode, local } },
   );
   const { data } = await res.json();
   const currency = (data?.shop?.currencyCode as string) || "USD";
@@ -141,7 +156,15 @@ export async function loadUpsellProducts(shop: string, ids: string[]): Promise<U
     title: string;
     status: string;
     featuredMedia?: { preview?: { image?: { url: string } | null } | null } | null;
-    variants: { nodes: Array<{ id: string; title: string; price: string; availableForSale: boolean }> };
+    variants: {
+      nodes: Array<{
+        id: string;
+        title: string;
+        price: string;
+        availableForSale: boolean;
+        contextualPricing?: { price: { amount: string; currencyCode: string } } | null;
+      }>;
+    };
   };
   return ((data?.nodes ?? []) as Array<Node | null>)
     .filter((n): n is Node => !!n?.id && n.status === "ACTIVE")
@@ -149,13 +172,14 @@ export async function loadUpsellProducts(shop: string, ids: string[]): Promise<U
       id: n.id!,
       title: n.title,
       image: n.featuredMedia?.preview?.image?.url ?? null,
-      currency,
+      currency: n.variants.nodes.find((v) => v.contextualPricing)?.contextualPricing?.price.currencyCode ?? currency,
       variants: n.variants.nodes
         .filter((v) => v.availableForSale)
         .map((v) => ({
           id: v.id.split("/").pop()!,
           title: v.title === "Default Title" ? "" : v.title,
-          price: Number(v.price),
+          price: Number(v.contextualPricing?.price.amount ?? v.price),
+          shopPrice: Number(v.price),
         })),
     }))
     .filter((p) => p.variants.length > 0);

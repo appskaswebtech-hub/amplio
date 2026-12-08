@@ -21,6 +21,8 @@ export interface CustomerOrder {
   phone: string | null;
   /** Shop currency (prices in this model are in it). */
   currency: string;
+  /** Currency the customer paid in (their market's). */
+  presentmentCurrency: string;
   shippingAddress: Address | null;
   /** Shipping country, e.g. "DK". */
   countryCode: string | null;
@@ -40,6 +42,8 @@ export interface CustomerOrder {
     variantId: string | null;
     /** Unit price (shop currency). */
     price: number;
+    /** Unit price in the customer's currency. */
+    localPrice: number;
     title: string;
     variantTitle: string | null;
     quantity: number;
@@ -76,6 +80,7 @@ export async function loadOrder(admin: Admin, orderId: string): Promise<Customer
         email
         phone
         currencyCode
+        presentmentCurrencyCode
         sourceName
         tags
         customAttributes { key value }
@@ -92,7 +97,7 @@ export async function loadOrder(admin: Admin, orderId: string): Promise<Customer
             currentQuantity
             product { id }
             variant { id }
-            originalUnitPriceSet { shopMoney { amount } }
+            originalUnitPriceSet { shopMoney { amount } presentmentMoney { amount } }
             image { url(transform: { maxWidth: 160, maxHeight: 160 }) }
           }
         }
@@ -115,6 +120,7 @@ export async function loadOrder(admin: Admin, orderId: string): Promise<Customer
     email: o.email ?? null,
     phone: o.phone ?? null,
     currency: o.currencyCode ?? "USD",
+    presentmentCurrency: o.presentmentCurrencyCode ?? o.currencyCode ?? "USD",
     shippingAddress: o.shippingAddress ? withoutCountryCode(o.shippingAddress) : null,
     countryCode: o.shippingAddress?.countryCodeV2 ?? null,
     sourceName: o.sourceName ?? null,
@@ -133,12 +139,13 @@ export async function loadOrder(admin: Admin, orderId: string): Promise<Customer
           product?: { id: string } | null;
           variant?: { id: string } | null;
           image?: { url: string } | null;
-          originalUnitPriceSet?: { shopMoney: { amount: string } } | null;
+          originalUnitPriceSet?: { shopMoney: { amount: string }; presentmentMoney: { amount: string } } | null;
         }) => ({
           id: l.id,
           productId: l.product?.id ?? null,
           variantId: l.variant?.id ?? null,
           price: Number(l.originalUnitPriceSet?.shopMoney.amount ?? 0),
+          localPrice: Number(l.originalUnitPriceSet?.presentmentMoney.amount ?? l.originalUnitPriceSet?.shopMoney.amount ?? 0),
           title: l.title,
           variantTitle: l.variantTitle && l.variantTitle !== "Default Title" ? l.variantTitle : null,
           quantity: l.currentQuantity,

@@ -101,7 +101,7 @@ function Row({ product: p, offer, total, token }) {
         const d = await shopify.applyDiscountCodeChange({ type: "addDiscountCode", code: offer.discountCode });
         if (d.type === "error") console.warn("[Amplio] discount code", d.message);
       }
-      api({ type: "accept", offerId: offer.id, revenue: variant.price * (1 - pct / 100), checkoutToken: token, total }).catch(() => {});
+      api({ type: "accept", offerId: offer.id, revenue: (variant.shopPrice ?? variant.price) * (1 - pct / 100), checkoutToken: token, total }).catch(() => {});
     } catch (e) {
       console.error("[Amplio] add to cart", e);
       setError("We couldn't add this item. Please try again.");

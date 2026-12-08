@@ -15,7 +15,6 @@ import {
 } from "../lib/order-edit.server";
 import { canOfferVariant, searchProducts, suggestedProducts } from "../lib/add-to-order.server";
 import { withDebug } from "../lib/debug-log.server";
-import db from "../db.server";
 import { bestSellerIds, loadUpsellProducts } from "../lib/thank-you-upsell.server";
 import { lineOptions, setQuantities, swapVariant, updateContact } from "../lib/thank-you-edit.server";
 import { orderedBlocks } from "../lib/app-blocks";
@@ -55,7 +54,8 @@ export const loader = withDebug("ty-edit:loader", async ({ request }: LoaderFunc
 
   const q = url.searchParams.get("q");
   if (q !== null) {
-    const products = await searchProducts(shop, settings, q).catch((e) => {
+    const country = (url.searchParams.get("country") || "").toUpperCase();
+    const products = await searchProducts(shop, settings, q, /^[A-Z]{2}$/.test(country) ? country : null).catch((e) => {
       console.error("add-to-order search failed", e);
       return [];
     });
@@ -86,7 +86,7 @@ export const loader = withDebug("ty-edit:loader", async ({ request }: LoaderFunc
 
   const [products, offer, options, listProducts] = await Promise.all([
     sections.includes("upsell-grid")
-      ? suggestedProducts(shop, settings, recentlyViewed(order)).catch((e) => {
+      ? suggestedProducts(shop, settings, recentlyViewed(order), order.countryCode).catch((e) => {
           console.error("add-to-order products failed", e);
           return [];
         })
@@ -124,7 +124,8 @@ export const loader = withDebug("ty-edit:loader", async ({ request }: LoaderFunc
         email: order.email,
         phone: order.phone,
         name: order.name,
-        currency: order.currency,
+        // Shown to the customer: their currency.
+        currency: order.presentmentCurrency,
         shippingAddress: order.shippingAddress,
         lineItems: lines.map((l) => ({
           id: l.id,
@@ -133,7 +134,7 @@ export const loader = withDebug("ty-edit:loader", async ({ request }: LoaderFunc
           title: l.title,
           variantTitle: l.variantTitle,
           quantity: l.quantity,
-          price: l.price,
+          price: l.localPrice,
           image: l.image,
           free: l.free,
         })),
@@ -187,6 +188,7 @@ async function moreProducts(shop: string, settings: ShopSettings, order: Custome
   return loadUpsellProducts(
     shop,
     ids.filter((id) => !excluded.has(id) && !inOrder.has(id)),
+    order.countryCode,
   );
 }
 
@@ -317,7 +319,7 @@ export const action = withDebug("ty-edit:action", async ({ request }: ActionFunc
     discount = product.discountPercent
       ? { percent: product.discountPercent, description: offer.strategy.discountCode || offer.strategy.title || "Upsell discount" }
       : undefined;
-    fromOffer = { id: offer.strategy.id, price: product.variants.find((v) => v.id === numericVariant)!.price };
+    fromOffer = { id: offer.strategy.id, price: product.variants.find((v) => v.id === numericVariant)!.shopPrice };
   } else if (!(await canOfferVariant(shop, settings, variantGid))) {
     return fail("This product can't be added.");
   }

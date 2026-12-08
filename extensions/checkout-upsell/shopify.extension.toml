@@ -3,6 +3,7 @@ api_version = "2026-10"
 [[extensions]]
 name = "Amplio checkout upsell"
 handle = "checkout-upsell"
+uid = "42a78221-416b-44aa-07ba-7ad811835d0691422ded"
 type = "ui_extension"
 
 # Strategies with the "Checkout" placement: a block the merchant places in the

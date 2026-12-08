@@ -143,7 +143,7 @@ export const action = withDebug("order-status:action", async ({ request }: Actio
     const result = await addToOrder(admin, order, `gid://shopify/ProductVariant/${vid}`, quantity, discount);
     if (!result.ok) return fail(result.error);
     await logEdit(shop, order, "PRODUCT", result.details);
-    const price = product.variants.find((v) => v.id === vid)!.price;
+    const price = product.variants.find((v) => v.id === vid)!.shopPrice; // revenue in shop currency
     await recordAccept(shop, offer.strategy.id, order.id, Math.round(price * quantity * (1 - (discount?.percent ?? 0) / 100) * 100) / 100, order.total);
     return cors(
       Response.json({ ok: true, amountDue: result.amountDue, currency: result.currency, paymentUrl: result.paymentUrl ?? null }),
