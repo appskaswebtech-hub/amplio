@@ -4,7 +4,7 @@
  * App blocks that are turned on in Amplio, in the App blocks order: add
  * products (grid), contact details, shipping address, quantities, more
  * products (list), product options, forgotten discount code and
- * cancellation. Each section starts closed and opens on click. Headings come from the block settings in the checkout
+ * cancellation. The first section starts open, the others closed. Headings come from the block settings in the checkout
  * editor (with Danish versions), else the defaults below.
  */
 import "@shopify/ui-extensions/preact";
@@ -263,7 +263,7 @@ function SectionBody({ sectionKey, ctx }) {
 }
 
 function Collapsible({ sectionKey, first, children }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(first);
   const { icon, heading, line } = sectionText(sectionKey);
   return (
     <s-stack gap="none">
