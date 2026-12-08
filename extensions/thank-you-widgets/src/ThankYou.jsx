@@ -74,8 +74,9 @@ function ThankYouContent() {
       </s-section>
     );
   }
-  const { survey, reward, recommendations, trackingUrl } = config;
-  if (!config.enabled || (!survey && !reward && !recommendations && !trackingUrl)) {
+  // Product picks now show as "More products" in the order editing block.
+  const { survey, reward, trackingUrl } = config;
+  if (!config.enabled || (!survey && !reward && !trackingUrl)) {
     // Only the merchant sees this, in Customize.
     return shopify.extension.editor ? (
       <s-banner tone="info" heading="Amplio thank-you block">
@@ -92,7 +93,6 @@ function ThankYouContent() {
     <s-stack gap="base">
       {survey ? <Survey survey={survey} orderId={orderId} /> : null}
       {reward ? <Reward reward={reward} /> : null}
-      {recommendations ? <Recommendations data={recommendations} /> : null}
       {trackingUrl ? (
         <s-section>
           <s-stack direction="inline" gap="base" alignItems="center" justifyContent="space-between">
@@ -155,16 +155,8 @@ function Survey({ survey, orderId }) {
             </s-choice>
           ))}
         </s-choice-list>
-        {status === "error" ? (
-          <s-text tone="critical">Couldn&apos;t send your answer. Please try again.</s-text>
-        ) : null}
-        <s-button
-          variant="primary"
-          inlineSize="fill"
-          disabled={!selected}
-          loading={status === "saving"}
-          onClick={submit}
-        >
+        {status === "error" ? <s-text tone="critical">Couldn&apos;t send your answer. Please try again.</s-text> : null}
+        <s-button variant="primary" inlineSize="fill" disabled={!selected} loading={status === "saving"} onClick={submit}>
           Submit
         </s-button>
       </s-stack>
@@ -192,47 +184,13 @@ function Reward({ reward }) {
   );
 }
 
-function Recommendations({ data }) {
-  return (
-    <s-section heading={data.heading}>
-      <s-grid gridTemplateColumns="@container (inline-size > 420px) 1fr 1fr, 1fr" gap="base">
-        {data.products.map((p) => (
-          <s-clickable key={p.id} href={p.url} target="_blank" accessibilityLabel={p.title}>
-            <s-stack direction="inline" gap="base" alignItems="center">
-              {p.image ? (
-                <s-box inlineSize="64px">
-                  <s-image src={p.image} alt={p.title} aspectRatio="1" objectFit="cover" borderRadius="base" />
-                </s-box>
-              ) : null}
-              <s-stack gap="none">
-                <s-text type="strong">{p.title}</s-text>
-                <s-text color="subdued">{formatMoney(p.price, p.currency)}</s-text>
-                <s-text tone="info">Shop now →</s-text>
-              </s-stack>
-            </s-stack>
-          </s-clickable>
-        ))}
-      </s-grid>
-    </s-section>
-  );
-}
-
-function formatMoney(amount, currency) {
-  try {
-    return shopify.i18n.formatCurrency(Number(amount), { currency });
-  } catch {
-    return `${amount} ${currency}`;
-  }
-}
-
 /** Only visible to the merchant in the checkout editor, never to customers. */
 export function EditorError({ message }) {
   if (!shopify.extension.editor) return null;
   return (
     <s-banner tone="warning" heading="Amplio can't reach the app server">
       <s-text>
-        Make sure `npm run dev` is running and network access is allowed for this extension in
-        the Partner Dashboard. Details: {message}
+        Make sure `npm run dev` is running and network access is allowed for this extension in the Partner Dashboard. Details: {message}
       </s-text>
     </s-banner>
   );

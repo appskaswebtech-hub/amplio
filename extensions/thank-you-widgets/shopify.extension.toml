@@ -19,3 +19,82 @@ api_access = true
 # Needed to call the Amplio backend. Request it in the Partner Dashboard
 # (your app → API access → Allow network access in checkout UI extensions).
 network_access = true
+
+# Block settings in the checkout editor: section headings (Danish versions
+# are used when the checkout is in Danish). Blank = the built-in default.
+[extensions.settings]
+[[extensions.settings.fields]]
+key = "heading_upsell"
+type = "single_line_text_field"
+name = "Upsell products heading"
+description = "Heading for the upsell products grid section. Leave blank for the default."
+[[extensions.settings.fields]]
+key = "heading_upsell_da"
+type = "single_line_text_field"
+name = "Upsell products heading (Danish)"
+description = "Danish version. Leave blank to use the Danish default."
+[[extensions.settings.fields]]
+key = "upsell_benefit"
+type = "single_line_text_field"
+name = "Upsell benefit line"
+description = "Optional one-line benefit shown under the upsell heading. Leave blank to hide."
+[[extensions.settings.fields]]
+key = "heading_contact"
+type = "single_line_text_field"
+name = "Contact section heading"
+description = "Heading for the contact information section. Leave blank for the default."
+[[extensions.settings.fields]]
+key = "heading_contact_da"
+type = "single_line_text_field"
+name = "Contact section heading (Danish)"
+description = "Danish version. Leave blank to use the Danish default."
+[[extensions.settings.fields]]
+key = "heading_shipping"
+type = "single_line_text_field"
+name = "Shipping section heading"
+description = "Heading for the shipping address section. Leave blank for the default."
+[[extensions.settings.fields]]
+key = "heading_shipping_da"
+type = "single_line_text_field"
+name = "Shipping section heading (Danish)"
+description = "Danish version. Leave blank to use the Danish default."
+[[extensions.settings.fields]]
+key = "heading_quantity"
+type = "single_line_text_field"
+name = "Quantity section heading"
+description = "Heading for the quantity editing section. Leave blank for the default."
+[[extensions.settings.fields]]
+key = "heading_quantity_da"
+type = "single_line_text_field"
+name = "Quantity section heading (Danish)"
+description = "Danish version. Leave blank to use the Danish default."
+[[extensions.settings.fields]]
+key = "heading_more"
+type = "single_line_text_field"
+name = "More products heading"
+description = "Heading for the upsell products list section. Leave blank for the default."
+[[extensions.settings.fields]]
+key = "heading_more_da"
+type = "single_line_text_field"
+name = "More products heading (Danish)"
+description = "Danish version. Leave blank to use the Danish default."
+[[extensions.settings.fields]]
+key = "heading_options"
+type = "single_line_text_field"
+name = "Product options heading"
+description = "Heading for the variant swap section. Leave blank for the default."
+[[extensions.settings.fields]]
+key = "heading_options_da"
+type = "single_line_text_field"
+name = "Product options heading (Danish)"
+description = "Danish version. Leave blank to use the Danish default."
+[[extensions.settings.fields]]
+key = "heading_cancellation"
+type = "single_line_text_field"
+name = "Cancellation heading"
+description = "Heading for the order cancellation section. Leave blank for the default."
+[[extensions.settings.fields]]
+key = "heading_cancellation_da"
+type = "single_line_text_field"
+name = "Cancellation heading (Danish)"
+description = "Danish version. Leave blank to use the Danish default."

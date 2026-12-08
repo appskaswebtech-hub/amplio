@@ -19,7 +19,7 @@ export const BLOCKS = [
     text: "Let customers update their email or phone for shipping updates.",
     icon: "email",
     field: "allowContactChange",
-    live: false,
+    live: true,
   },
   {
     key: "address",
@@ -51,7 +51,7 @@ export const BLOCKS = [
     text: "Let customers swap size, color, or other options.",
     icon: "exchange",
     field: "allowVariantSwap",
-    live: false,
+    live: true,
   },
   {
     key: "discount",

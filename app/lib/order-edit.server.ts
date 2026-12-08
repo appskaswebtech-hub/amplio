@@ -17,6 +17,10 @@ export interface CustomerOrder {
   fulfillmentStatus: string;
   customerId: string | null;
   email: string | null;
+  /** Order contact phone. */
+  phone: string | null;
+  /** Shop currency (prices in this model are in it). */
+  currency: string;
   shippingAddress: Address | null;
   /** Shipping country, e.g. "DK". */
   countryCode: string | null;
@@ -32,6 +36,10 @@ export interface CustomerOrder {
     id: string;
     /** Product GID, or null for custom items. */
     productId: string | null;
+    /** Variant GID, or null for custom items. */
+    variantId: string | null;
+    /** Unit price (shop currency). */
+    price: number;
     title: string;
     variantTitle: string | null;
     quantity: number;
@@ -66,6 +74,8 @@ export async function loadOrder(admin: Admin, orderId: string): Promise<Customer
         cancelledAt
         displayFulfillmentStatus
         email
+        phone
+        currencyCode
         sourceName
         tags
         customAttributes { key value }
@@ -81,6 +91,7 @@ export async function loadOrder(admin: Admin, orderId: string): Promise<Customer
             variantTitle
             currentQuantity
             product { id }
+            variant { id }
             originalUnitPriceSet { shopMoney { amount } }
             image { url(transform: { maxWidth: 160, maxHeight: 160 }) }
           }
@@ -102,6 +113,8 @@ export async function loadOrder(admin: Admin, orderId: string): Promise<Customer
     fulfillmentStatus: o.displayFulfillmentStatus,
     customerId: o.customer?.id ?? null,
     email: o.email ?? null,
+    phone: o.phone ?? null,
+    currency: o.currencyCode ?? "USD",
     shippingAddress: o.shippingAddress ? withoutCountryCode(o.shippingAddress) : null,
     countryCode: o.shippingAddress?.countryCodeV2 ?? null,
     sourceName: o.sourceName ?? null,
@@ -118,11 +131,14 @@ export async function loadOrder(admin: Admin, orderId: string): Promise<Customer
           variantTitle?: string | null;
           currentQuantity: number;
           product?: { id: string } | null;
+          variant?: { id: string } | null;
           image?: { url: string } | null;
           originalUnitPriceSet?: { shopMoney: { amount: string } } | null;
         }) => ({
           id: l.id,
           productId: l.product?.id ?? null,
+          variantId: l.variant?.id ?? null,
+          price: Number(l.originalUnitPriceSet?.shopMoney.amount ?? 0),
           title: l.title,
           variantTitle: l.variantTitle && l.variantTitle !== "Default Title" ? l.variantTitle : null,
           quantity: l.currentQuantity,
@@ -315,7 +331,7 @@ export async function updateQuantities(admin: Admin, order: CustomerOrder, chang
  */
 export function recentlyViewed(order: CustomerOrder): string[] {
   const raw = order.attributes.find((a) => a.key === "_amplio_recent")?.value ?? "";
-  return [...new Set(raw.split(/[s,]+/).filter((id) => /^d+$/.test(id)))].slice(0, 10).map((id) => `gid://shopify/Product/${id}`);
+  return [...new Set(raw.split(/[\s,]+/).filter((id) => /^\d+$/.test(id)))].slice(0, 10).map((id) => `gid://shopify/Product/${id}`);
 }
 
 /**
@@ -445,18 +461,27 @@ export async function cancelOrder(admin: Admin, order: CustomerOrder, reasonNote
   return { ok: true, details: reasonNote };
 }
 
-export async function logEdit(shop: string, order: CustomerOrder, action: "ADDRESS" | "QUANTITY" | "CANCEL" | "PRODUCT", details = "") {
+export async function logEdit(
+  shop: string,
+  order: CustomerOrder,
+  action: "ADDRESS" | "CONTACT" | "QUANTITY" | "VARIANT" | "CANCEL" | "PRODUCT",
+  details = "",
+) {
   await db.orderEditLog.create({
     data: { shop, orderId: order.id, orderName: order.name, action, details: details.slice(0, 500) },
   });
   const what =
     action === "ADDRESS"
       ? "changed the shipping address"
-      : action === "QUANTITY"
-        ? "changed item quantities"
-        : action === "PRODUCT"
-          ? `added ${details || "products"}`
-          : "cancelled the order";
+      : action === "CONTACT"
+        ? "changed the contact details"
+        : action === "VARIANT"
+          ? `swapped ${details || "an item option"}`
+          : action === "QUANTITY"
+            ? "changed item quantities"
+            : action === "PRODUCT"
+              ? `added ${details || "products"}`
+              : "cancelled the order";
   // In the background: the customer shouldn't wait for Slack.
   void notifyMerchant(
     shop,
