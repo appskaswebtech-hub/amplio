@@ -328,7 +328,8 @@ function Tabs({
 }) {
   return (
     <s-box borderStyle="none none solid none" borderWidth="none none base none" borderColor="base">
-      <s-stack direction="inline" gap="none">
+      {/* A grid, not an inline stack: s-clickable takes the full width and would wrap. */}
+      <s-grid gridTemplateColumns={`${tabs.map(() => "auto").join(" ")} 1fr`} gap="none" justifyItems="start">
         {tabs.map((t) => (
           <s-clickable
             key={t.key}
@@ -343,7 +344,7 @@ function Tabs({
             <s-text color={t.key === current ? undefined : "subdued"}>{t.label}</s-text>
           </s-clickable>
         ))}
-      </s-stack>
+      </s-grid>
     </s-box>
   );
 }
