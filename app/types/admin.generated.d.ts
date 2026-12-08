@@ -20,6 +20,23 @@ export type AddToOrderVariantQuery = { productVariant?: AdminTypes.Maybe<(
     & { product: Pick<AdminTypes.Product, 'id' | 'status'> }
   )> };
 
+export type CheckoutStrategyDiscountDeleteMutationVariables = AdminTypes.Exact<{
+  id: AdminTypes.Scalars['ID']['input'];
+}>;
+
+
+export type CheckoutStrategyDiscountDeleteMutation = { discountCodeDelete?: AdminTypes.Maybe<(
+    Pick<AdminTypes.DiscountCodeDeletePayload, 'deletedCodeDiscountId'>
+    & { userErrors: Array<Pick<AdminTypes.DiscountUserError, 'field' | 'message'>> }
+  )> };
+
+export type CheckoutStrategyDiscountCreateMutationVariables = AdminTypes.Exact<{
+  discount: AdminTypes.DiscountCodeBasicInput;
+}>;
+
+
+export type CheckoutStrategyDiscountCreateMutation = { discountCodeBasicCreate?: AdminTypes.Maybe<{ codeDiscountNode?: AdminTypes.Maybe<Pick<AdminTypes.DiscountCodeNode, 'id'>>, userErrors: Array<Pick<AdminTypes.DiscountUserError, 'field' | 'message'>> }> };
+
 export type ForgottenCodeOrderQueryVariables = AdminTypes.Exact<{
   id: AdminTypes.Scalars['ID']['input'];
 }>;
@@ -368,6 +385,14 @@ export type SplitTestShopQueryVariables = AdminTypes.Exact<{ [key: string]: neve
 
 export type SplitTestShopQuery = { shop: Pick<AdminTypes.Shop, 'currencyCode'> };
 
+export type StrategyMarketsQueryVariables = AdminTypes.Exact<{ [key: string]: never; }>;
+
+
+export type StrategyMarketsQuery = { markets: { nodes: Array<(
+      Pick<AdminTypes.Market, 'name' | 'status'>
+      & { conditions?: AdminTypes.Maybe<{ regionsCondition?: AdminTypes.Maybe<{ regions: { nodes: Array<Pick<AdminTypes.MarketRegionCountry, 'code'>> } }> }> }
+    )> } };
+
 export type StrategyEditorShopQueryVariables = AdminTypes.Exact<{ [key: string]: never; }>;
 
 
@@ -431,6 +456,7 @@ interface GeneratedQueryTypes {
   "#graphql\n      query SettingsTrackingShop { shop { primaryDomain { host } } }": {return: SettingsTrackingShopQuery, variables: SettingsTrackingShopQueryVariables},
   "#graphql\n      query PlanVolume($query: String) { ordersCount(query: $query, limit: null) { count } }": {return: PlanVolumeQuery, variables: PlanVolumeQueryVariables},
   "#graphql\n      query SplitTestShop { shop { currencyCode } }": {return: SplitTestShopQuery, variables: SplitTestShopQueryVariables},
+  "#graphql\n      query StrategyMarkets {\n        markets(first: 50) {\n          nodes {\n            name\n            status\n            conditions {\n              regionsCondition {\n                regions(first: 250) { nodes { ... on MarketRegionCountry { code } } }\n              }\n            }\n          }\n        }\n      }": {return: StrategyMarketsQuery, variables: StrategyMarketsQueryVariables},
   "#graphql\n      query StrategyEditorShop { shop { currencyCode shipsToCountries ianaTimezone } }": {return: StrategyEditorShopQuery, variables: StrategyEditorShopQueryVariables},
   "#graphql\n      query StrategyModulePrices($ids: [ID!]!) { nodes(ids: $ids) { ... on ProductVariant { id price } } }": {return: StrategyModulePricesQuery, variables: StrategyModulePricesQueryVariables},
   "#graphql\n      query StrategyAnalyticsShop { shop { currencyCode } }": {return: StrategyAnalyticsShopQuery, variables: StrategyAnalyticsShopQueryVariables},
@@ -439,6 +465,8 @@ interface GeneratedQueryTypes {
 }
 
 interface GeneratedMutationTypes {
+  "#graphql\n      mutation CheckoutStrategyDiscountDelete($id: ID!) {\n        discountCodeDelete(id: $id) { deletedCodeDiscountId userErrors { field message } }\n      }": {return: CheckoutStrategyDiscountDeleteMutation, variables: CheckoutStrategyDiscountDeleteMutationVariables},
+  "#graphql\n    mutation CheckoutStrategyDiscountCreate($discount: DiscountCodeBasicInput!) {\n      discountCodeBasicCreate(basicCodeDiscount: $discount) {\n        codeDiscountNode { id }\n        userErrors { field message }\n      }\n    }": {return: CheckoutStrategyDiscountCreateMutation, variables: CheckoutStrategyDiscountCreateMutationVariables},
   "#graphql\n    mutation ForgottenCodeStoreCredit($id: ID!, $credit: StoreCreditAccountCreditInput!) {\n      storeCreditAccountCredit(id: $id, creditInput: $credit) {\n        storeCreditAccountTransaction { id }\n        userErrors { field message }\n      }\n    }": {return: ForgottenCodeStoreCreditMutation, variables: ForgottenCodeStoreCreditMutationVariables},
   "#graphql\n    mutation ForgottenCodeRefund($input: RefundInput!) {\n      refundCreate(input: $input) {\n        refund { id }\n        userErrors { field message }\n      }\n    }": {return: ForgottenCodeRefundMutation, variables: ForgottenCodeRefundMutationVariables},
   "#graphql\n    mutation CustomerUpdateShipping($input: OrderInput!) {\n      orderUpdate(input: $input) {\n        order { id }\n        userErrors { field message }\n      }\n    }": {return: CustomerUpdateShippingMutation, variables: CustomerUpdateShippingMutationVariables},

@@ -10,7 +10,9 @@ import {
   logEdit,
   updateAddress,
   updateQuantities,
+  addToOrder,
 } from "../lib/order-edit.server";
+import { recordAccept, recordView, strategyOffer } from "../lib/strategy-offer.server";
 import { withDebug } from "../lib/debug-log.server";
 
 /**
@@ -37,6 +39,14 @@ export const loader = withDebug("order-status:loader", async ({ request }: Loade
   const { shop, settings, order, cors } = await context(request, orderId);
   await markBlockSeen(settings, "orderStatus");
   const eligibility = editEligibility(order, settings);
+  // Strategies with the "Order Status Page" placement, while the order can still be edited.
+  const offer = eligibility.open && !eligibility.locked
+    ? await strategyOffer(shop, order, "ORDER_STATUS").catch((e) => {
+        console.error("order status strategy failed", e);
+        return null;
+      })
+    : null;
+  if (offer) await recordView(shop, offer, order.id, order.total, order.customerId?.split("/").pop() ?? null);
 
   return cors(
     Response.json({
@@ -50,6 +60,16 @@ export const loader = withDebug("order-status:loader", async ({ request }: Loade
         fulfillmentStatus: order.fulfillmentStatus,
       },
       edit: eligibility,
+      offer: offer
+        ? {
+            id: offer.strategy.id,
+            headline: offer.strategy.headline,
+            description: offer.strategy.description,
+            buttonText: offer.strategy.buttonText,
+            maxQuantity: offer.strategy.maxQuantity,
+            products: offer.products,
+          }
+        : null,
       trackingUrl: settings.trackingEnabled
         ? `https://${shop}/apps/track?order=${encodeURIComponent(order.name)}&email=${encodeURIComponent(order.email ?? "")}`
         : null,
@@ -60,7 +80,10 @@ export const loader = withDebug("order-status:loader", async ({ request }: Loade
 export const action = withDebug("order-status:action", async ({ request }: ActionFunctionArgs) => {
   const body = (await request.json().catch(() => ({}))) as {
     orderId?: string;
-    type?: "address" | "quantity" | "cancel";
+    type?: "address" | "quantity" | "cancel" | "add";
+    offerId?: string;
+    variantId?: string;
+    quantity?: number;
     address?: Address;
     changes?: Array<{ lineItemId: string; quantity: number }>;
     reason?: string;
@@ -103,6 +126,28 @@ export const action = withDebug("order-status:action", async ({ request }: Actio
     if (!result.ok) return fail(result.error!);
     await logEdit(shop, order, "CANCEL", reason);
     return cors(Response.json({ ok: true }));
+  }
+
+  if (body.type === "add") {
+    // A product from the order status strategy, at the strategy's discount.
+    const vid = String(body.variantId ?? "").split("/").pop() ?? "";
+    if (!/^\d+$/.test(vid)) return fail("Choose a product.");
+    const offer = eligibility.locked ? null : await strategyOffer(shop, order, "ORDER_STATUS");
+    const product = offer && offer.strategy.id === body.offerId ? offer.products.find((p) => p.variants.some((v) => v.id === vid)) : null;
+    if (!offer || !product) return fail("This offer is no longer available.");
+    let quantity = Math.min(Math.max(Math.floor(Number(body.quantity) || 1), 1), 10);
+    if (offer.strategy.maxQuantity) quantity = Math.min(quantity, offer.strategy.maxQuantity);
+    const discount = product.discountPercent
+      ? { percent: product.discountPercent, description: offer.strategy.discountCode || offer.strategy.title || "Upsell discount" }
+      : undefined;
+    const result = await addToOrder(admin, order, `gid://shopify/ProductVariant/${vid}`, quantity, discount);
+    if (!result.ok) return fail(result.error);
+    await logEdit(shop, order, "PRODUCT", result.details);
+    const price = product.variants.find((v) => v.id === vid)!.price;
+    await recordAccept(shop, offer.strategy.id, order.id, Math.round(price * quantity * (1 - (discount?.percent ?? 0) / 100) * 100) / 100, order.total);
+    return cors(
+      Response.json({ ok: true, amountDue: result.amountDue, currency: result.currency, paymentUrl: result.paymentUrl ?? null }),
+    );
   }
 
   return fail("Unknown action.");

@@ -80,6 +80,41 @@ const PLACEMENT_GROUPS: { key: string; label: string; values: Placement[]; live:
   { key: "co", label: "Checkout", values: ["CHECKOUT"], live: false },
 ];
 
+/** Every country in the store's active Shopify Markets, with its market name. Empty if Markets can't be read. */
+async function shopMarketCountries(admin: Awaited<ReturnType<typeof authenticate.admin>>["admin"]) {
+  try {
+    const res = await admin.graphql(
+      `#graphql
+      query StrategyMarkets {
+        markets(first: 50) {
+          nodes {
+            name
+            status
+            conditions {
+              regionsCondition {
+                regions(first: 250) { nodes { ... on MarketRegionCountry { code } } }
+              }
+            }
+          }
+        }
+      }`,
+    );
+    const json = await res.json();
+    const out: Array<{ code: string; market: string }> = [];
+    for (const m of json.data?.markets?.nodes ?? []) {
+      if (m.status !== "ACTIVE") continue;
+      for (const r of m.conditions?.regionsCondition?.regions?.nodes ?? []) {
+        const code = (r as { code?: string }).code;
+        if (code) out.push({ code, market: m.name });
+      }
+    }
+    return out;
+  } catch (e) {
+    console.error("markets query failed", e);
+    return [];
+  }
+}
+
 export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   const { session, admin } = await authenticate.admin(request);
   const shop = session.shop;
@@ -114,6 +149,7 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
     modules = modules.map((m) => ({ ...m, price: price.get(m.variantId) ?? m.price }));
   }
   const conditions = parseConditions(offer.conditions);
+  const marketCountries = await shopMarketCountries(admin);
   // Variant B of a split test: link back to the test.
   const splitTest = await db.splitTest.findFirst({
     where: { shop, variantId: offer.id, status: { in: ["DRAFT", "RUNNING"] } },
@@ -124,7 +160,11 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
     splitTest,
     id: offer.id,
     currency: (shopData?.currencyCode as string) || "USD",
-    countries: ((shopData?.shipsToCountries ?? []) as string[]).filter((c) => /^[A-Z]{2}$/.test(c)),
+    // Countries of the store's Shopify Markets, plus any it ships to.
+    countries: [...new Set([...marketCountries.map((m) => m.code), ...((shopData?.shipsToCountries ?? []) as string[])])].filter((c) =>
+      /^[A-Z]{2}$/.test(c),
+    ),
+    marketOf: Object.fromEntries(marketCountries.map((m) => [m.code, m.market])) as Record<string, string>,
     shopTz,
     others,
     globals: {
@@ -541,8 +581,8 @@ export default function StrategyEditor() {
   if (!f.placements.length) issues.push("Pick at least one placement.");
   if (f.audience === "FILTER" && !f.conditions.length) issues.push("Add a filter, or show it to all customers.");
   if (f.status === "SCHEDULED" && !f.startDate) issues.push("Set when the strategy goes live.");
-  // Placements that show strategies today: One-Click Upsell and the Thank You page.
-  const onlyLater = f.placements.length > 0 && !f.placements.some((p) => p === "POST_PURCHASE" || p === "THANK_YOU");
+  // Checkout needs its block placed in the checkout editor.
+  const onCheckout = f.placements.includes("CHECKOUT");
 
   const pct = f.discountType === "PERCENTAGE" ? f.discountValue : 0;
   const placementWords: Record<Placement, string> = {
@@ -1152,8 +1192,8 @@ export default function StrategyEditor() {
                     <s-stack direction="inline" gap="small" alignItems="center">
                       <s-badge tone="success">Ready</s-badge>
                       <s-text>
-                        {onlyLater
-                          ? "Saved for later: today only the One-Click Upsell and Thank You Page placements show strategies."
+                        {onCheckout
+                          ? "This strategy will show on your selected placements. For Checkout, add the “Amplio checkout upsell” block in the checkout editor (checkout steps need Shopify Plus)."
                           : "This strategy will show on your selected placements."}
                       </s-text>
                     </s-stack>
@@ -1535,7 +1575,7 @@ export default function StrategyEditor() {
               .map((c) => (
                 <s-checkbox
                   key={c}
-                  label={`${flag(c)} ${region(c)} (${c})`}
+                  label={`${flag(c)} ${region(c)} (${c})${d.marketOf[c] && d.marketOf[c] !== region(c) ? ` - ${d.marketOf[c]} market` : ""}`}
                   checked={marketDraft.includes(c)}
                   onChange={() => setMarketDraft((m) => (m.includes(c) ? m.filter((x) => x !== c) : [...m, c]))}
                 />

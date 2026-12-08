@@ -189,6 +189,11 @@ model Offer {
   productSelection String @default("FIRST") // FIRST | GRID
   freeShippingPick String @default("ANY") // SELECTED | ANY
 
+  // Checkout placement: Shopify discount code applied when a product is added
+  checkoutDiscountId   String @default("")
+  checkoutDiscountCode String @default("")
+  checkoutDiscountKey  String @default("") // what the code was made for; remade when it changes
+
   createdAt DateTime     @default(now())
   updatedAt DateTime     @updatedAt
   events    OfferEvent[]

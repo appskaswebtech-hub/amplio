@@ -66,7 +66,7 @@ export type OfferPick = OfferModule & { freeShipping?: boolean };
  * the order - markets, customer filters, split tests - with every product it
  * can still offer (not already in the order, not excluded), in module order.
  */
-export async function matchStrategy(shop: string, ctx: PurchaseContext, placement: "POST_PURCHASE" | "THANK_YOU" | "ORDER_STATUS") {
+export async function matchStrategy(shop: string, ctx: PurchaseContext, placement: "POST_PURCHASE" | "THANK_YOU" | "ORDER_STATUS" | "CHECKOUT") {
   const settings = await getSettings(shop);
   // Settings → Post-Purchase Editing: no upsells for these countries.
   const noCountry = parseStrings(settings.noEditCountries).map((c) => c.toUpperCase());

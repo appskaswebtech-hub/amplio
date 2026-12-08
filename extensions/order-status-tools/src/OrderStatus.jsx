@@ -35,7 +35,8 @@ async function api(path, init = {}) {
     },
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || "Something went wrong. Please try again.");
+  if (!res.ok)
+    throw new Error(data.error || "Something went wrong. Please try again.");
   return data;
 }
 
@@ -66,7 +67,10 @@ function OrderTools() {
   if (failed && isPreAuthenticated()) {
     return (
       <s-section heading="Need to change something?">
-        <s-text color="subdued">Log in to your account to change the address, edit items or cancel this order.</s-text>
+        <s-text color="subdued">
+          Log in to your account to change the address, edit items or cancel
+          this order.
+        </s-text>
       </s-section>
     );
   }
@@ -88,61 +92,248 @@ function OrderTools() {
   }
 
   if (view === "address") {
-    return <AddressForm order={order} onCancel={() => setView("summary")} onDone={done} />;
+    return (
+      <AddressForm
+        order={order}
+        onCancel={() => setView("summary")}
+        onDone={done}
+      />
+    );
   }
   if (view === "items") {
-    return <ItemsForm order={order} onCancel={() => setView("summary")} onDone={done} />;
+    return (
+      <ItemsForm
+        order={order}
+        onCancel={() => setView("summary")}
+        onDone={done}
+      />
+    );
   }
   if (view === "cancel") {
-    return <CancelForm order={order} onCancel={() => setView("summary")} onDone={done} />;
+    return (
+      <CancelForm
+        order={order}
+        onCancel={() => setView("summary")}
+        onDone={done}
+      />
+    );
   }
 
-  const canEdit = edit.open && (edit.canChangeAddress || edit.canChangeQuantity || edit.canCancel);
+  const canEdit =
+    edit.open &&
+    (edit.canChangeAddress || edit.canChangeQuantity || edit.canCancel);
 
   return (
-    <s-section heading={canEdit ? "Need to change something?" : "Your order"}>
+    <s-stack gap="base">
+      <s-section heading={canEdit ? "Need to change something?" : "Your order"}>
+        <s-stack gap="base">
+          {notice ? (
+            <s-banner
+              tone="success"
+              heading={notice}
+              dismissible
+              onDismiss={() => setNotice(null)}
+            />
+          ) : null}
+
+          {canEdit ? (
+            <s-text color="subdued">
+              You can update this order until{" "}
+              <s-text type="strong">{formatDeadline(edit.deadline)}</s-text>.
+            </s-text>
+          ) : (
+            <s-text color="subdued">
+              {closedMessage(edit.reason, { ...order, locked: edit.locked })}
+            </s-text>
+          )}
+
+          {canEdit ? (
+            <s-grid
+              gridTemplateColumns="@container (inline-size > 480px) 1fr 1fr 1fr, 1fr"
+              gap="small"
+            >
+              {edit.canChangeAddress ? (
+                <s-button onClick={() => setView("address")} inlineSize="fill">
+                  Change address
+                </s-button>
+              ) : null}
+              {edit.canChangeQuantity ? (
+                <s-button onClick={() => setView("items")} inlineSize="fill">
+                  Edit items
+                </s-button>
+              ) : null}
+              {edit.canCancel ? (
+                <s-button
+                  onClick={() => setView("cancel")}
+                  tone="critical"
+                  inlineSize="fill"
+                >
+                  Cancel order
+                </s-button>
+              ) : null}
+            </s-grid>
+          ) : null}
+
+          {trackingUrl && !order.cancelled ? (
+            <s-button
+              href={trackingUrl}
+              target="_blank"
+              variant="primary"
+              inlineSize="fill"
+            >
+              Track order
+            </s-button>
+          ) : null}
+        </s-stack>
+      </s-section>
+      {data.offer ? (
+        <StrategyOffer offer={data.offer} orderId={order.id} onAdded={load} />
+      ) : null}
+    </s-stack>
+  );
+}
+
+/* ------------------------------------------------------ strategy offer */
+
+/** Products from the Strategies with the "Order Status Page" placement. */
+function StrategyOffer({ offer, orderId, onAdded }) {
+  const [paid, setPaid] = useState(null);
+  return (
+    <s-section heading={offer.headline || "Add to your order"}>
       <s-stack gap="base">
-        {notice ? (
-          <s-banner tone="success" heading={notice} dismissible onDismiss={() => setNotice(null)} />
+        {offer.description ? (
+          <s-text color="subdued">{offer.description}</s-text>
         ) : null}
-
-        {canEdit ? (
-          <s-text color="subdued">
-            You can update this order until{" "}
-            <s-text type="strong">{formatDeadline(edit.deadline)}</s-text>.
-          </s-text>
-        ) : (
-          <s-text color="subdued">{closedMessage(edit.reason, { ...order, locked: edit.locked })}</s-text>
-        )}
-
-        {canEdit ? (
-          <s-grid gridTemplateColumns="@container (inline-size > 480px) 1fr 1fr 1fr, 1fr" gap="small">
-            {edit.canChangeAddress ? (
-              <s-button onClick={() => setView("address")} inlineSize="fill">
-                Change address
-              </s-button>
+        {paid ? (
+          <s-banner
+            tone="success"
+            heading="Added to your order"
+            dismissible
+            onDismiss={() => setPaid(null)}
+          >
+            {paid.amountDue > 0 && paid.paymentUrl ? (
+              <s-stack gap="small">
+                <s-text>
+                  Please pay the remaining{" "}
+                  {formatOfferMoney(paid.amountDue, paid.currency)} to complete
+                  it.
+                </s-text>
+                <s-button
+                  href={paid.paymentUrl}
+                  target="_blank"
+                  variant="primary"
+                >
+                  Pay now
+                </s-button>
+              </s-stack>
             ) : null}
-            {edit.canChangeQuantity ? (
-              <s-button onClick={() => setView("items")} inlineSize="fill">
-                Edit items
-              </s-button>
-            ) : null}
-            {edit.canCancel ? (
-              <s-button onClick={() => setView("cancel")} tone="critical" inlineSize="fill">
-                Cancel order
-              </s-button>
-            ) : null}
-          </s-grid>
+          </s-banner>
         ) : null}
-
-        {trackingUrl && !order.cancelled ? (
-          <s-button href={trackingUrl} target="_blank" variant="primary" inlineSize="fill">
-            Track order
-          </s-button>
-        ) : null}
+        {offer.products.map((p, i) => (
+          <s-stack key={p.id} gap="base">
+            {i > 0 ? <s-divider /> : null}
+            <OfferRow
+              product={p}
+              offer={offer}
+              orderId={orderId}
+              onAdded={(r) => {
+                setPaid(r);
+                onAdded();
+              }}
+            />
+          </s-stack>
+        ))}
       </s-stack>
     </s-section>
   );
+}
+
+function OfferRow({ product: p, offer, orderId, onAdded }) {
+  const [variantId, setVariantId] = useState(p.variants[0]?.id ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const variant = p.variants.find((v) => v.id === variantId) ?? p.variants[0];
+  if (!variant) return null;
+  const pct = p.discountPercent || 0;
+  const price = variant.price * (1 - pct / 100);
+
+  async function add() {
+    setBusy(true);
+    setError("");
+    try {
+      const r = await api("/api/order-status", {
+        method: "POST",
+        body: JSON.stringify({
+          orderId,
+          type: "add",
+          offerId: offer.id,
+          variantId: variant.id,
+          quantity: 1,
+        }),
+      });
+      onAdded(r);
+    } catch (e) {
+      reportError("add-offer", e);
+      setError("We couldn't add this item. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <s-grid gridTemplateColumns="auto 1fr" gap="base" alignItems="center">
+      {p.image ? (
+        <s-product-thumbnail src={p.image} alt={p.title} />
+      ) : (
+        <s-box />
+      )}
+      <s-stack gap="small">
+        <s-text type="strong">{p.title}</s-text>
+        <s-stack direction="inline" gap="small-200">
+          <s-text>{formatOfferMoney(price, p.currency)}</s-text>
+          {pct > 0 ? (
+            <s-text color="subdued">
+              <s-text type="redundant">
+                {formatOfferMoney(variant.price, p.currency)}
+              </s-text>
+            </s-text>
+          ) : null}
+          {pct > 0 ? (
+            <s-badge tone="critical">-{Math.round(pct)}%</s-badge>
+          ) : null}
+        </s-stack>
+        {p.variants.length > 1 ? (
+          <s-select
+            label="Option"
+            value={variantId}
+            onChange={(e) =>
+              setVariantId(/** @type {any} */ (e.currentTarget).value)
+            }
+          >
+            {p.variants.map((v) => (
+              <s-option key={v.id} value={v.id}>
+                {v.title}
+              </s-option>
+            ))}
+          </s-select>
+        ) : null}
+        {error ? <s-text tone="critical">{error}</s-text> : null}
+        <s-button variant="secondary" loading={busy} onClick={add}>
+          {offer.buttonText || "Add to my order"}
+        </s-button>
+      </s-stack>
+    </s-grid>
+  );
+}
+
+function formatOfferMoney(amount, currency) {
+  try {
+    return shopify.i18n.formatCurrency(Number(amount), {
+      currency: currency || undefined,
+    });
+  } catch {
+    return `${Number(amount).toFixed(2)} ${currency ?? ""}`.trim();
+  }
 }
 
 /* ------------------------------------------------------ editor preview */
@@ -165,14 +356,20 @@ function isEditor() {
 
 /** What customers see on an open order, shown only in the editor. */
 function EditorPreview() {
-  const [deadline] = useState(() => new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString());
+  const [deadline] = useState(() =>
+    new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
+  );
   return (
     <s-section heading="Need to change something?">
       <s-stack gap="base">
         <s-text color="subdued">
-          You can update this order until <s-text type="strong">{formatDeadline(deadline)}</s-text>.
+          You can update this order until{" "}
+          <s-text type="strong">{formatDeadline(deadline)}</s-text>.
         </s-text>
-        <s-grid gridTemplateColumns="@container (inline-size > 480px) 1fr 1fr 1fr, 1fr" gap="small">
+        <s-grid
+          gridTemplateColumns="@container (inline-size > 480px) 1fr 1fr 1fr, 1fr"
+          gap="small"
+        >
           <s-button inlineSize="fill">Change address</s-button>
           <s-button inlineSize="fill">Edit items</s-button>
           <s-button tone="critical" inlineSize="fill">
@@ -183,7 +380,8 @@ function EditorPreview() {
           Track order
         </s-button>
         <s-text color="subdued">
-          Preview. Customers see the options you turned on in Amplio, for as long as their order can be edited.
+          Preview. Customers see the options you turned on in Amplio, for as
+          long as their order can be edited.
         </s-text>
       </s-stack>
     </s-section>
@@ -209,7 +407,8 @@ function AddressForm({ order, onCancel, onDone }) {
   const [error, setError] = useState("");
   const field = (key) => ({
     value: address[key],
-    onInput: (e) => setAddress((prev) => ({ ...prev, [key]: e.currentTarget.value })),
+    onInput: (e) =>
+      setAddress((prev) => ({ ...prev, [key]: e.currentTarget.value })),
   });
 
   async function save() {
@@ -230,22 +429,38 @@ function AddressForm({ order, onCancel, onDone }) {
   return (
     <s-section heading="Change shipping address">
       <s-stack gap="base">
-        <s-grid gridTemplateColumns="@container (inline-size > 480px) 1fr 1fr, 1fr" gap="base">
+        <s-grid
+          gridTemplateColumns="@container (inline-size > 480px) 1fr 1fr, 1fr"
+          gap="base"
+        >
           <s-text-field label="First name" {...field("firstName")} />
           <s-text-field label="Last name" {...field("lastName")} />
         </s-grid>
         <s-text-field label="Address" required {...field("address1")} />
-        <s-text-field label="Apartment, suite, etc. (optional)" {...field("address2")} />
-        <s-grid gridTemplateColumns="@container (inline-size > 480px) 1fr 1fr, 1fr" gap="base">
+        <s-text-field
+          label="Apartment, suite, etc. (optional)"
+          {...field("address2")}
+        />
+        <s-grid
+          gridTemplateColumns="@container (inline-size > 480px) 1fr 1fr, 1fr"
+          gap="base"
+        >
           <s-text-field label="City" required {...field("city")} />
           <s-text-field label="PIN / ZIP code" required {...field("zip")} />
         </s-grid>
         <s-text-field label="Phone" {...field("phone")} />
         <s-text color="subdued">
-          {[address.province, address.country].filter(Boolean).join(", ") || "—"} (state and country can&apos;t be changed)
+          {[address.province, address.country].filter(Boolean).join(", ") ||
+            "—"}{" "}
+          (state and country can&apos;t be changed)
         </s-text>
         {error ? <s-banner tone="critical" heading={error} /> : null}
-        <Actions saving={saving} onCancel={onCancel} onSave={save} label="Save address" />
+        <Actions
+          saving={saving}
+          onCancel={onCancel}
+          onSave={save}
+          label="Save address"
+        />
       </s-stack>
     </s-section>
   );
@@ -274,7 +489,9 @@ function ItemsForm({ order, onCancel, onDone }) {
         method: "POST",
         body: JSON.stringify({ orderId: order.id, type: "quantity", changes }),
       });
-      await onDone("Your order was updated. Any refund goes to your original payment method.");
+      await onDone(
+        "Your order was updated. Any refund goes to your original payment method.",
+      );
     } catch (e) {
       setError(e.message);
       setSaving(false);
@@ -284,23 +501,40 @@ function ItemsForm({ order, onCancel, onDone }) {
   return (
     <s-section heading="Edit items">
       <s-stack gap="base">
-        <s-text color="subdued">You can lower quantities or remove items.</s-text>
+        <s-text color="subdued">
+          You can lower quantities or remove items.
+        </s-text>
         {order.lineItems.map((line, i) => {
           const qty = quantities[line.id];
           return (
             <s-stack key={line.id} gap="base">
               {i > 0 ? <s-divider /> : null}
-              <s-stack direction="inline" gap="base" alignItems="center" justifyContent="space-between">
+              <s-stack
+                direction="inline"
+                gap="base"
+                alignItems="center"
+                justifyContent="space-between"
+              >
                 <s-stack direction="inline" gap="base" alignItems="center">
                   {line.image ? (
                     <s-box inlineSize="56px">
-                      <s-image src={line.image} alt={line.title} aspectRatio="1" objectFit="cover" borderRadius="base" />
+                      <s-image
+                        src={line.image}
+                        alt={line.title}
+                        aspectRatio="1"
+                        objectFit="cover"
+                        borderRadius="base"
+                      />
                     </s-box>
                   ) : null}
                   <s-stack gap="none">
                     <s-text type="strong">{line.title}</s-text>
-                    {line.variantTitle ? <s-text color="subdued">{line.variantTitle}</s-text> : null}
-                    {qty === 0 ? <s-text tone="critical">Will be removed</s-text> : null}
+                    {line.variantTitle ? (
+                      <s-text color="subdued">{line.variantTitle}</s-text>
+                    ) : null}
+                    {qty === 0 ? (
+                      <s-text tone="critical">Will be removed</s-text>
+                    ) : null}
                   </s-stack>
                 </s-stack>
                 <s-stack direction="inline" gap="small" alignItems="center">
@@ -315,7 +549,9 @@ function ItemsForm({ order, onCancel, onDone }) {
                   <s-button
                     accessibilityLabel={`Increase ${line.title}`}
                     disabled={qty >= line.quantity}
-                    onClick={() => setQty(line.id, Math.min(line.quantity, qty + 1))}
+                    onClick={() =>
+                      setQty(line.id, Math.min(line.quantity, qty + 1))
+                    }
                   >
                     +
                   </s-button>
@@ -360,7 +596,9 @@ function CancelForm({ order, onCancel, onDone }) {
         method: "POST",
         body: JSON.stringify({ orderId: order.id, type: "cancel", reason }),
       });
-      await onDone("Your order was cancelled. The refund goes to your original payment method.");
+      await onDone(
+        "Your order was cancelled. The refund goes to your original payment method.",
+      );
     } catch (e) {
       setError(e.message);
       setSaving(false);
@@ -370,11 +608,16 @@ function CancelForm({ order, onCancel, onDone }) {
   return (
     <s-section heading={`Cancel order ${order.name}?`}>
       <s-stack gap="base">
-        <s-text>The full amount is refunded to your original payment method. This can&apos;t be undone.</s-text>
+        <s-text>
+          The full amount is refunded to your original payment method. This
+          can&apos;t be undone.
+        </s-text>
         <s-select
           label="Reason (optional)"
           value={reason}
-          onChange={(e) => setReason(/** @type {any} */ (e.currentTarget).value)}
+          onChange={(e) =>
+            setReason(/** @type {any} */ (e.currentTarget).value)
+          }
         >
           <s-option value="">Choose a reason</s-option>
           {REASONS.map((r) => (
@@ -384,11 +627,20 @@ function CancelForm({ order, onCancel, onDone }) {
           ))}
         </s-select>
         {error ? <s-banner tone="critical" heading={error} /> : null}
-        <s-grid gridTemplateColumns="@container (inline-size > 480px) 1fr 1fr, 1fr" gap="small">
+        <s-grid
+          gridTemplateColumns="@container (inline-size > 480px) 1fr 1fr, 1fr"
+          gap="small"
+        >
           <s-button onClick={onCancel} disabled={saving} inlineSize="fill">
             Keep my order
           </s-button>
-          <s-button variant="primary" tone="critical" loading={saving} onClick={confirm} inlineSize="fill">
+          <s-button
+            variant="primary"
+            tone="critical"
+            loading={saving}
+            onClick={confirm}
+            inlineSize="fill"
+          >
             Yes, cancel order
           </s-button>
         </s-grid>
@@ -401,11 +653,20 @@ function CancelForm({ order, onCancel, onDone }) {
 
 function Actions({ saving, disabled = false, onCancel, onSave, label }) {
   return (
-    <s-grid gridTemplateColumns="@container (inline-size > 480px) 1fr 1fr, 1fr" gap="small">
+    <s-grid
+      gridTemplateColumns="@container (inline-size > 480px) 1fr 1fr, 1fr"
+      gap="small"
+    >
       <s-button onClick={onCancel} disabled={saving} inlineSize="fill">
         Back
       </s-button>
-      <s-button variant="primary" loading={saving} disabled={disabled} onClick={onSave} inlineSize="fill">
+      <s-button
+        variant="primary"
+        loading={saving}
+        disabled={disabled}
+        onClick={onSave}
+        inlineSize="fill"
+      >
         {label}
       </s-button>
     </s-grid>
@@ -427,9 +688,16 @@ function formatDeadline(iso) {
 
 function closedMessage(reason, order) {
   if (order.cancelled) return "This order has been cancelled.";
-  if (reason === "fulfilled") return "Your order is being prepared or has shipped, so it can't be changed anymore.";
-  if (reason === "expired") return "The time to change this order has passed. Contact us if you need help.";
-  if (reason === "country" || reason === "channel" || reason === "no_window" || (!reason && order.locked)) {
+  if (reason === "fulfilled")
+    return "Your order is being prepared or has shipped, so it can't be changed anymore.";
+  if (reason === "expired")
+    return "The time to change this order has passed. Contact us if you need help.";
+  if (
+    reason === "country" ||
+    reason === "channel" ||
+    reason === "no_window" ||
+    (!reason && order.locked)
+  ) {
     return "This order can't be changed online. Contact us if you need help.";
   }
   return "Track your delivery below.";

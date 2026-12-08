@@ -16,48 +16,12 @@ import {
 import { canOfferVariant, searchProducts, suggestedProducts } from "../lib/add-to-order.server";
 import { withDebug } from "../lib/debug-log.server";
 import db from "../db.server";
-import { matchStrategy, resolveDiscount } from "../models/offers.server";
 import { bestSellerIds, loadUpsellProducts } from "../lib/thank-you-upsell.server";
 import { lineOptions, setQuantities, swapVariant, updateContact } from "../lib/thank-you-edit.server";
 import { orderedBlocks } from "../lib/app-blocks";
 import { parseExcludedProducts } from "../lib/edit-rules";
 import { applyForgottenCode } from "../lib/discount-recovery.server";
-
-/**
- * The upsell strategy for this order on the thank-you page (Strategies with
- * the "Thank You Page" placement): its texts and products, each with the
- * discount it gets. Null when no strategy applies.
- */
-async function strategyOffer(shop: string, order: CustomerOrder) {
-  const found = await matchStrategy(
-    shop,
-    {
-      productIds: order.lineItems.map((l) => l.productId).filter((id): id is string => !!id),
-      total: order.total,
-      countryCode: order.countryCode,
-      referenceId: order.id,
-      customerRef: order.customerId ? order.customerId.split("/").pop() : null,
-      currencyCode: order.currency,
-    },
-    "THANK_YOU",
-  );
-  if (!found) return null;
-  const { strategy, picks, settings } = found;
-  const products = await loadUpsellProducts(
-    shop,
-    picks.map((p) => p.productId),
-  );
-  if (!products.length) return null;
-  return {
-    strategy,
-    products: products.map((p) => {
-      // Products found only to reach free shipping get no strategy discount.
-      if (picks.find((x) => x.productId === p.id)?.freeShipping) return { ...p, discountPercent: 0 };
-      const rule = resolveDiscount(strategy, p.id, settings);
-      return { ...p, discountPercent: rule.discountType === "PERCENTAGE" ? Math.max(0, Math.min(100, rule.discountValue)) : 0 };
-    }),
-  };
-}
+import { recordAccept, recordView, strategyOffer } from "../lib/strategy-offer.server";
 
 /**
  * Backend for "Add products to your order" on the thank-you page
@@ -128,7 +92,7 @@ export const loader = withDebug("ty-edit:loader", async ({ request }: LoaderFunc
         })
       : [],
     sections.includes("upsell-grid") || sections.includes("upsell-list")
-      ? strategyOffer(shop, order).catch((e) => {
+      ? strategyOffer(shop, order, "THANK_YOU").catch((e) => {
           console.error("thank-you strategy failed", e);
           return null;
         })
@@ -136,25 +100,7 @@ export const loader = withDebug("ty-edit:loader", async ({ request }: LoaderFunc
     sections.includes("options") ? lineOptions(found.admin, order).catch(() => ({})) : {},
     sections.includes("upsell-list") ? moreProducts(shop, settings, order).catch(() => []) : [],
   ]);
-  if (offer) {
-    // One view per order, however often the page reloads.
-    const seen = await db.offerEvent.findFirst({ where: { offerId: offer.strategy.id, type: "VIEW", orderRef: found.order.id } });
-    if (!seen) {
-      await db.offerEvent
-        .create({
-          data: {
-            shop,
-            offerId: offer.strategy.id,
-            type: "VIEW",
-            orderRef: found.order.id,
-            orderTotal: found.order.total,
-            customerRef: found.order.customerId?.split("/").pop() ?? null,
-            productIds: offer.products.map((p) => p.id).join(","),
-          },
-        })
-        .catch((e) => console.error("thank-you view event", e));
-    }
-  }
+  if (offer) await recordView(shop, offer, found.order.id, found.order.total, found.order.customerId?.split("/").pop() ?? null);
   const offerIds = new Set(offer?.products.map((p) => p.id) ?? []);
   return cors(
     Response.json({
@@ -363,7 +309,7 @@ export const action = withDebug("ty-edit:action", async ({ request }: ActionFunc
   let discount: { percent: number; description: string } | undefined;
   let fromOffer: { id: string; price: number } | null = null;
   if (body.offerId) {
-    const offer = await strategyOffer(shop, found.order);
+    const offer = await strategyOffer(shop, found.order, "THANK_YOU");
     const product =
       offer?.strategy.id === body.offerId ? offer.products.find((p) => p.variants.some((v) => v.id === numericVariant)) : null;
     if (!offer || !product) return fail("This offer is no longer available.");
@@ -381,9 +327,7 @@ export const action = withDebug("ty-edit:action", async ({ request }: ActionFunc
   await logEdit(shop, found.order, "PRODUCT", result.details);
   if (fromOffer) {
     const revenue = Math.round(fromOffer.price * quantity * (1 - (discount?.percent ?? 0) / 100) * 100) / 100;
-    await db.offerEvent
-      .create({ data: { shop, offerId: fromOffer.id, type: "ACCEPT", orderRef: found.order.id, revenue, orderTotal: found.order.total } })
-      .catch((e) => console.error("thank-you accept event", e));
+    await recordAccept(shop, fromOffer.id, found.order.id, revenue, found.order.total);
   }
   return cors(
     Response.json({

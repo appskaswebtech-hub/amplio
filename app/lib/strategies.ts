@@ -9,7 +9,7 @@ export const STATUS_LABEL: Record<Status, string> = {
   ARCHIVED: "Archived",
 };
 
-/** Where a strategy shows. Only POST_PURCHASE is rendered by an extension today. */
+/** Where a strategy shows: post-purchase-upsell, thank-you-widgets, order-status-tools and checkout-upsell extensions. */
 export const PLACEMENTS = ["POST_PURCHASE", "THANK_YOU", "ORDER_STATUS", "CHECKOUT"] as const;
 export type Placement = (typeof PLACEMENTS)[number];
 export const PLACEMENT_LABEL: Record<Placement, string> = {

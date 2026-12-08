@@ -1,0 +1,19 @@
+api_version = "2026-10"
+
+[[extensions]]
+name = "Amplio checkout upsell"
+handle = "checkout-upsell"
+type = "ui_extension"
+
+# Strategies with the "Checkout" placement: a block the merchant places in the
+# checkout editor. Adding a product puts it in the cart and applies the
+# strategy's discount code. (Checkout steps other than thank-you/order status
+# need Shopify Plus, or a development store.)
+[[extensions.targeting]]
+module = "./src/Checkout.jsx"
+target = "purchase.checkout.block.render"
+
+[extensions.capabilities]
+api_access = true
+# Needed to call the Amplio backend (Partner Dashboard → API access → Allow network access).
+network_access = true

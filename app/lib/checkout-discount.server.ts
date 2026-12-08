@@ -1,0 +1,74 @@
+import type { Offer } from "@prisma/client";
+import db from "../db.server";
+import type { unauthenticated } from "../shopify.server";
+import type { DiscountBuyerSelection } from "../types/admin.types";
+import { parseModules } from "./strategy-config";
+
+type Admin = Awaited<ReturnType<typeof unauthenticated.admin>>["admin"];
+
+/**
+ * Checkout placement: a cart can't take a per-line discount from an app, so
+ * the strategy's discount becomes a Shopify discount code on the strategy's
+ * products. The checkout block applies it when the customer adds one.
+ * Made on first use, remade when the discount or the products change.
+ * Returns the code, or "" when the strategy has no discount.
+ */
+export async function checkoutDiscountCode(admin: Admin, offer: Offer): Promise<string> {
+  const productIds = parseModules(offer.modules).map((m) => m.productId);
+  const value =
+    offer.discountType === "PERCENTAGE" && offer.discountValue > 0
+      ? { percentage: Math.min(offer.discountValue, 100) / 100 }
+      : offer.discountType === "FIXED_AMOUNT" && offer.discountValue > 0
+        ? { discountAmount: { amount: offer.discountValue.toFixed(2), appliesOnEachItem: true } }
+        : null;
+  const wanted = value && productIds.length ? `${offer.discountType}|${offer.discountValue}|${[...productIds].sort().join(",")}` : "";
+
+  if (wanted === offer.checkoutDiscountKey && (!wanted || offer.checkoutDiscountCode)) return offer.checkoutDiscountCode;
+
+  if (offer.checkoutDiscountId) {
+    const res = await admin.graphql(
+      `#graphql
+      mutation CheckoutStrategyDiscountDelete($id: ID!) {
+        discountCodeDelete(id: $id) { deletedCodeDiscountId userErrors { field message } }
+      }`,
+      { variables: { id: offer.checkoutDiscountId } },
+    );
+    await res.json(); // already deleted in admin is fine
+  }
+  if (!wanted || !value) {
+    await db.offer.update({ where: { id: offer.id }, data: { checkoutDiscountId: "", checkoutDiscountCode: "", checkoutDiscountKey: "" } });
+    return "";
+  }
+
+  const base = (offer.discountCode || "UPSELL").toUpperCase().replace(/[^A-Z0-9]+/g, "").slice(0, 20) || "UPSELL";
+  const code = `${base}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+  const res = await admin.graphql(
+    `#graphql
+    mutation CheckoutStrategyDiscountCreate($discount: DiscountCodeBasicInput!) {
+      discountCodeBasicCreate(basicCodeDiscount: $discount) {
+        codeDiscountNode { id }
+        userErrors { field message }
+      }
+    }`,
+    {
+      variables: {
+        discount: {
+          title: `Amplio checkout upsell: ${offer.title}`.slice(0, 255),
+          code,
+          startsAt: new Date().toISOString(),
+          context: { all: "ALL" as DiscountBuyerSelection },
+          customerGets: { value, items: { products: { productsToAdd: productIds } } },
+          combinesWith: { orderDiscounts: false, productDiscounts: false, shippingDiscounts: true },
+        },
+      },
+    },
+  );
+  const { data } = await res.json();
+  const id = data?.discountCodeBasicCreate?.codeDiscountNode?.id;
+  if (!id) {
+    console.error("checkout discount create failed", data?.discountCodeBasicCreate?.userErrors);
+    return "";
+  }
+  await db.offer.update({ where: { id: offer.id }, data: { checkoutDiscountId: id, checkoutDiscountCode: code, checkoutDiscountKey: wanted } });
+  return code;
+}
