@@ -20,7 +20,7 @@ import { lineOptions, setQuantities, swapVariant, updateContact } from "../lib/t
 import { orderedBlocks } from "../lib/app-blocks";
 import { parseExcludedProducts } from "../lib/edit-rules";
 import { applyForgottenCode } from "../lib/discount-recovery.server";
-import { recordAccept, recordView, strategyOffer } from "../lib/strategy-offer.server";
+import { recordAccept, recordView, strategyOffer, strategyProductIds } from "../lib/strategy-offer.server";
 
 /**
  * Backend for "Add products to your order" on the thank-you page
@@ -62,16 +62,25 @@ export const loader = withDebug("ty-edit:loader", async ({ request }: LoaderFunc
     return cors(Response.json({ products }));
   }
 
-  // Checkout editor preview: the same list customers get, minus recently viewed.
   // Checkout editor preview: the sections that are on, with real products.
   if (url.searchParams.get("preview")) {
     const sections = openSections(settings, previewEligibility(settings));
     const none = { lineItems: [] } as unknown as CustomerOrder;
-    const [products, listProducts] = await Promise.all([
+    const [products, listProducts, strategyIds] = await Promise.all([
       suggestedProducts(shop, settings).catch(() => []),
       sections.includes("upsell-list") ? moreProducts(shop, settings, none).catch(() => []) : [],
+      strategyProductIds(shop, "THANK_YOU").catch(() => new Set<string>()),
     ]);
-    return cors(Response.json({ sections, products, listProducts }));
+    // Same rule as for customers: strategy products only through their strategy.
+    const grid = new Set(parseJsonArray(settings.tyUpsellProductIds));
+    const list = new Set(parseJsonArray(settings.recommendProductIds));
+    return cors(
+      Response.json({
+        sections,
+        products: products.filter((p) => !strategyIds.has(p.id) || grid.has(p.id)),
+        listProducts: listProducts.filter((p) => !strategyIds.has(p.id) || list.has(p.id)),
+      }),
+    );
   }
 
   const found = await verifiedOrder(shop, url.searchParams.get("orderId") || "", url.searchParams.get("number") || "");
@@ -84,7 +93,7 @@ export const loader = withDebug("ty-edit:loader", async ({ request }: LoaderFunc
   const order = found.order;
   const lines = settings.hideFreeItems ? order.lineItems.filter((l) => !l.free) : order.lineItems;
 
-  const [products, offer, options, listProducts] = await Promise.all([
+  const [products, offer, options, listProducts, strategyIds] = await Promise.all([
     sections.includes("upsell-grid")
       ? suggestedProducts(shop, settings, recentlyViewed(order), order.countryCode).catch((e) => {
           console.error("add-to-order products failed", e);
@@ -99,9 +108,15 @@ export const loader = withDebug("ty-edit:loader", async ({ request }: LoaderFunc
       : null,
     sections.includes("options") ? lineOptions(found.admin, order).catch(() => ({})) : {},
     sections.includes("upsell-list") ? moreProducts(shop, settings, order).catch(() => []) : [],
+    strategyProductIds(shop, "THANK_YOU").catch(() => new Set<string>()),
   ]);
   if (offer) await recordView(shop, offer, found.order.id, found.order.total, found.order.customerId?.split("/").pop() ?? null);
   const offerIds = new Set(offer?.products.map((p) => p.id) ?? []);
+  // Strategy products show only when their strategy applies (handled by `offer`),
+  // unless the merchant picked them for the grid or list themselves.
+  const gridPicks = new Set(parseJsonArray(settings.tyUpsellProductIds));
+  const listPicks = new Set(parseJsonArray(settings.recommendProductIds));
+  const allowed = (id: string, picks: Set<string>) => !offerIds.has(id) && (!strategyIds.has(id) || picks.has(id));
   return cors(
     Response.json({
       status: "open",
@@ -117,7 +132,7 @@ export const loader = withDebug("ty-edit:loader", async ({ request }: LoaderFunc
           }
         : null,
       // The strategy's products are shown first; don't repeat them below.
-      products: products.filter((p) => !offerIds.has(p.id)),
+      products: products.filter((p) => allowed(p.id, gridPicks)),
       // App blocks that are on, in the App blocks order.
       sections,
       order: {
@@ -140,7 +155,7 @@ export const loader = withDebug("ty-edit:loader", async ({ request }: LoaderFunc
         })),
       },
       options,
-      listProducts: listProducts.filter((p) => !offerIds.has(p.id)),
+      listProducts: listProducts.filter((p) => allowed(p.id, listPicks)),
     }),
   );
 });

@@ -1,5 +1,6 @@
 import db from "../db.server";
-import { matchStrategy, resolveDiscount, type PurchaseContext } from "../models/offers.server";
+import { isLive, matchStrategy, resolveDiscount, type PurchaseContext } from "../models/offers.server";
+import { parseModules } from "./strategy-config";
 import { loadUpsellProducts } from "./thank-you-upsell.server";
 import type { CustomerOrder } from "./order-edit.server";
 
@@ -29,6 +30,26 @@ export async function strategyOfferFor(shop: string, ctx: PurchaseContext, place
       return { ...p, discountPercent: rule.discountType === "PERCENTAGE" ? Math.max(0, Math.min(100, rule.discountValue)) : 0 };
     }),
   };
+}
+
+/**
+ * Products of the live strategies for a placement. They only show through
+ * their strategy (its filters, markets and discount), never as best-seller or
+ * recently-viewed fill-ins - else a strategy's "Order total ≥ 700" would seem
+ * to be ignored.
+ */
+export async function strategyProductIds(shop: string, placement: StrategyPlacement) {
+  const offers = await db.offer.findMany({
+    where: { shop, placements: { contains: placement }, status: { in: ["ACTIVE", "SCHEDULED"] } },
+    select: { modules: true, productId: true, status: true, startsAt: true, endsAt: true },
+  });
+  const ids = new Set<string>();
+  for (const o of offers) {
+    if (!isLive(o)) continue;
+    for (const m of parseModules(o.modules)) ids.add(m.productId);
+    if (o.productId) ids.add(o.productId);
+  }
+  return ids;
 }
 
 /** Purchase context of an existing order. */
