@@ -205,10 +205,13 @@ model OfferEvent {
   orderRef  String?
   revenue   Float    @default(0)
   orderTotal Float   @default(0) // original order total, for "Upsell vs. AOV"
+  customerRef String? // customer id (or email) - "Product Offer Behavior" needs what they already saw
+  productIds  String  @default("") // VIEW: comma-separated product GIDs shown
   createdAt DateTime @default(now())
 
   @@index([shop, type, createdAt])
   @@index([offerId])
+  @@index([offerId, customerRef])
 }
 
 model SurveyResponse {

@@ -3,8 +3,10 @@
  *
  * 1. ShouldRender runs while the customer is paying. It asks the backend for
  *    a matching offer and stores it, so the offer page appears instantly.
- * 2. Render shows the offer. "Pay now" adds the product to the order with a
- *    signed changeset: no need to enter payment details again.
+ * 2. Render shows the offer: one product, or a grid when the strategy says
+ *    "Show all products in a grid", with the strategy's countdown timer.
+ *    "Pay now" adds the products to the order with a signed changeset: no
+ *    need to enter payment details again.
  */
 import React, { useEffect, useState } from "react";
 import {
@@ -45,6 +47,8 @@ extend("Checkout::PostPurchase::ShouldRender", async ({ inputData, storage }) =>
       total: Number(purchase.totalPriceSet.shopMoney.amount),
       countryCode: purchase.destinationCountryCode ?? null,
       referenceId: purchase.referenceId,
+      customerId: purchase.customerId ?? null,
+      currencyCode: purchase.totalPriceSet.shopMoney.currencyCode,
     });
     if (!offer) return { render: false };
     await storage.update({ offer });
@@ -60,27 +64,50 @@ render("Checkout::PostPurchase::Render", () => <App />);
 export function App() {
   const { storage, inputData, calculateChangeset, applyChangeset, done } = useExtensionInput();
   const offer = storage.initialData?.offer;
+  // Older offers carry one product at the top level.
+  const products = offer ? (offer.products?.length ? offer.products : [offer]) : [];
+  const grid = !!offer?.grid && products.length > 1;
+  const maxQty = offer?.maxQuantity || 5;
 
-  const [quantity, setQuantity] = useState(1);
+  // Quantity per variant. Single product: 1. Grid: the customer picks (0 = not added).
+  const [quantities, setQuantities] = useState(() =>
+    Object.fromEntries(products.map((p, i) => [p.variantId, grid ? (i === 0 ? 1 : 0) : 1])),
+  );
   const [calculated, setCalculated] = useState(null);
   const [loading, setLoading] = useState(true);
   const [paying, setPaying] = useState(false);
   const [error, setError] = useState("");
+  const [deadline] = useState(() => (offer?.countdownMinutes ? Date.now() + offer.countdownMinutes * 60_000 : null));
+  const [now, setNow] = useState(() => Date.now());
 
   const currency = inputData.initialPurchase.totalPriceSet.presentmentMoney.currencyCode;
   const money = (amount) => formatMoney(amount, currency, inputData.locale);
+  const chosen = products.filter((p) => (quantities[p.variantId] || 0) > 0);
+  const totalQty = chosen.reduce((n, p) => n + quantities[p.variantId], 0);
+  const changesKey = chosen.map((p) => `${p.variantId}:${quantities[p.variantId]}`).join(",");
 
-  // Record that the offer was seen.
+  // Record that the offer was seen (and which products, for "Product Offer Behavior").
   useEffect(() => {
     if (offer) track("VIEW");
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Ask Shopify for the exact amounts (taxes, shipping) for the chosen quantity.
+  // Countdown Timer: when it runs out the offer closes.
   useEffect(() => {
-    if (!offer) return;
+    if (!deadline) return undefined;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [deadline]);
+  const left = deadline ? Math.max(0, deadline - now) : null;
+  useEffect(() => {
+    if (left === 0 && !paying) decline();
+  }, [left]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Ask Shopify for the exact amounts (taxes, shipping) for the chosen items.
+  useEffect(() => {
+    if (!offer || !chosen.length) return undefined; // nothing chosen: amounts aren't shown
     let cancelled = false;
     setLoading(true);
-    calculateChangeset({ changes: buildChanges(offer, quantity) })
+    calculateChangeset({ changes: chosen.map((p) => buildChange(p, quantities[p.variantId])) })
       .then((result) => {
         if (!cancelled) setCalculated(result.calculatedPurchase ?? null);
       })
@@ -93,7 +120,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [quantity]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [changesKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!offer) return null;
 
@@ -104,29 +131,32 @@ export function App() {
       revenue,
       referenceId: inputData.initialPurchase.referenceId,
       orderTotal: Number(inputData.initialPurchase.totalPriceSet.shopMoney.amount) || 0,
+      customerId: inputData.initialPurchase.customerId ?? null,
+      productIds: products.map((p) => p.productId).filter(Boolean),
     }).catch(() => {});
   }
 
   async function accept() {
+    if (!chosen.length) return;
+    if (totalQty > maxQty) {
+      setError(`You can add up to ${maxQty} items.`);
+      return;
+    }
     setPaying(true);
     setError("");
     try {
       const { token } = await post("/api/post-purchase/sign-changeset", inputData.token, {
         referenceId: inputData.initialPurchase.referenceId,
         offerId: offer.id,
-        variantId: offer.variantId,
-        quantity,
+        items: chosen.map((p) => ({ variantId: p.variantId, quantity: quantities[p.variantId] })),
       });
       const result = await applyChangeset(token);
       if (result.status === "unprocessed" || result.errors?.length) {
-        setError(
-          result.errors?.[0]?.message ||
-            "We couldn't add this item. Your original order is safe.",
-        );
+        setError(result.errors?.[0]?.message || "We couldn't add this item. Your original order is safe.");
         setPaying(false);
         return;
       }
-      // Upsell revenue = the product, in the store's currency (no tax/shipping).
+      // Upsell revenue = the products, in the store's currency (no tax/shipping).
       await track("ACCEPT", lineTotal);
       done();
     } catch (e) {
@@ -142,7 +172,6 @@ export function App() {
     done();
   }
 
-  const pct = linePercent(offer, quantity);
   // Prices from the server are in the store's currency; the customer may pay in
   // another one. Shopify's calculated amounts are already in their currency,
   // until then convert with the rate of the order they just paid.
@@ -151,97 +180,145 @@ export function App() {
     paid.shopMoney.currencyCode === currency || !(Number(paid.shopMoney.amount) > 0)
       ? 1
       : Number(paid.presentmentMoney.amount) / Number(paid.shopMoney.amount);
-  const lineTotal = Math.round(offer.originalPrice * quantity * (1 - pct / 100) * 100) / 100; // store currency
-  const calcLine = (calculated?.addedLineItems?.[0] ?? calculated?.updatedLineItems?.[0])?.totalPriceSet?.presentmentMoney
-    ?.amount;
-  const shownLine = calcLine != null ? Number(calcLine) : lineTotal * rate;
-  const shownOriginal = offer.originalPrice * quantity * rate;
-  const shipping = calculated?.addedShippingLines?.[0]?.priceSet?.presentmentMoney?.amount;
-  const taxes = calculated?.addedTaxLines?.reduce(
-    (sum, line) => sum + Number(line.priceSet.presentmentMoney.amount),
-    0,
+  const lineOf = (p, q) => Math.round(p.originalPrice * q * (1 - linePercent(p, q) / 100) * 100) / 100; // store currency
+  const lineTotal = chosen.reduce((sum, p) => sum + lineOf(p, quantities[p.variantId]), 0);
+  const originalTotal = chosen.reduce((sum, p) => sum + p.originalPrice * quantities[p.variantId], 0) * rate;
+  const calc = chosen.length ? calculated : null;
+  const busy = chosen.length ? loading : false;
+  const calcLines = [...(calc?.addedLineItems ?? []), ...(calc?.updatedLineItems ?? [])];
+  const calcSum = calcLines.length
+    ? calcLines.reduce((sum, l) => sum + Number(l.totalPriceSet?.presentmentMoney?.amount ?? 0), 0)
+    : null;
+  const shownLine = calcSum != null ? calcSum : lineTotal * rate;
+  const shipping = calc?.addedShippingLines?.[0]?.priceSet?.presentmentMoney?.amount;
+  const taxes = calc?.addedTaxLines?.reduce((sum, line) => sum + Number(line.priceSet.presentmentMoney.amount), 0);
+  const totalDue = calc?.totalOutstandingSet?.presentmentMoney?.amount ?? shownLine;
+  const bestPct = Math.max(...products.map((p) => linePercent(p, 1)));
+  const qtyOptions = (from) =>
+    Array.from({ length: maxQty - from + 1 }, (_, i) => i + from).map((n) => ({ label: String(n), value: String(n) }));
+  const setQty = (variantId, n) => {
+    setError("");
+    setQuantities((q) => ({ ...q, [variantId]: n }));
+  };
+
+  const totals = (
+    <BlockStack spacing="tight">
+      <Separator />
+      <PriceRow label="Subtotal" value={money(shownLine)} />
+      {originalTotal - shownLine > 0.005 ? <PriceRow label="You save" value={`-${money(originalTotal - shownLine)}`} /> : null}
+      <PriceRow label="Shipping" value={busy ? "…" : shipping && Number(shipping) > 0 ? money(shipping) : "Free"} />
+      <PriceRow label="Taxes" value={busy ? "…" : money(taxes || 0)} />
+      <Separator />
+      <PriceRow label="Total" value={busy ? "…" : money(totalDue)} bold />
+    </BlockStack>
   );
-  const totalDue = calculated?.totalOutstandingSet?.presentmentMoney?.amount ?? shownLine;
-  const hasDiscount = pct > 0;
-  const savingLabel = `${Math.round(pct)}% off`;
+  const actions = (
+    <BlockStack spacing="tight">
+      {error ? (
+        <CalloutBanner border="none" background="secondary">
+          {error}
+        </CalloutBanner>
+      ) : null}
+      <Button onPress={accept} submit loading={paying} disabled={busy || paying || !chosen.length}>
+        {`${offer.buttonText || "Pay now"} · ${money(totalDue)}`}
+      </Button>
+      <Button onPress={decline} subdued disabled={paying}>
+        No thanks
+      </Button>
+    </BlockStack>
+  );
 
   return (
     <BlockStack spacing="loose">
       <CalloutBanner title={offer.headline} spacing="loose">
-        {hasDiscount
-          ? `One-time offer: ${savingLabel}. It ships with the order you just placed.`
+        {bestPct > 0
+          ? `One-time offer: ${grid ? "up to " : ""}${Math.round(bestPct)}% off. It ships with the order you just placed.`
           : "It ships with the order you just placed."}
+        {left !== null ? ` Offer ends in ${countdown(left)}.` : ""}
       </CalloutBanner>
 
-      <Layout
-        maxInlineSize={0.95}
-        media={[
-          { viewportSize: "small", sizes: [1, 0, 1], maxInlineSize: 0.9 },
-          { viewportSize: "medium", sizes: [532, 0, 1], maxInlineSize: 420 },
-          { viewportSize: "large", sizes: [560, 38, 340] },
-        ]}
-      >
-        <View>
-          {offer.image ? <Image source={offer.image} description={offer.productTitle} /> : null}
-        </View>
-        <View />
-        <BlockStack spacing="xloose">
-          <TextContainer>
-            <Heading>{offer.productTitle}</Heading>
-            {offer.variantTitle ? <TextBlock subdued>{offer.variantTitle}</TextBlock> : null}
-            <BlockStack spacing="xtight">
-              <Text size="large" emphasized>
-                {money(shownLine / quantity)}
-              </Text>
-              {hasDiscount ? (
-                <Text role="deletion" subdued>
-                  {money(offer.originalPrice * rate)}
-                </Text>
-              ) : null}
-            </BlockStack>
-            {offer.description ? <TextBlock>{offer.description}</TextBlock> : null}
-          </TextContainer>
-
-          <Select
-            label="Quantity"
-            value={String(quantity)}
-            onChange={(value) => setQuantity(Number(value))}
-            options={Array.from({ length: offer.maxQuantity || 5 }, (_, i) => i + 1).map((n) => ({ label: String(n), value: String(n) }))}
-          />
-
-          <BlockStack spacing="tight">
-            <Separator />
-            <PriceRow label="Subtotal" value={money(shownLine)} />
-            {hasDiscount && shownOriginal - shownLine > 0.005 ? (
-              <PriceRow label="You save" value={`-${money(shownOriginal - shownLine)}`} />
-            ) : null}
-            <PriceRow
-              label="Shipping"
-              value={loading ? "…" : shipping && Number(shipping) > 0 ? money(shipping) : "Free"}
-            />
-            <PriceRow label="Taxes" value={loading ? "…" : money(taxes || 0)} />
-            <Separator />
-            <PriceRow label="Total" value={loading ? "…" : money(totalDue)} bold />
-          </BlockStack>
-
-          {error ? (
-            <CalloutBanner border="none" background="secondary">
-              {error}
-            </CalloutBanner>
-          ) : null}
-
-          <BlockStack spacing="tight">
-            <Button onPress={accept} submit loading={paying} disabled={loading || paying}>
-              {`${offer.buttonText || "Pay now"} · ${money(totalDue)}`}
-            </Button>
-            <Button onPress={decline} subdued disabled={paying}>
-              No thanks
-            </Button>
-          </BlockStack>
+      {grid ? (
+        <BlockStack spacing="loose">
+          {offer.description ? <TextBlock>{offer.description}</TextBlock> : null}
+          <Tiles maxPerLine={2} spacing="loose">
+            {products.map((p) => {
+              const pct = linePercent(p, 1);
+              return (
+                <BlockStack key={p.variantId} spacing="tight">
+                  {p.image ? <Image source={p.image} description={p.productTitle} /> : null}
+                  <TextContainer>
+                    <Text emphasized>{p.productTitle}</Text>
+                    {p.variantTitle ? <TextBlock subdued>{p.variantTitle}</TextBlock> : null}
+                    <TextBlock>
+                      <Text emphasized>{money(p.originalPrice * (1 - pct / 100) * rate)}</Text>
+                      {pct > 0 ? " " : ""}
+                      {pct > 0 ? (
+                        <Text role="deletion" subdued>
+                          {money(p.originalPrice * rate)}
+                        </Text>
+                      ) : null}
+                    </TextBlock>
+                  </TextContainer>
+                  <Select
+                    label="Quantity"
+                    value={String(quantities[p.variantId] || 0)}
+                    onChange={(value) => setQty(p.variantId, Number(value))}
+                    options={qtyOptions(0)}
+                  />
+                </BlockStack>
+              );
+            })}
+          </Tiles>
+          {totals}
+          {actions}
         </BlockStack>
-      </Layout>
+      ) : (
+        <Layout
+          maxInlineSize={0.95}
+          media={[
+            { viewportSize: "small", sizes: [1, 0, 1], maxInlineSize: 0.9 },
+            { viewportSize: "medium", sizes: [532, 0, 1], maxInlineSize: 420 },
+            { viewportSize: "large", sizes: [560, 38, 340] },
+          ]}
+        >
+          <View>{products[0].image ? <Image source={products[0].image} description={products[0].productTitle} /> : null}</View>
+          <View />
+          <BlockStack spacing="xloose">
+            <TextContainer>
+              <Heading>{products[0].productTitle}</Heading>
+              {products[0].variantTitle ? <TextBlock subdued>{products[0].variantTitle}</TextBlock> : null}
+              <BlockStack spacing="xtight">
+                <Text size="large" emphasized>
+                  {money(shownLine / Math.max(1, totalQty))}
+                </Text>
+                {linePercent(products[0], totalQty) > 0 ? (
+                  <Text role="deletion" subdued>
+                    {money(products[0].originalPrice * rate)}
+                  </Text>
+                ) : null}
+              </BlockStack>
+              {offer.description ? <TextBlock>{offer.description}</TextBlock> : null}
+            </TextContainer>
+            <Select
+              label="Quantity"
+              value={String(quantities[products[0].variantId] || 1)}
+              onChange={(value) => setQty(products[0].variantId, Number(value))}
+              options={qtyOptions(1)}
+            />
+            {totals}
+            {actions}
+          </BlockStack>
+        </Layout>
+      )}
     </BlockStack>
   );
+}
+
+function countdown(ms) {
+  const total = Math.ceil(ms / 1000);
+  const m = Math.floor(total / 60);
+  const sec = total % 60;
+  return `${m}:${String(sec).padStart(2, "0")}`;
 }
 
 function PriceRow({ label, value, bold = false }) {
@@ -259,12 +336,12 @@ function PriceRow({ label, value, bold = false }) {
   );
 }
 
-/** Preview changes for calculateChangeset. The server re-signs these from the stored offer. */
-function buildChanges(offer, quantity) {
-  const change = { type: "add_variant", variantID: offer.variantId, quantity };
-  const pct = linePercent(offer, quantity);
+/** Preview change for calculateChangeset. The server re-signs these from the stored offer. */
+function buildChange(product, quantity) {
+  const change = { type: "add_variant", variantID: product.variantId, quantity };
+  const pct = linePercent(product, quantity);
   if (pct > 0) change.discount = { value: pct, valueType: "percentage", title: "Post-purchase offer" };
-  return [change];
+  return change;
 }
 
 /** Discount % for this quantity (Buy X, get Y changes with the quantity). */

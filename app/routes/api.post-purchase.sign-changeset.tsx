@@ -20,7 +20,7 @@ export const loader = withDebug("pp-sign:loader", ({ request }: LoaderFunctionAr
  * Signs the "add this product" changeset. The variant must be one of the
  * strategy's products and the discount is worked out here from the stored
  * strategy and the live price, never taken from the client.
- * Body: { referenceId: string, offerId: string, variantId?: number, quantity: number }
+ * Body: { referenceId, offerId, variantId?, quantity } or { referenceId, offerId, items: [{ variantId, quantity }] }
  */
 export const action = withDebug("pp-sign:action", async ({ request }: ActionFunctionArgs) => {
   if (request.method === "OPTIONS") return preflight(request);
@@ -32,6 +32,7 @@ export const action = withDebug("pp-sign:action", async ({ request }: ActionFunc
       offerId: string;
       variantId?: number | string;
       quantity?: number;
+      items?: Array<{ variantId?: number | string; quantity?: number }>;
     };
 
     const offer = await db.offer.findFirst({
@@ -42,46 +43,51 @@ export const action = withDebug("pp-sign:action", async ({ request }: ActionFunc
       return json({ error: "Offer not available" }, { status: 404 });
     }
 
-    // Which of the strategy's products the customer was shown (default: the first).
+    // What the customer chose: one product, or several from the grid.
+    const asked = (Array.isArray(body.items) && body.items.length ? body.items : [{ variantId: body.variantId, quantity: body.quantity }])
+      .map((i) => ({ variantId: i.variantId ? String(gidToId(String(i.variantId))) : "", quantity: Math.floor(Number(i.quantity) || 0) }))
+      .filter((i) => i.quantity > 0);
+    const maxItems = offer.productSelection === "GRID" ? 4 : 1;
+    if (!asked.length || asked.length > maxItems) return json({ error: "Offer not available" }, { status: 400 });
+
+    // Maximum quantity per order: across every product added.
+    const maxQty = Math.max(1, Math.min(5, offer.maxQuantity ?? 5));
+    if (asked.reduce((n, i) => n + i.quantity, 0) > maxQty) return json({ error: "Too many items" }, { status: 400 });
+
     const modules = parseModules(offer.modules);
     const candidates = modules.length ? modules : [{ productId: offer.productId, variantId: offer.variantId }];
-    const asked = body.variantId ? String(gidToId(String(body.variantId))) : gidToId(candidates[0]?.variantId ?? "");
-    const pick = candidates.find((m) => m.variantId && gidToId(m.variantId) === asked);
-    if (!pick) return json({ error: "Offer not available" }, { status: 404 });
-
-    const maxQty = Math.max(1, Math.min(5, offer.maxQuantity ?? 5));
-    const quantity = Math.min(Math.max(Math.floor(body.quantity || 1), 1), maxQty);
-
     const [settings, { admin }] = await Promise.all([getSettings(shop), unauthenticated.admin(shop)]);
-    const res = await admin.graphql(
-      `#graphql
-      query SignChangesetVariant($id: ID!) { productVariant(id: $id) { price compareAtPrice } }`,
-      { variables: { id: pick.variantId } },
-    );
-    const variant = (await res.json()).data?.productVariant;
-    if (!variant) return json({ error: "Offer not available" }, { status: 404 });
-    const rule = resolveDiscount(offer, pick.productId, settings);
-    const pct = lineDiscountPercent(
-      Number(variant.price),
-      quantity,
-      rule,
-      variant.compareAtPrice ? Number(variant.compareAtPrice) : null,
-    );
 
-    const change: Record<string, unknown> = {
-      type: "add_variant",
-      variantID: Number(gidToId(pick.variantId)),
-      quantity,
-    };
-    if (pct > 0) {
-      change.discount = {
-        value: pct,
-        valueType: "percentage",
-        title: offer.discountCode || "Post-purchase offer",
-      };
+    const changes: Array<Record<string, unknown>> = [];
+    for (const item of asked) {
+      const vid = item.variantId || gidToId(candidates[0]?.variantId ?? "");
+      if (!/^\d+$/.test(vid)) return json({ error: "Offer not available" }, { status: 404 });
+      const res = await admin.graphql(
+        `#graphql
+        query SignChangesetVariant($id: ID!) { productVariant(id: $id) { price compareAtPrice availableForSale product { id } } }`,
+        { variables: { id: `gid://shopify/ProductVariant/${vid}` } },
+      );
+      const variant = (await res.json()).data?.productVariant;
+      if (!variant || !variant.availableForSale) return json({ error: "Offer not available" }, { status: 404 });
+      const pick = candidates.find((m) => m.variantId && gidToId(m.variantId) === vid);
+      // Not a module: only "Any product" free-shipping picks, and never discounted.
+      if (!pick && offer.freeShippingPick !== "ANY") return json({ error: "Offer not available" }, { status: 404 });
+      const pct = pick
+        ? lineDiscountPercent(
+            Number(variant.price),
+            item.quantity,
+            resolveDiscount(offer, pick.productId, settings),
+            variant.compareAtPrice ? Number(variant.compareAtPrice) : null,
+          )
+        : 0;
+      const change: Record<string, unknown> = { type: "add_variant", variantID: Number(vid), quantity: item.quantity };
+      if (pct > 0) {
+        change.discount = { value: pct, valueType: "percentage", title: offer.discountCode || "Post-purchase offer" };
+      }
+      changes.push(change);
     }
 
-    return json({ token: signChangeset(body.referenceId, [change]) });
+    return json({ token: signChangeset(body.referenceId, changes) });
   } catch (error) {
     if (error instanceof Response) return error;
     console.error("sign-changeset error", error);

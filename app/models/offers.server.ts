@@ -5,6 +5,9 @@ import { parseExcludedProducts, parseStrings } from "../lib/edit-rules";
 import { conditionsMatch, parseConditions, parseMarkets, parseModules } from "../lib/strategy-config";
 import { parseProductDiscounts } from "../lib/strategy-globals";
 import { routeThroughTest, settleTests } from "./split-tests.server";
+import { parseFreeShipping, thresholdFor } from "../lib/free-shipping";
+import { bestSellerIds, loadUpsellProducts } from "../lib/thank-you-upsell.server";
+import type { OfferModule } from "../lib/strategy-config";
 export { discountedPrice } from "../lib/shared";
 
 export type { Offer };
@@ -51,29 +54,12 @@ export interface PurchaseContext {
   total: number;
   countryCode?: string | null; // shipping country, for market targeting
   referenceId?: string | null; // checkout reference, keeps split test groups stable
+  customerRef?: string | null; // numeric customer id: "Product Offer Behavior" remembers what they saw
+  currencyCode?: string | null; // order currency, for the free-shipping threshold
 }
 
-/**
- * Picks the best live strategy for a purchase (highest priority first) and the
- * product to offer from it: the first module that isn't already in the order
- * and isn't excluded. The returned offer carries that product and the
- * discount to use (the strategy's own, else a product-specific or global one).
- */
-export async function matchOffer(shop: string, ctx: PurchaseContext) {
-  const found = await matchStrategy(shop, ctx, "POST_PURCHASE");
-  if (!found) return null;
-  const { strategy: o, picks } = found;
-  const pick = picks[0];
-  const rule = resolveDiscount(o, pick.productId, found.settings);
-  return {
-    ...o,
-    productId: pick.productId,
-    variantId: pick.variantId,
-    productTitle: pick.title,
-    productImage: pick.image,
-    ...rule,
-  };
-}
+/** A product a strategy can offer. `freeShipping` = found by "Any product" to reach free shipping (no strategy discount). */
+export type OfferPick = OfferModule & { freeShipping?: boolean };
 
 /**
  * The live strategy for a placement (highest priority first) that matches
@@ -112,6 +98,18 @@ export async function matchStrategy(shop: string, ctx: PurchaseContext, placemen
     return candidates.filter((m) => m.variantId && !ctx.productIds.includes(m.productId) && !excluded.has(m.productId));
   };
 
+  // Product Offer Behavior: products this customer was already shown, per strategy.
+  const seenBy = async (offerId: string) => {
+    if (!ctx.customerRef) return new Set<string>();
+    const rows = await db.offerEvent.findMany({
+      // Views from this same order don't count (the page may reload, or the customer adds one).
+      where: { shop, offerId, type: "VIEW", customerRef: ctx.customerRef, ...(ctx.referenceId ? { NOT: { orderRef: ctx.referenceId } } : {}) },
+      select: { productIds: true },
+      take: 200,
+    });
+    return new Set(rows.flatMap((r) => r.productIds.split(",").filter(Boolean)));
+  };
+
   for (const strategy of offers) {
     const markets = parseMarkets(strategy.market);
     // Market-limited strategies need a known shipping country inside the market.
@@ -122,12 +120,76 @@ export async function matchStrategy(shop: string, ctx: PurchaseContext, placemen
     // Split test: this order may see Variant B, or nothing (holdout).
     const routed = await routeThroughTest(shop, strategy, ctx);
     if (routed === "HOLDOUT") return null;
-    const o = routed ?? strategy;
-    const picks = pickFrom(o);
+    let o = routed ?? strategy;
+    let picks: OfferPick[] = pickFrom(o);
     if (!picks.length) return null;
+
+    // Not-yet-seen products first. Once all were shown: re-show, fallback or nothing.
+    const seen = await seenBy(o.id);
+    const unseen = picks.filter((p) => !seen.has(p.productId));
+    if (unseen.length) {
+      picks = [...unseen, ...picks.filter((p) => seen.has(p.productId))];
+    } else if (o.offerBehavior === "NONE") {
+      continue;
+    } else if (o.offerBehavior === "FALLBACK") {
+      const fallback = o.fallbackOfferId
+        ? await db.offer.findFirst({ where: { id: o.fallbackOfferId, shop, placements: { contains: placement } } })
+        : null;
+      const fallbackPicks = fallback && isLive(fallback, now) ? pickFrom(fallback) : [];
+      if (!fallback || !fallbackPicks.length) continue;
+      o = fallback;
+      picks = fallbackPicks;
+    }
+
+    picks = await freeShippingFirst(shop, o, picks, ctx, settings.freeShipping, excluded);
     return { strategy: o, picks, settings };
   }
   return null;
+}
+
+/**
+ * Free Shipping Product Selection: when the order is below the free-shipping
+ * threshold (Settings → Checkout), put first the cheapest product that
+ * reaches it - from the modules ("Only selected products"), or from the
+ * modules and the best sellers ("Any product"). Otherwise the order stays.
+ */
+async function freeShippingFirst(
+  shop: string,
+  o: Offer,
+  picks: OfferPick[],
+  ctx: PurchaseContext,
+  freeShippingJson: string,
+  excluded: Set<string>,
+): Promise<OfferPick[]> {
+  if (!ctx.countryCode || !ctx.currencyCode) return picks;
+  const threshold = thresholdFor(parseFreeShipping(freeShippingJson), ctx.countryCode, ctx.currencyCode);
+  if (threshold === null || ctx.total >= threshold) return picks;
+  const gap = threshold - ctx.total;
+
+  const fills = (p: { price: number }) => p.price >= gap;
+  let best = picks.filter((p) => p.price > 0 && fills(p)).sort((a, b) => a.price - b.price)[0] ?? null;
+
+  if (o.freeShippingPick === "ANY") {
+    const skip = new Set([...picks.map((p) => p.productId), ...ctx.productIds, ...excluded]);
+    const ids = (await bestSellerIds(shop, 12).catch(() => [] as string[])).filter((id) => !skip.has(id));
+    const products = await loadUpsellProducts(shop, ids).catch(() => []);
+    for (const p of products) {
+      const v = p.variants.filter(fills).sort((a, b) => a.price - b.price)[0];
+      if (v && (!best || v.price < best.price)) {
+        best = {
+          productId: p.id,
+          variantId: `gid://shopify/ProductVariant/${v.id}`,
+          title: p.title,
+          image: p.image,
+          price: v.price,
+          freeShipping: true,
+        };
+      }
+    }
+  }
+  if (!best) return picks;
+  const chosen = best;
+  return [chosen, ...picks.filter((p) => p.productId !== chosen.productId)];
 }
 
 /**

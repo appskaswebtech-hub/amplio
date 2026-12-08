@@ -255,25 +255,28 @@ export type UpsellBestSellersQuery = { orders: { pageInfo: Pick<AdminTypes.PageI
           & { product?: AdminTypes.Maybe<Pick<AdminTypes.Product, 'id'>> }
         )> } }> } };
 
-export type PostPurchaseVariantQueryVariables = AdminTypes.Exact<{
-  id: AdminTypes.Scalars['ID']['input'];
+export type PostPurchaseVariantsQueryVariables = AdminTypes.Exact<{
+  ids: Array<AdminTypes.Scalars['ID']['input']> | AdminTypes.Scalars['ID']['input'];
 }>;
 
 
-export type PostPurchaseVariantQuery = { productVariant?: AdminTypes.Maybe<(
+export type PostPurchaseVariantsQuery = { nodes: Array<AdminTypes.Maybe<(
     Pick<AdminTypes.ProductVariant, 'id' | 'title' | 'price' | 'compareAtPrice' | 'availableForSale'>
     & { image?: AdminTypes.Maybe<Pick<AdminTypes.Image, 'url'>>, product: (
       Pick<AdminTypes.Product, 'title'>
       & { featuredMedia?: AdminTypes.Maybe<{ preview?: AdminTypes.Maybe<{ image?: AdminTypes.Maybe<Pick<AdminTypes.Image, 'url'>> }> }> }
     ) }
-  )> };
+  )>> };
 
 export type SignChangesetVariantQueryVariables = AdminTypes.Exact<{
   id: AdminTypes.Scalars['ID']['input'];
 }>;
 
 
-export type SignChangesetVariantQuery = { productVariant?: AdminTypes.Maybe<Pick<AdminTypes.ProductVariant, 'price' | 'compareAtPrice'>> };
+export type SignChangesetVariantQuery = { productVariant?: AdminTypes.Maybe<(
+    Pick<AdminTypes.ProductVariant, 'price' | 'compareAtPrice' | 'availableForSale'>
+    & { product: Pick<AdminTypes.Product, 'id'> }
+  )> };
 
 export type DashboardShopQueryVariables = AdminTypes.Exact<{ [key: string]: never; }>;
 
@@ -413,8 +416,8 @@ interface GeneratedQueryTypes {
   "#graphql\n    query ThankYouLineOptions($ids: [ID!]!) {\n      nodes(ids: $ids) {\n        ... on Product {\n          id\n          variants(first: 50) { nodes { id title price availableForSale } }\n        }\n      }\n    }": {return: ThankYouLineOptionsQuery, variables: ThankYouLineOptionsQueryVariables},
   "#graphql\n    query ThankYouUpsellProducts($ids: [ID!]!) {\n      shop { currencyCode }\n      nodes(ids: $ids) {\n        ... on Product {\n          id\n          title\n          status\n          featuredMedia { preview { image { url(transform: { maxWidth: 200, maxHeight: 200 }) } } }\n          variants(first: 20) {\n            nodes { id title price availableForSale }\n          }\n        }\n      }\n    }": {return: ThankYouUpsellProductsQuery, variables: ThankYouUpsellProductsQueryVariables},
   "#graphql\n      query UpsellBestSellers($after: String, $query: String) {\n        orders(first: 50, after: $after, query: $query, sortKey: CREATED_AT, reverse: true) {\n          pageInfo { hasNextPage endCursor }\n          nodes { lineItems(first: 10) { nodes { quantity product { id } } } }\n        }\n      }": {return: UpsellBestSellersQuery, variables: UpsellBestSellersQueryVariables},
-  "#graphql\n      query PostPurchaseVariant($id: ID!) {\n        productVariant(id: $id) {\n          id\n          title\n          price\n          compareAtPrice\n          availableForSale\n          image { url }\n          product { title featuredMedia { preview { image { url } } } }\n        }\n      }": {return: PostPurchaseVariantQuery, variables: PostPurchaseVariantQueryVariables},
-  "#graphql\n      query SignChangesetVariant($id: ID!) { productVariant(id: $id) { price compareAtPrice } }": {return: SignChangesetVariantQuery, variables: SignChangesetVariantQueryVariables},
+  "#graphql\n      query PostPurchaseVariants($ids: [ID!]!) {\n        nodes(ids: $ids) {\n          ... on ProductVariant {\n            id\n            title\n            price\n            compareAtPrice\n            availableForSale\n            image { url }\n            product { title featuredMedia { preview { image { url } } } }\n          }\n        }\n      }": {return: PostPurchaseVariantsQuery, variables: PostPurchaseVariantsQueryVariables},
+  "#graphql\n        query SignChangesetVariant($id: ID!) { productVariant(id: $id) { price compareAtPrice availableForSale product { id } } }": {return: SignChangesetVariantQuery, variables: SignChangesetVariantQueryVariables},
   "#graphql\n      query DashboardShop { shop { currencyCode primaryDomain { host } } }": {return: DashboardShopQuery, variables: DashboardShopQueryVariables},
   "#graphql\n      query AnalyticsOrders($after: String, $query: String) {\n        orders(first: 250, after: $after, query: $query, sortKey: CREATED_AT) {\n          pageInfo { hasNextPage endCursor }\n          nodes { createdAt }\n        }\n      }": {return: AnalyticsOrdersQuery, variables: AnalyticsOrdersQueryVariables},
   "#graphql\n      query AnalyticsShop { shop { currencyCode primaryDomain { host } } }": {return: AnalyticsShopQuery, variables: AnalyticsShopQueryVariables},

@@ -36,6 +36,8 @@ async function strategyOffer(shop: string, order: CustomerOrder) {
       total: order.total,
       countryCode: order.countryCode,
       referenceId: order.id,
+      customerRef: order.customerId ? order.customerId.split("/").pop() : null,
+      currencyCode: order.currency,
     },
     "THANK_YOU",
   );
@@ -49,6 +51,8 @@ async function strategyOffer(shop: string, order: CustomerOrder) {
   return {
     strategy,
     products: products.map((p) => {
+      // Products found only to reach free shipping get no strategy discount.
+      if (picks.find((x) => x.productId === p.id)?.freeShipping) return { ...p, discountPercent: 0 };
       const rule = resolveDiscount(strategy, p.id, settings);
       return { ...p, discountPercent: rule.discountType === "PERCENTAGE" ? Math.max(0, Math.min(100, rule.discountValue)) : 0 };
     }),
@@ -137,7 +141,17 @@ export const loader = withDebug("ty-edit:loader", async ({ request }: LoaderFunc
     const seen = await db.offerEvent.findFirst({ where: { offerId: offer.strategy.id, type: "VIEW", orderRef: found.order.id } });
     if (!seen) {
       await db.offerEvent
-        .create({ data: { shop, offerId: offer.strategy.id, type: "VIEW", orderRef: found.order.id, orderTotal: found.order.total } })
+        .create({
+          data: {
+            shop,
+            offerId: offer.strategy.id,
+            type: "VIEW",
+            orderRef: found.order.id,
+            orderTotal: found.order.total,
+            customerRef: found.order.customerId?.split("/").pop() ?? null,
+            productIds: offer.products.map((p) => p.id).join(","),
+          },
+        })
         .catch((e) => console.error("thank-you view event", e));
     }
   }
@@ -355,7 +369,7 @@ export const action = withDebug("ty-edit:action", async ({ request }: ActionFunc
     if (!offer || !product) return fail("This offer is no longer available.");
     if (offer.strategy.maxQuantity) quantity = Math.min(quantity, offer.strategy.maxQuantity);
     discount = product.discountPercent
-      ? { percent: product.discountPercent, description: offer.strategy.title || "Upsell discount" }
+      ? { percent: product.discountPercent, description: offer.strategy.discountCode || offer.strategy.title || "Upsell discount" }
       : undefined;
     fromOffer = { id: offer.strategy.id, price: product.variants.find((v) => v.id === numericVariant)!.price };
   } else if (!(await canOfferVariant(shop, settings, variantGid))) {

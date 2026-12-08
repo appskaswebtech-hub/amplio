@@ -19,6 +19,8 @@ export const action = withDebug("pp-event:action", async ({ request }: ActionFun
       revenue?: number;
       referenceId?: string;
       orderTotal?: number;
+      customerId?: string | number | null;
+      productIds?: Array<string | number>;
     };
     if (!TYPES.has(body.type)) return json({ error: "Bad type" }, { status: 400 });
 
@@ -36,6 +38,11 @@ export const action = withDebug("pp-event:action", async ({ request }: ActionFun
         orderRef: body.referenceId ?? null,
         revenue: body.type === "ACCEPT" ? Math.max(0, Number(body.revenue) || 0) : 0,
         orderTotal: Math.max(0, Number(body.orderTotal) || 0),
+        customerRef: body.customerId ? String(body.customerId).slice(0, 100) : null,
+        productIds: (Array.isArray(body.productIds) ? body.productIds : [])
+          .map((id) => (String(id).startsWith("gid://") ? String(id) : `gid://shopify/Product/${id}`))
+          .slice(0, 20)
+          .join(","),
       },
     });
     return json({ ok: true });
