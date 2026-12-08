@@ -8,7 +8,7 @@ import { form, getSettings, parseJsonArray, updateSettings } from "../models/set
 import { syncUpsellDiscount } from "../lib/thank-you-upsell.server";
 import { blockByKey } from "../lib/app-blocks";
 import { PageTitle } from "../components/ui";
-import { useResyncOnLoad } from "../components/state-save-bar";
+import { StateSaveBar, useResyncOnLoad } from "../components/state-save-bar";
 
 /** Most products the merchant can pick for the upsell grid. */
 const MAX_PICKS = 12;
@@ -329,8 +329,18 @@ function ProductPicks({ saved }: { saved: PickedProduct[] }) {
     change(next);
   };
 
+  // The form's automatic save bar doesn't see picker changes (hidden field),
+  // so the picked list has its own: Save submits the whole form.
+  const dirty = picks.map((p) => p.id).join() !== saved.map((p) => p.id).join();
+
   return (
     <s-stack gap="base">
+      <StateSaveBar
+        id="upsell-picks-save-bar"
+        dirty={dirty}
+        onSave={() => input.current?.form?.requestSubmit()}
+        onDiscard={() => setPicks(saved)}
+      />
       <input ref={input} type="hidden" name="tyUpsellProductIds" value={JSON.stringify(picks.map((p) => p.id))} />
       {picks.length ? (
         <s-stack gap="small">

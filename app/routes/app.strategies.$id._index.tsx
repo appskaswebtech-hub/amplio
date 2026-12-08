@@ -452,6 +452,7 @@ export default function StrategyEditor() {
   const shopify = useAppBridge();
   const [f, setF] = useState<StrategyForm>(d.form);
   const [tab, setTab] = useState<"pp" | "ty">("pp");
+  const [dragModule, setDragModule] = useState<number | null>(null);
   const [whoOpen, setWhoOpen] = useState(true);
   const [collapsed, setCollapsed] = useState<number[]>([]);
   const [showAdvanced, setShowAdvanced] = useState(true);
@@ -618,7 +619,7 @@ export default function StrategyEditor() {
       <Form method="post" ref={formRef}>
         <input type="hidden" name="data" value={value} />
         <s-query-container>
-          <s-grid gridTemplateColumns="@container (inline-size > 820px) minmax(0, 1fr) 280px, 1fr" gap="large" alignItems="start">
+          <s-grid gridTemplateColumns="@container (inline-size > 820px) 1fr 280px, 1fr" gap="large" alignItems="start">
             <s-stack gap="base">
               {d.splitTest ? (
                 <s-banner tone="info" heading={`Variant B of split test "${d.splitTest.name}"`}>
@@ -922,7 +923,7 @@ export default function StrategyEditor() {
                         </s-stack>
                         <s-text color="subdued">
                           Select which products will be recommended to customers when this strategy applies. The order here determines which
-                          product is shown first in checkout - use the arrows to reorder.
+                          product is shown first in checkout - drag to reorder.
                         </s-text>
                       </s-stack>
                       <s-stack direction="inline">
@@ -934,84 +935,98 @@ export default function StrategyEditor() {
                         </s-menu>
                       </s-stack>
                       {f.modules.map((m, i) => (
-                        <s-box key={m.productId} border="base" borderRadius="base" padding="small">
-                          <s-grid gridTemplateColumns="auto auto 1fr auto auto" gap="small" alignItems="center">
-                            <s-button-group>
-                              <s-button
-                                slot="secondary-actions"
-                                icon="arrow-up"
-                                accessibilityLabel={`Move ${m.title} up`}
-                                disabled={i === 0}
-                                onClick={() => moveModule(i, i - 1)}
-                              />
-                              <s-button
-                                slot="secondary-actions"
-                                icon="arrow-down"
-                                accessibilityLabel={`Move ${m.title} down`}
-                                disabled={i === f.modules.length - 1}
-                                onClick={() => moveModule(i, i + 1)}
-                              />
-                            </s-button-group>
-                            {m.image ? <s-thumbnail src={m.image} alt="" size="small" /> : <s-icon type="discount" />}
-                            <s-stack gap="none">
-                              <s-stack direction="inline" gap="small-200" alignItems="center">
-                                <s-text type="strong">Single Product Upsell</s-text>
-                                <s-badge tone="success">Active</s-badge>
+                        // Plain div: native drag and drop doesn't start on web components. Arrow keys move it too.
+                        <div
+                          key={m.productId}
+                          draggable
+                          role="button"
+                          aria-roledescription="draggable item"
+                          tabIndex={0}
+                          aria-label={`${m.title}. Use the up and down arrow keys to move it.`}
+                          style={{ cursor: dragModule === i ? "grabbing" : "grab" }}
+                          onKeyDown={(e) => {
+                            if (e.target !== e.currentTarget || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+                            e.preventDefault();
+                            moveModule(i, e.key === "ArrowUp" ? i - 1 : i + 1);
+                          }}
+                          onDragStart={(e) => {
+                            e.dataTransfer.effectAllowed = "move";
+                            e.dataTransfer.setData("text/plain", m.productId);
+                            setDragModule(i);
+                          }}
+                          onDragEnter={() => {
+                            if (dragModule === null || dragModule === i) return;
+                            moveModule(dragModule, i);
+                            setDragModule(i);
+                          }}
+                          onDragOver={(e) => e.preventDefault()}
+                          onDrop={(e) => e.preventDefault()}
+                          onDragEnd={() => setDragModule(null)}
+                        >
+                          <s-box border="base" borderRadius="base" padding="small" background={dragModule === i ? "subdued" : undefined}>
+                            <s-grid gridTemplateColumns="auto auto 1fr auto auto" gap="small" alignItems="center">
+                              <s-icon type="drag-handle" tone="neutral" />
+                              {m.image ? <s-thumbnail src={m.image} alt="" size="small" /> : <s-icon type="discount" />}
+                              <s-stack gap="none">
+                                <s-stack direction="inline" gap="small-200" alignItems="center">
+                                  <s-text type="strong">Single Product Upsell</s-text>
+                                  <s-badge tone="success">Active</s-badge>
+                                </s-stack>
+                                <s-text color="subdued">{m.title}</s-text>
                               </s-stack>
-                              <s-text color="subdued">{m.title}</s-text>
-                            </s-stack>
-                            <s-button onClick={() => open(`configure-${i}`)}>Configure</s-button>
-                            <s-button
-                              variant="tertiary"
-                              icon="delete"
-                              accessibilityLabel={`Remove ${m.title}`}
-                              onClick={() =>
-                                set(
-                                  "modules",
-                                  f.modules.filter((_, j) => j !== i),
-                                )
-                              }
-                            />
-                            <s-modal id={`configure-${i}`} heading="Single Product Upsell">
-                              <s-stack gap="base">
-                                <s-stack direction="inline" gap="base" alignItems="center">
-                                  {m.image ? <s-thumbnail src={m.image} alt="" size="base" /> : null}
-                                  <s-stack gap="none">
-                                    <s-text type="strong">{m.title}</s-text>
-                                    {m.price ? <s-text color="subdued">{money(m.price)}</s-text> : null}
+                              <s-button onClick={() => open(`configure-${i}`)}>Configure</s-button>
+                              <s-button
+                                variant="tertiary"
+                                icon="delete"
+                                accessibilityLabel={`Remove ${m.title}`}
+                                onClick={() =>
+                                  set(
+                                    "modules",
+                                    f.modules.filter((_, j) => j !== i),
+                                  )
+                                }
+                              />
+                              <s-modal id={`configure-${i}`} heading="Single Product Upsell">
+                                <s-stack gap="base">
+                                  <s-stack direction="inline" gap="base" alignItems="center">
+                                    {m.image ? <s-thumbnail src={m.image} alt="" size="base" /> : null}
+                                    <s-stack gap="none">
+                                      <s-text type="strong">{m.title}</s-text>
+                                      {m.price ? <s-text color="subdued">{money(m.price)}</s-text> : null}
+                                    </s-stack>
                                   </s-stack>
+                                  <s-stack direction="inline">
+                                    <s-button onClick={() => pickProducts(i)}>Change product</s-button>
+                                  </s-stack>
+                                  <s-divider />
+                                  <s-text color="subdued">Texts for this strategy</s-text>
+                                  <s-text-field
+                                    label="Headline"
+                                    value={f.headline}
+                                    maxLength={80}
+                                    onInput={(e) => set("headline", e.currentTarget.value)}
+                                  />
+                                  <s-text-area
+                                    label="Description"
+                                    rows={2}
+                                    value={f.description}
+                                    maxLength={300}
+                                    onInput={(e) => set("description", e.currentTarget.value)}
+                                  />
+                                  <s-text-field
+                                    label="Button text"
+                                    value={f.buttonText}
+                                    maxLength={30}
+                                    onInput={(e) => set("buttonText", e.currentTarget.value)}
+                                  />
                                 </s-stack>
-                                <s-stack direction="inline">
-                                  <s-button onClick={() => pickProducts(i)}>Change product</s-button>
-                                </s-stack>
-                                <s-divider />
-                                <s-text color="subdued">Texts for this strategy</s-text>
-                                <s-text-field
-                                  label="Headline"
-                                  value={f.headline}
-                                  maxLength={80}
-                                  onInput={(e) => set("headline", e.currentTarget.value)}
-                                />
-                                <s-text-area
-                                  label="Description"
-                                  rows={2}
-                                  value={f.description}
-                                  maxLength={300}
-                                  onInput={(e) => set("description", e.currentTarget.value)}
-                                />
-                                <s-text-field
-                                  label="Button text"
-                                  value={f.buttonText}
-                                  maxLength={30}
-                                  onInput={(e) => set("buttonText", e.currentTarget.value)}
-                                />
-                              </s-stack>
-                              <s-button slot="primary-action" commandFor={`configure-${i}`} command="--hide">
-                                Done
-                              </s-button>
-                            </s-modal>
-                          </s-grid>
-                        </s-box>
+                                <s-button slot="primary-action" commandFor={`configure-${i}`} command="--hide">
+                                  Done
+                                </s-button>
+                              </s-modal>
+                            </s-grid>
+                          </s-box>
+                        </div>
                       ))}
                       {!f.modules.length ? <s-text color="subdued">No products yet. Add a module to choose what to offer.</s-text> : null}
                     </s-stack>
