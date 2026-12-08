@@ -17,7 +17,7 @@ import {
   type LockAttribute,
   type TimeWindow,
 } from "../lib/edit-rules";
-import { SettingsCard, SettingsHeading, SettingsRow } from "../components/settings-ui";
+import { InlineForm, InlineList, SettingsCard, SettingsHeading, SettingsRow } from "../components/settings-ui";
 
 type Admin = Awaited<ReturnType<typeof authenticate.admin>>["admin"];
 
@@ -40,10 +40,12 @@ async function recentChannels(admin: Admin, shop: string) {
       }`,
       { variables: { after, query: `created_at:>=${since}` } },
     );
-    const data: {
-      pageInfo: { hasNextPage: boolean; endCursor: string | null };
-      nodes: { sourceName: string | null; app: { name: string } | null }[];
-    } | undefined = (await res.json()).data?.orders;
+    const data:
+      | {
+          pageInfo: { hasNextPage: boolean; endCursor: string | null };
+          nodes: { sourceName: string | null; app: { name: string } | null }[];
+        }
+      | undefined = (await res.json()).data?.orders;
     if (!data) break;
     for (const o of data.nodes) {
       const source = o.sourceName ?? "";
@@ -96,11 +98,18 @@ type ListField = (typeof LISTS)[number];
 /** Validates and normalises a submitted list; null = invalid. */
 function cleanList(field: ListField, raw: unknown): unknown[] | null {
   if (!Array.isArray(raw) || raw.length > 50) return null;
-  const str = (v: unknown, max = 80) => String(v ?? "").trim().slice(0, max);
+  const str = (v: unknown, max = 80) =>
+    String(v ?? "")
+      .trim()
+      .slice(0, max);
   const unique = <T,>(xs: T[], key: (x: T) => string) => xs.filter((x, i) => xs.findIndex((y) => key(y) === key(x)) === i);
   switch (field) {
     case "timeWindows": {
-      const out = raw.map((w) => ({ from: str(w?.from, 5), to: str(w?.to, 5), minutes: Math.max(0, Math.min(1440, Math.round(Number(w?.minutes) || 0))) }));
+      const out = raw.map((w) => ({
+        from: str(w?.from, 5),
+        to: str(w?.to, 5),
+        minutes: Math.max(0, Math.min(1440, Math.round(Number(w?.minutes) || 0))),
+      }));
       return out.every((w) => TIME_RE.test(w.from) && TIME_RE.test(w.to) && w.from !== w.to) ? out : null;
     }
     case "noEditCountries": {
@@ -172,20 +181,19 @@ function useSetting<T>(field: string, saved: T): [T, (v: T) => void, boolean] {
   }, [fetcher.data, shopify]);
   const pending = fetcher.formData?.get("value");
   const value = pending != null ? (typeof saved === "string" ? (pending as T) : (JSON.parse(String(pending)) as T)) : saved;
-  const set = (v: T) =>
-    fetcher.submit({ field, value: typeof v === "string" ? v : JSON.stringify(v) }, { method: "post" });
+  const set = (v: T) => fetcher.submit({ field, value: typeof v === "string" ? v : JSON.stringify(v) }, { method: "post" });
   return [value, set, fetcher.state !== "idle"];
 }
 
 function Chips<T>({ items, label, onRemove }: { items: T[]; label: (x: T) => string; onRemove: (x: T) => void }) {
   return (
-    <div className="pp-chiplist">
+    <InlineList>
       {items.map((x) => (
         <s-clickable-chip key={label(x)} removable accessibilityLabel={`Remove ${label(x)}`} onRemove={() => onRemove(x)}>
           {label(x)}
         </s-clickable-chip>
       ))}
-    </div>
+    </InlineList>
   );
 }
 
@@ -234,12 +242,12 @@ function TimeWindows({ saved, timeZone }: { saved: TimeWindow[]; timeZone: strin
         <s-text color="subdued">No time windows. Every order gets the window above.</s-text>
       )}
       <s-text color="subdued">
-        Times are in your store&apos;s time zone ({timeZone}). A window ends a set time after the order is placed, so an
-        order at 13:55 with 10 minutes is released at 14:05.
+        Times are in your store&apos;s time zone ({timeZone}). A window ends a set time after the order is placed, so an order at 13:55 with
+        10 minutes is released at 14:05.
       </s-text>
       {adding ? (
         <s-stack gap="small">
-          <div className="pp-inline-form">
+          <InlineForm>
             <s-text-field label="From" placeholder="13:00" value={from} onInput={(e) => setFrom(e.currentTarget.value.trim())} />
             <s-text-field label="To" placeholder="15:00" value={to} onInput={(e) => setTo(e.currentTarget.value.trim())} />
             <s-select label="Window" value={minutes} onChange={(e) => setMinutes(e.currentTarget.value)}>
@@ -250,7 +258,7 @@ function TimeWindows({ saved, timeZone }: { saved: TimeWindow[]; timeZone: strin
                 </s-option>
               ))}
             </s-select>
-          </div>
+          </InlineForm>
           {from && to && !valid ? <s-text tone="critical">Use 24-hour times like 09:30, and different start and end times.</s-text> : null}
           <s-stack direction="inline" gap="small">
             <s-button variant="primary" onClick={add} disabled={!valid}>
@@ -297,24 +305,28 @@ function AddOne({
   };
   return (
     <s-stack gap="small-300">
-      <div className="pp-inline-form">
-        {/* Enter in the field (inside) adds the value; the field itself is the keyboard target. */}
-        {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}
-        <div
-          style={{ width: width ?? 220 }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              submit();
-            }
-          }}
-        >
-          <s-text-field label={label} placeholder={placeholder} value={v} onInput={(e) => setV(transform(e.currentTarget.value))} />
-        </div>
+      <InlineForm>
+        <s-box inlineSize={`${width ?? 220}px`}>
+          <s-text-field
+            label={label}
+            placeholder={placeholder}
+            value={v}
+            onInput={(e) => setV(transform(e.currentTarget.value))}
+            // Enter in the field adds the value (keydown bubbles out of the field).
+            {...{
+              onKeyDown: (e: React.KeyboardEvent) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  submit();
+                }
+              },
+            }}
+          />
+        </s-box>
         <s-button onClick={submit} disabled={!ok}>
           {button}
         </s-button>
-      </div>
+      </InlineForm>
       {details ? <s-text color="subdued">{details}</s-text> : null}
     </s-stack>
   );
@@ -383,8 +395,8 @@ export default function PostPurchaseSettings() {
           ))}
         </s-select>
         <s-banner tone="info">
-          Did you know? Most post-purchase upsells happen within the first 30 minutes of an order. A shorter window gets
-          orders to your warehouse sooner.
+          Did you know? Most post-purchase upsells happen within the first 30 minutes of an order. A shorter window gets orders to your
+          warehouse sooner.
         </s-banner>
       </SettingsCard>
 
@@ -395,7 +407,11 @@ export default function PostPurchaseSettings() {
         description="Orders shipping to these countries get no edit window and no post-purchase upsells. Use this when a country's taxes or duties are calculated before fulfilment, so an edited order could not ship."
       >
         {countries.length ? (
-          <Chips items={countries} label={(c) => `${c} · ${regionName(c)}`} onRemove={(c) => setCountries(countries.filter((x) => x !== c))} />
+          <Chips
+            items={countries}
+            label={(c) => `${c} · ${regionName(c)}`}
+            onRemove={(c) => setCountries(countries.filter((x) => x !== c))}
+          />
         ) : (
           <s-text color="subdued">No countries yet. Every order gets the window above.</s-text>
         )}
@@ -404,7 +420,12 @@ export default function PostPurchaseSettings() {
           placeholder="US"
           button="Add country"
           width={110}
-          transform={(v) => v.replace(/[^a-z]/gi, "").slice(0, 2).toUpperCase()}
+          transform={(v) =>
+            v
+              .replace(/[^a-z]/gi, "")
+              .slice(0, 2)
+              .toUpperCase()
+          }
           validate={(v) => /^[A-Z]{2}$/.test(v) && !countries.includes(v)}
           onAdd={(v) => setCountries([...countries, v])}
           details="Two-letter ISO codes (US, CA, GB …). Decided by the shipping address on the order; checkout-time upsells are not affected."
@@ -423,7 +444,7 @@ export default function PostPurchaseSettings() {
         {d.channels.some((c) => !channels.includes(c.source)) ? (
           <s-stack gap="small-300">
             <s-text type="strong">Your sales channels, last 60 days</s-text>
-            <div className="pp-chiplist">
+            <InlineList>
               {d.channels
                 .filter((c) => !channels.includes(c.source))
                 .map((c) => (
@@ -436,7 +457,7 @@ export default function PostPurchaseSettings() {
                     {c.app ? ` ${c.app}` : ""} · {c.orders} orders
                   </s-clickable-chip>
                 ))}
-            </div>
+            </InlineList>
           </s-stack>
         ) : null}
         <AddOne
@@ -472,26 +493,29 @@ export default function PostPurchaseSettings() {
         <s-stack gap="small">
           <s-text type="strong">Order attributes</s-text>
           {attrs.length ? (
-            <Chips
-              items={attrs}
-              label={(a) => `${a.name} = ${a.value}`}
-              onRemove={(a) => setAttrs(attrs.filter((x) => x !== a))}
-            />
+            <Chips items={attrs} label={(a) => `${a.name} = ${a.value}`} onRemove={(a) => setAttrs(attrs.filter((x) => x !== a))} />
           ) : (
             <s-text color="subdued">No order attributes yet.</s-text>
           )}
-          <div className="pp-inline-form">
-            <div style={{ width: 180 }}>
-              <s-text-field label="Attribute name" placeholder="customertype" value={attrName} onInput={(e) => setAttrName(e.currentTarget.value)} />
-            </div>
-            <span style={{ paddingBottom: 8 }}>=</span>
-            <div style={{ width: 150 }}>
+          <InlineForm>
+            <s-box inlineSize="180px">
+              <s-text-field
+                label="Attribute name"
+                placeholder="customertype"
+                value={attrName}
+                onInput={(e) => setAttrName(e.currentTarget.value)}
+              />
+            </s-box>
+            <s-box paddingBlockEnd="small">
+              <s-text>=</s-text>
+            </s-box>
+            <s-box inlineSize="150px">
               <s-text-field label="Value" placeholder="ean" value={attrValue} onInput={(e) => setAttrValue(e.currentTarget.value)} />
-            </div>
+            </s-box>
             <s-button onClick={addAttr} disabled={!attrName.trim() || !attrValue.trim()}>
               Add attribute
             </s-button>
-          </div>
+          </InlineForm>
           <s-text color="subdued">
             Order attributes (note attributes) set at checkout. Name and value must both match (not case-sensitive).
           </s-text>
@@ -511,15 +535,14 @@ export default function PostPurchaseSettings() {
           <s-choice value="REDIRECT">
             Redirect to payment page (default)
             <s-text slot="details">
-              After the customer adds or edits their order, they&apos;re taken straight to the payment page to settle the
-              extra amount.
+              After the customer adds or edits their order, they&apos;re taken straight to the payment page to settle the extra amount.
             </s-text>
           </s-choice>
           <s-choice value="INLINE">
             Keep customer on the order page
             <s-text slot="details">
-              After an edit, the customer stays on their order. The updated order and the amount due are shown inline, so
-              they can review and pay from there - no redirect.
+              After an edit, the customer stays on their order. The updated order and the amount due are shown inline, so they can review
+              and pay from there - no redirect.
             </s-text>
           </s-choice>
         </s-choice-list>
@@ -532,21 +555,25 @@ export default function PostPurchaseSettings() {
             title="Fulfillment Holds"
             text="Hold orders from fulfillment during the upsell window."
             commandFor="hold-modal"
-            right={hold ? <s-badge tone="success">On</s-badge> : <span>Off</span>}
+            right={hold ? <s-badge tone="success">On</s-badge> : <s-text color="subdued">Off</s-text>}
           />
           <SettingsRow
             icon="product-remove"
             title="Product Exclusions"
             text="Products that never appear as upsell offers."
             commandFor="exclusions-modal"
-            right={<span>{exclusions.length ? `${exclusions.length} ${exclusions.length === 1 ? "product" : "products"}` : "None"}</span>}
+            right={
+              <s-text color="subdued">
+                {exclusions.length ? `${exclusions.length} ${exclusions.length === 1 ? "product" : "products"}` : "None"}
+              </s-text>
+            }
           />
           <SettingsRow
             icon="sort"
             title="Recommendation Matching"
             text="Show recommendations from the same group as the purchase first."
             commandFor="matching-modal"
-            right={matching ? <s-badge tone="success">On</s-badge> : <span>Off</span>}
+            right={matching ? <s-badge tone="success">On</s-badge> : <s-text color="subdued">Off</s-text>}
           />
         </s-stack>
       </s-section>
@@ -574,13 +601,11 @@ export default function PostPurchaseSettings() {
       <s-modal id="hold-modal" heading="Fulfillment Holds">
         <s-stack gap="base">
           <s-text>
-            Keep new orders away from your warehouse until the upsell window ends, so items added after checkout ship in
-            the same parcel.
+            Keep new orders away from your warehouse until the upsell window ends, so items added after checkout ship in the same parcel.
           </s-text>
           <s-switch label="Hold orders during the upsell window" checked={hold} onChange={() => setHold(!hold)} />
           <s-banner tone="warning">
-            Saved for now. Holding orders needs extra fulfillment permissions that the app doesn&apos;t request yet, so
-            orders are not held.
+            Saved for now. Holding orders needs extra fulfillment permissions that the app doesn&apos;t request yet, so orders are not held.
           </s-banner>
         </s-stack>
         <s-button slot="primary-action" commandFor="hold-modal" command="--hide">
@@ -592,7 +617,11 @@ export default function PostPurchaseSettings() {
         <s-stack gap="base">
           <s-text>These products are never offered as a post-purchase upsell or in the thank-you upsell grid.</s-text>
           {exclusions.length ? (
-            <Chips items={exclusions} label={(p) => p.title || p.id} onRemove={(p) => setExclusions(exclusions.filter((x) => x.id !== p.id))} />
+            <Chips
+              items={exclusions}
+              label={(p) => p.title || p.id}
+              onRemove={(p) => setExclusions(exclusions.filter((x) => x.id !== p.id))}
+            />
           ) : (
             <s-text color="subdued">No products excluded.</s-text>
           )}

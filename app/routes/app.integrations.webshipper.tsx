@@ -77,7 +77,7 @@ export default function Webshipper() {
     fetcher.submit(fd, { method: "post" });
   }
 
-  const code = (t: string) => <code style={{ fontSize: "0.85em" }}>{t}</code>;
+  const code = (t: string) => <s-text type="strong">{t}</s-text>;
 
   return (
     <s-page heading="Webshipper">
@@ -97,10 +97,10 @@ export default function Webshipper() {
               <s-stack gap="small-300">
                 <s-heading>Connection</s-heading>
                 <s-paragraph>
-                  Create an API token in Webshipper under <s-text type="strong">Settings → Access and tokens</s-text> with
-                  these scopes: {code("read_orders")}, {code("write_orders")}, {code("read_shipments")},{" "}
-                  {code("write_shipments")}, {code("read_rates")}, {code("read_carriers")}. Set it to never expire. The
-                  token is stored encrypted and never shown again; clear the field and save to remove it.
+                  Create an API token in Webshipper under <s-text type="strong">Settings → Access and tokens</s-text> with these scopes:{" "}
+                  {code("read_orders")}, {code("write_orders")}, {code("read_shipments")}, {code("write_shipments")}, {code("read_rates")},{" "}
+                  {code("read_carriers")}. Set it to never expire. The token is stored encrypted and never shown again; clear the field and
+                  save to remove it.
                 </s-paragraph>
               </s-stack>
               <s-text-field
@@ -132,16 +132,16 @@ export default function Webshipper() {
             <s-stack gap="small-300">
               <s-heading>Pickup-point changes</s-heading>
               <s-paragraph>
-                Customers can move a parcel-shop order to another parcel shop from the thank-you and order status pages.
-                The new shop is written to the Webshipper order, so the label prints with it. Only possible while
-                Webshipper has no shipment for the order yet. Same carrier, same price; nothing is charged or refunded.
+                Customers can move a parcel-shop order to another parcel shop from the thank-you and order status pages. The new shop is
+                written to the Webshipper order, so the label prints with it. Only possible while Webshipper has no shipment for the order
+                yet. Same carrier, same price; nothing is charged or refunded.
               </s-paragraph>
             </s-stack>
             <s-stack direction="inline" gap="small" alignItems="center">
               <s-badge tone={blockOn ? "success" : "info"}>{blockOn ? "Block on" : "Block off"}</s-badge>
               <s-text>
-                Switched on and off under <s-link href="/app/app-blocks/pickup">App blocks → Pickup Point Change</s-link>.
-                Off by default for every store.
+                Switched on and off under <s-link href="/app/app-blocks/pickup">App blocks → Pickup Point Change</s-link>. Off by default
+                for every store.
               </s-text>
             </s-stack>
           </s-stack>

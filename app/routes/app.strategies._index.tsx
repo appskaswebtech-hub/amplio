@@ -8,7 +8,7 @@ import { authenticate } from "../shopify.server";
 import { emptyStats, offerStats } from "../models/offers.server";
 import { endTestsFor, settleTests } from "../models/split-tests.server";
 import { STATUSES, STATUS_LABEL, parsePlacements, typeLabel, type Status } from "../lib/strategies";
-import { PageTitle, formatMoney, timeAgo } from "../components/ui";
+import { CellGrid, KpiCell, PageTitle, formatMoney, timeAgo } from "../components/ui";
 import { MultiAreaChart, shortDate } from "../components/charts";
 
 const RANGES = [7, 30, 90] as const;
@@ -90,7 +90,12 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         name: o.title || "Untitled Strategy",
         status: (STATUSES as readonly string[]).includes(o.status) ? (o.status as Status) : "DRAFT",
         type: typeLabel(parsePlacements(o.placements)),
-        market: o.market === "ALL" ? "All" : o.market.split(",").length > 2 ? `${o.market.split(",").slice(0, 2).join(", ")} +${o.market.split(",").length - 2}` : o.market.split(",").join(", "),
+        market:
+          o.market === "ALL"
+            ? "All"
+            : o.market.split(",").length > 2
+              ? `${o.market.split(",").slice(0, 2).join(", ")} +${o.market.split(",").length - 2}`
+              : o.market.split(",").join(", "),
         views: s.views,
         upsells: s.accepts,
         revenue: round(s.revenue),
@@ -151,27 +156,12 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 type Tab = "ALL" | Status;
 type Row = ReturnType<typeof useLoaderData<typeof loader>>["strategies"][number];
 
-const STYLE = `
-.pp-kpis { container-type:inline-size; }
-.pp-kpis-grid { display:grid; grid-template-columns:repeat(2, 1fr); }
-@container (inline-size > 900px) { .pp-kpis-grid { grid-template-columns:repeat(5, 1fr); } }
-@container (inline-size > 560px) and (inline-size <= 900px) { .pp-kpis-grid { grid-template-columns:repeat(3, 1fr); } }
-.pp-kpi { padding:14px 18px; border-right:1px solid #ebebeb; border-bottom:1px solid #ebebeb; display:flex; flex-direction:column; gap:6px; }
-.pp-kpi-top { display:flex; justify-content:space-between; gap:8px; font-size:13px; }
-.pp-kpi-label { border-bottom:1px dashed #b5b5b5; }
-.pp-kpi-range { color:#8a8a8a; font-size:11px; white-space:nowrap; }
-.pp-kpi-value { font-size:22px; font-weight:650; font-variant-numeric:tabular-nums; }
-.pp-tabs { display:flex; gap:4px; flex-wrap:wrap; }
-.pp-tab { all:unset; cursor:pointer; padding:6px 10px; border-radius:8px; color:#616161; font-size:13px; }
-.pp-tab:hover { background:#f1f1f1; }
-.pp-tab[aria-selected="true"] { background:#ebebeb; color:#303030; font-weight:600; }
-.pp-tab:focus-visible { outline:2px solid #005bd3; }
-.pp-th { border-bottom:1px dashed #b5b5b5; padding-bottom:1px; }
-.pp-sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
-.pp-dot { display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:8px; vertical-align:middle; }
-`;
-
-const DOT: Record<Status, string> = { ACTIVE: "#29845a", SCHEDULED: "#005bd3", DRAFT: "#8a8a8a", ARCHIVED: "#cccccc" };
+const STATUS_TONE: Record<Status, "success" | "info" | "neutral" | undefined> = {
+  ACTIVE: "success",
+  SCHEDULED: "info",
+  DRAFT: undefined,
+  ARCHIVED: "neutral",
+};
 
 export default function Strategies() {
   const { days, currency, processedAt, kpis, chart, strategies, splitTests } = useLoaderData<typeof loader>();
@@ -187,6 +177,7 @@ export default function Strategies() {
   const [searching, setSearching] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [confirmDelete, setConfirmDelete] = useState<string[]>([]);
+  const [showTable, setShowTable] = useState(false);
 
   // Open/close the delete confirmation when a delete is requested.
   useEffect(() => {
@@ -212,9 +203,7 @@ export default function Strategies() {
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const list = strategies
-      .filter((s) => tab === "ALL" || s.status === tab)
-      .filter((s) => !q || s.name.toLowerCase().includes(q));
+    const list = strategies.filter((s) => tab === "ALL" || s.status === tab).filter((s) => !q || s.name.toLowerCase().includes(q));
     return sortAsc ? [...list].reverse() : list;
   }, [strategies, tab, query, sortAsc]);
 
@@ -244,7 +233,6 @@ export default function Strategies() {
 
   return (
     <s-page heading="Upsell Strategies" inlineSize="large">
-      <style>{STYLE}</style>
       <s-stack gap="base">
         {/* Header */}
         <s-stack direction="inline" justifyContent="space-between" alignItems="start" gap="base">
@@ -276,19 +264,13 @@ export default function Strategies() {
 
         {/* KPIs + chart */}
         <s-box background="base" border="base" borderRadius="large-100" overflow="hidden">
-          <div className="pp-kpis">
-            <div className="pp-kpis-grid">
-              {kpiTiles.map((k) => (
-                <div className="pp-kpi" key={k.label}>
-                  <div className="pp-kpi-top">
-                    <span className="pp-kpi-label">{k.label}</span>
-                    <span className="pp-kpi-range">Last {days} days</span>
-                  </div>
-                  <div className="pp-kpi-value">{k.value}</div>
-                </div>
+          <s-query-container>
+            <CellGrid columns="@container (inline-size > 760px) 1fr 1fr 1fr 1fr 1fr, 1fr 1fr">
+              {kpiTiles.map((k, i) => (
+                <KpiCell key={k.label} first={i === 0} label={k.label} value={k.value} range={`Last ${days} days`} />
               ))}
-            </div>
-          </div>
+            </CellGrid>
+          </s-query-container>
           <s-box padding="base">
             <s-stack gap="small">
               <s-stack direction="inline" justifyContent="end">
@@ -304,15 +286,19 @@ export default function Strategies() {
                 axisFormat={moneyAxis}
                 label={`Upsell revenue per day by placement, last ${days} days`}
               />
-              <details>
-                <summary style={{ cursor: "pointer" }}>
-                  <s-text color="subdued">Show as table</s-text>
-                </summary>
+              <s-stack direction="inline" justifyContent="end">
+                <s-button variant="tertiary" onClick={() => setShowTable((v) => !v)}>
+                  {showTable ? "Hide table" : "Show as table"}
+                </s-button>
+              </s-stack>
+              {showTable ? (
                 <s-table variant="auto">
                   <s-table-header-row>
                     <s-table-header listSlot="primary">Day</s-table-header>
                     <s-table-header format="currency">Checkout</s-table-header>
-                    <s-table-header format="currency" listSlot="secondary">Post Purchase</s-table-header>
+                    <s-table-header format="currency" listSlot="secondary">
+                      Post Purchase
+                    </s-table-header>
                   </s-table-header-row>
                   <s-table-body>
                     {chart.labels
@@ -328,7 +314,7 @@ export default function Strategies() {
                       ))}
                   </s-table-body>
                 </s-table>
-              </details>
+              ) : null}
             </s-stack>
           </s-box>
         </s-box>
@@ -359,20 +345,18 @@ export default function Strategies() {
         <s-section padding="none">
           <s-box padding="small-100">
             <s-stack direction="inline" justifyContent="space-between" alignItems="center" gap="small">
-              <div className="pp-tabs" role="tablist" aria-label="Filter by status">
+              <s-stack direction="inline" gap="small-300">
                 {(["ALL", ...STATUSES] as Tab[]).map((t) => (
-                  <button
+                  <s-button
                     key={t}
-                    type="button"
-                    role="tab"
-                    className="pp-tab"
-                    aria-selected={tab === t}
+                    variant={tab === t ? "secondary" : "tertiary"}
+                    accessibilityLabel={`${t === "ALL" ? "All" : STATUS_LABEL[t]}, ${counts[t]} strategies${tab === t ? ", selected" : ""}`}
                     onClick={() => setParam("tab", t === "ALL" ? null : t.toLowerCase())}
                   >
                     {t === "ALL" ? "All" : STATUS_LABEL[t]} ({counts[t]})
-                  </button>
+                  </s-button>
                 ))}
-              </div>
+              </s-stack>
               <s-stack direction="inline" gap="small" alignItems="center">
                 {searching ? (
                   <s-search-field
@@ -410,16 +394,18 @@ export default function Strategies() {
                 />
               </s-table-header>
               <s-table-header listSlot="primary">Name</s-table-header>
-              <s-table-header><span className="pp-th">Type</span></s-table-header>
-              <s-table-header><span className="pp-th">Market</span></s-table-header>
-              <s-table-header format="numeric"><span className="pp-th">Views</span></s-table-header>
-              <s-table-header format="numeric"><span className="pp-th">Upsells</span></s-table-header>
-              <s-table-header format="currency" listSlot="secondary"><span className="pp-th">Revenue</span></s-table-header>
-              <s-table-header format="numeric"><span className="pp-th">CVR</span></s-table-header>
-              <s-table-header format="currency"><span className="pp-th">RPV</span></s-table-header>
-              <s-table-header listSlot="inline"><span className="pp-th">Last Updated</span></s-table-header>
+              <s-table-header>Type</s-table-header>
+              <s-table-header>Market</s-table-header>
+              <s-table-header format="numeric">Views</s-table-header>
+              <s-table-header format="numeric">Upsells</s-table-header>
+              <s-table-header format="currency" listSlot="secondary">
+                Revenue
+              </s-table-header>
+              <s-table-header format="numeric">CVR</s-table-header>
+              <s-table-header format="currency">RPV</s-table-header>
+              <s-table-header listSlot="inline">Last Updated</s-table-header>
               <s-table-header>
-                <span className="pp-sr">Actions</span>
+                <s-text accessibilityVisibility="exclusive">Actions</s-text>
               </s-table-header>
             </s-table-header-row>
             <s-table-body>
@@ -502,8 +488,10 @@ function StrategyRow({
         <s-checkbox accessibilityLabel={`Select ${r.name}`} checked={checked} onChange={onCheck} />
       </s-table-cell>
       <s-table-cell>
-        <span className="pp-dot" style={{ background: DOT[r.status] }} title={STATUS_LABEL[r.status]} aria-label={STATUS_LABEL[r.status]} />
-        <s-text>{r.name}</s-text>
+        <s-stack direction="inline" gap="small" alignItems="center">
+          <s-text>{r.name}</s-text>
+          <s-badge tone={STATUS_TONE[r.status]}>{STATUS_LABEL[r.status]}</s-badge>
+        </s-stack>
       </s-table-cell>
       <s-table-cell>
         <s-text color="subdued">{r.type}</s-text>

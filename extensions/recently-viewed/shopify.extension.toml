@@ -1,0 +1,5 @@
+[[extensions]]
+name = "Recently Viewed Tracker"
+handle = "recently-viewed"
+uid = "939990aa-0259-9ebe-6009-32b10a565f342badb804709b"
+type = "theme"

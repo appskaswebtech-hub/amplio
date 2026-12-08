@@ -1,0 +1,42 @@
+{% comment %}
+  Amplio - Recently Viewed Tracker (app embed).
+  Remembers the last products a shopper looked at and stores them on the cart
+  as a hidden attribute (_amplio_recent). The attribute goes onto the order,
+  so Amplio can offer those products after checkout ("Add products to your
+  order"). Nothing is shown on the storefront.
+{% endcomment %}
+{% if request.page_type == 'product' and product %}
+  <script>
+    (function () {
+      var KEY = "amplio_recent";
+      var MAX = 10;
+      var id = String({{ product.id | json }});
+      var list = [];
+      try {
+        list = JSON.parse(localStorage.getItem(KEY) || "[]");
+        if (!Array.isArray(list)) list = [];
+      } catch (e) {
+        list = [];
+      }
+      list = [id].concat(list.filter(function (x) { return String(x) !== id; })).slice(0, MAX);
+      try {
+        localStorage.setItem(KEY, JSON.stringify(list));
+      } catch (e) {}
+      // Underscore attributes are hidden from the shopper at checkout.
+      fetch({{ routes.cart_update_url | append: '.js' | json }}, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ attributes: { _amplio_recent: list.join(" ") } }),
+        keepalive: true
+      }).catch(function () {});
+    })();
+  </script>
+{% endif %}
+
+{% schema %}
+{
+  "name": "Recently Viewed Tracker",
+  "target": "body",
+  "settings": []
+}
+{% endschema %}

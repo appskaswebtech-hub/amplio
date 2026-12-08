@@ -6,7 +6,7 @@ import db from "../db.server";
 import { authenticate } from "../shopify.server";
 import { getSettings, updateSettings } from "../models/settings.server";
 import { parseSupportCosts, type EditTypeKey } from "../lib/support-costs";
-import { formatMoney } from "../components/ui";
+import { BigNumber, formatMoney } from "../components/ui";
 import { AreaChart, Sparkline, shortDate } from "../components/charts";
 
 const RANGES = [7, 30, 90] as const;
@@ -85,15 +85,40 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   // Things the merchant should look at. "warning" = something is off, "info" = a tip.
   const alerts: { tone: "warning" | "info"; title: string; text: string; href: string }[] = [];
   if (offerCount > 0 && activeOffers === 0)
-    alerts.push({ tone: "warning", title: "No upsell is running", text: "All strategies are paused, so customers see no offers.", href: "/app/strategies" });
+    alerts.push({
+      tone: "warning",
+      title: "No upsell is running",
+      text: "All strategies are paused, so customers see no offers.",
+      href: "/app/strategies",
+    });
   if (!settings.editEnabled)
-    alerts.push({ tone: "warning", title: "Order editing is turned off", text: "Customers can't fix their own orders right now.", href: "/app/app-blocks" });
+    alerts.push({
+      tone: "warning",
+      title: "Order editing is turned off",
+      text: "Customers can't fix their own orders right now.",
+      href: "/app/app-blocks",
+    });
   if (!settings.thankYouSeenAt)
-    alerts.push({ tone: "info", title: "Thank you page block not seen yet", text: "Add the app block in the checkout editor.", href: "shopify://admin/settings/checkout" });
+    alerts.push({
+      tone: "info",
+      title: "Thank you page block not seen yet",
+      text: "Add the app block in the checkout editor.",
+      href: "shopify://admin/settings/checkout",
+    });
   if (!settings.orderStatusSeenAt)
-    alerts.push({ tone: "info", title: "Order status block not seen yet", text: "Add the app block to the order status page.", href: "shopify://admin/settings/checkout" });
+    alerts.push({
+      tone: "info",
+      title: "Order status block not seen yet",
+      text: "Add the app block to the order status page.",
+      href: "shopify://admin/settings/checkout",
+    });
   if (offerCount > 0 && viewCount === 0)
-    alerts.push({ tone: "info", title: "Upsells have no views yet", text: "Choose this app under Settings → Checkout → Post-purchase page.", href: "shopify://admin/settings/checkout" });
+    alerts.push({
+      tone: "info",
+      title: "Upsells have no views yet",
+      text: "Choose this app under Settings → Checkout → Post-purchase page.",
+      href: "shopify://admin/settings/checkout",
+    });
 
   return {
     days,
@@ -129,30 +154,6 @@ function formatDuration(minutes: number) {
 
 type MetricKey = "revenue" | "minutes" | "perEdit" | "edits";
 
-const STYLE = `
-.pp-dash-h1 { margin:0; font-size:1.625rem; line-height:2rem; font-weight:650; letter-spacing:-0.01em; }
-.pp-metrics { container-type:inline-size; }
-.pp-metrics-grid { display:grid; grid-template-columns:repeat(2, 1fr); }
-@container (inline-size > 760px) { .pp-metrics-grid { grid-template-columns:repeat(4, 1fr); } }
-.pp-metric { all:unset; box-sizing:border-box; cursor:pointer; padding:14px 16px; display:flex; flex-direction:column; gap:6px;
-  border-bottom:1px solid #ebebeb; border-right:1px solid #ebebeb; box-shadow: inset 0 0 0 0 #303030; color:#303030; }
-.pp-metric:hover { background:#f7f7f7; }
-.pp-metric:focus-visible { outline:2px solid #005bd3; outline-offset:-2px; }
-.pp-metric[aria-selected="true"] { box-shadow: inset 3px 0 0 0 #303030; background:#fafafa; }
-.pp-metric-top { display:flex; justify-content:space-between; gap:8px; font-size:13px; }
-.pp-metric-label { border-bottom:1px dashed #b5b5b5; font-weight:500; }
-.pp-metric-range { color:#8a8a8a; font-size:12px; white-space:nowrap; }
-.pp-metric-row { display:flex; align-items:center; justify-content:space-between; gap:12px; }
-.pp-metric-value { font-size:20px; font-weight:650; font-variant-numeric:tabular-nums; white-space:nowrap; }
-.pp-metric .pp-spark { color:#303030; flex:1 1 auto; max-width:120px; }
-.pp-progress { width:200px; height:6px; border-radius:3px; background:#e3e3e3; overflow:hidden; }
-.pp-progress > div { height:100%; background:#29845a; border-radius:3px; }
-@media (prefers-color-scheme: dark) {
-  :root:where(:not([data-theme="light"])) .pp-metric { color:#e3e3e3; border-color:#333; }
-  :root:where(:not([data-theme="light"])) .pp-metric .pp-spark { color:#e3e3e3; }
-}
-`;
-
 export default function Dashboard() {
   const { days, currency, trackingUrl, totals, series, steps, alerts, welcomeDismissed } = useLoaderData<typeof loader>();
   const navigate = useNavigate();
@@ -161,14 +162,29 @@ export default function Dashboard() {
   const [metric, setMetric] = useState<MetricKey>("revenue");
   const [showSteps, setShowSteps] = useState(true);
   const [showAlerts, setShowAlerts] = useState(false);
+  const [showTable, setShowTable] = useState(false);
 
   const money = (n: number) => formatMoney(n, currency);
   const moneyAxis = (n: number) =>
     new Intl.NumberFormat(undefined, { style: "currency", currency, notation: "compact", maximumFractionDigits: 1 }).format(n);
   const count = (n: number) => n.toLocaleString();
 
-  const metrics: { key: MetricKey; label: string; value: string; format: (n: number) => string; axis: (n: number) => string; note: string }[] = [
-    { key: "revenue", label: "Revenue", value: money(totals.revenue), format: money, axis: moneyAxis, note: "Upsell revenue from accepted offers." },
+  const metrics: {
+    key: MetricKey;
+    label: string;
+    value: string;
+    format: (n: number) => string;
+    axis: (n: number) => string;
+    note: string;
+  }[] = [
+    {
+      key: "revenue",
+      label: "Revenue",
+      value: money(totals.revenue),
+      format: money,
+      axis: moneyAxis,
+      note: "Upsell revenue from accepted offers.",
+    },
     {
       key: "minutes",
       label: "Support Time Saved",
@@ -185,7 +201,14 @@ export default function Dashboard() {
       axis: moneyAxis,
       note: `${money(totals.revenue)} ÷ ${totals.editedOrders} edited orders.`,
     },
-    { key: "edits", label: "Order Edits", value: count(totals.edits), format: count, axis: count, note: "Address, contact, item and cancel edits by customers." },
+    {
+      key: "edits",
+      label: "Order Edits",
+      value: count(totals.edits),
+      format: count,
+      axis: count,
+      note: "Address, contact, item and cancel edits by customers.",
+    },
   ];
   const current = metrics.find((m) => m.key === metric)!;
   const points = series.map((s) => ({ label: s.label, value: s[metric] }));
@@ -206,12 +229,11 @@ export default function Dashboard() {
 
   return (
     <s-page inlineSize="base">
-      <style>{STYLE}</style>
       <s-stack gap="large">
         {/* Header */}
         <s-stack direction="inline" justifyContent="space-between" alignItems="start" gap="base">
           <s-stack gap="small-200">
-            <h1 className="pp-dash-h1">Welcome to Amplio</h1>
+            <s-heading>Welcome to Amplio</s-heading>
             <s-text color="subdued">Earn revenue as customers edit their order self-service.</s-text>
           </s-stack>
           <s-stack direction="inline" gap="small" alignItems="center">
@@ -284,64 +306,73 @@ export default function Dashboard() {
 
         {/* KPI tabs + chart */}
         <s-box background="base" border="base" borderRadius="large-100" overflow="hidden">
-          <div className="pp-metrics">
-            <div className="pp-metrics-grid" role="tablist" aria-label="Metrics">
-              {metrics.map((m) => (
-                <button
-                  key={m.key}
-                  type="button"
-                  role="tab"
-                  className="pp-metric"
-                  aria-selected={metric === m.key}
-                  title={m.note}
-                  onClick={() => setMetric(m.key)}
-                >
-                  <span className="pp-metric-top">
-                    <span className="pp-metric-label">{m.label}</span>
-                    <span className="pp-metric-range">Last {days} days</span>
-                  </span>
-                  <span className="pp-metric-row">
-                    <span className="pp-metric-value">{m.value}</span>
-                    <Sparkline data={series.map((s) => s[m.key])} />
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
+          <s-query-container>
+            <s-box padding="small">
+              <s-grid gridTemplateColumns="@container (inline-size > 760px) 1fr 1fr 1fr 1fr, 1fr 1fr" gap="small">
+                {metrics.map((m) => (
+                  <s-clickable
+                    key={m.key}
+                    padding="small base"
+                    borderRadius="base"
+                    background={metric === m.key ? "subdued" : undefined}
+                    border={metric === m.key ? "base" : undefined}
+                    accessibilityLabel={`${m.label}: ${m.value}. ${m.note}`}
+                    onClick={() => setMetric(m.key)}
+                  >
+                    <s-stack gap="small-200">
+                      <s-stack direction="inline" justifyContent="space-between" gap="small">
+                        <s-text type="strong">{m.label}</s-text>
+                        <s-text color="subdued">Last {days} days</s-text>
+                      </s-stack>
+                      <s-grid gridTemplateColumns="auto 1fr" gap="base" alignItems="center">
+                        <BigNumber>{m.value}</BigNumber>
+                        <Sparkline data={series.map((s) => s[m.key])} />
+                      </s-grid>
+                    </s-stack>
+                  </s-clickable>
+                ))}
+              </s-grid>
+            </s-box>
+          </s-query-container>
+          <s-divider />
           <s-box padding="base">
             {hasData ? (
               <s-stack gap="small">
                 <AreaChart data={points} format={current.format} axisFormat={current.axis} label={`${current.label}, last ${days} days`} />
                 <s-stack direction="inline" justifyContent="space-between" alignItems="center" gap="base">
                   <s-text color="subdued">{current.note}</s-text>
-                  <details>
-                    <summary style={{ cursor: "pointer" }}>
-                      <s-text color="subdued">Show as table</s-text>
-                    </summary>
-                    <s-table variant="auto">
-                      <s-table-header-row>
-                        <s-table-header listSlot="primary">Day</s-table-header>
-                        <s-table-header format="numeric" listSlot="secondary">{current.label}</s-table-header>
-                      </s-table-header-row>
-                      <s-table-body>
-                        {points
-                          .filter((p) => p.value > 0)
-                          .reverse()
-                          .map((p) => (
-                            <s-table-row key={p.label}>
-                              <s-table-cell>{shortDate(p.label)}</s-table-cell>
-                              <s-table-cell>{current.format(p.value)}</s-table-cell>
-                            </s-table-row>
-                          ))}
-                      </s-table-body>
-                    </s-table>
-                  </details>
+                  <s-button variant="tertiary" onClick={() => setShowTable((v) => !v)}>
+                    {showTable ? "Hide table" : "Show as table"}
+                  </s-button>
                 </s-stack>
+                {showTable ? (
+                  <s-table variant="auto">
+                    <s-table-header-row>
+                      <s-table-header listSlot="primary">Day</s-table-header>
+                      <s-table-header format="numeric" listSlot="secondary">
+                        {current.label}
+                      </s-table-header>
+                    </s-table-header-row>
+                    <s-table-body>
+                      {points
+                        .filter((p) => p.value > 0)
+                        .reverse()
+                        .map((p) => (
+                          <s-table-row key={p.label}>
+                            <s-table-cell>{shortDate(p.label)}</s-table-cell>
+                            <s-table-cell>{current.format(p.value)}</s-table-cell>
+                          </s-table-row>
+                        ))}
+                    </s-table-body>
+                  </s-table>
+                ) : null}
               </s-stack>
             ) : (
               <s-box padding="large-300">
                 <s-stack alignItems="center" gap="small-200">
-                  <s-text>No {current.label.toLowerCase()} in the last {days} days yet.</s-text>
+                  <s-text>
+                    No {current.label.toLowerCase()} in the last {days} days yet.
+                  </s-text>
                   <s-text color="subdued">The chart fills in as customers edit orders and accept upsells.</s-text>
                 </s-stack>
               </s-box>
@@ -354,9 +385,7 @@ export default function Dashboard() {
           <s-section>
             <s-stack gap="base">
               <s-stack direction="inline" justifyContent="space-between" alignItems="start" gap="base">
-                <h2 className="pp-dash-h1" style={{ fontSize: "1.375rem" }}>
-                  Eliminate support tickets and upsell product with the Amplio app.
-                </h2>
+                <s-heading>Eliminate support tickets and upsell product with the Amplio app.</s-heading>
                 <s-stack direction="inline" gap="none">
                   <s-button variant="tertiary" icon="menu-horizontal" accessibilityLabel="More actions" commandFor="guide-menu" />
                   <s-menu id="guide-menu" accessibilityLabel="Setup guide actions">
@@ -372,9 +401,8 @@ export default function Dashboard() {
                 </s-stack>
               </s-stack>
               <s-paragraph>
-                Amplio lets your customers edit their orders after checkout - update shipping addresses, change contact
-                info, add products via upsells, and apply discount codes. Every self-service edit means fewer support
-                tickets and more revenue for your store.
+                Amplio lets your customers edit their orders after checkout - update shipping addresses, change contact info, add products
+                via upsells, and apply discount codes. Every self-service edit means fewer support tickets and more revenue for your store.
               </s-paragraph>
 
               <s-stack gap="small">
@@ -392,19 +420,9 @@ export default function Dashboard() {
 
               <s-stack direction="inline" justifyContent="space-between" alignItems="center" gap="base">
                 <s-stack direction="inline" alignItems="center" gap="small">
-                  <s-text color="subdued">
+                  <s-badge tone={done === steps.length ? "success" : undefined} icon={done === steps.length ? "check" : undefined}>
                     {done} of {steps.length} completed
-                  </s-text>
-                  <div
-                    className="pp-progress"
-                    role="progressbar"
-                    aria-label="Setup progress"
-                    aria-valuemin={0}
-                    aria-valuemax={steps.length}
-                    aria-valuenow={done}
-                  >
-                    <div style={{ width: `${(done / steps.length) * 100}%` }} />
-                  </div>
+                  </s-badge>
                 </s-stack>
                 <s-button variant="tertiary" icon={showSteps ? "chevron-up" : "chevron-down"} onClick={() => setShowSteps((v) => !v)}>
                   {showSteps ? "Hide steps" : "Show steps"}

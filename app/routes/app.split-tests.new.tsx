@@ -37,7 +37,9 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     (list as readonly string[]).includes(String(v)) ? (String(v) as T) : d;
 
   const strategy = await db.offer.findFirst({ where: { id: String(fd.get("strategyId")), shop, status: "ACTIVE" } });
-  const name = String(fd.get("name") ?? "").trim().slice(0, 100);
+  const name = String(fd.get("name") ?? "")
+    .trim()
+    .slice(0, 100);
   const type = pick(TYPES, fd.get("type"), "AB");
   const winnerMode = pick(MODES, fd.get("winnerMode"), "MANUAL");
   const winnerDate = winnerMode === "AUTO_DATE" ? new Date(`${fd.get("winnerDate")}T12:00:00Z`) : null;
@@ -81,26 +83,18 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   return redirect(variant ? `/app/strategies/${variant.id}` : `/app/split-tests/${test.id}`);
 };
 
-const STYLE = `
-.st-types { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
-@media (max-width: 640px) { .st-types { grid-template-columns:1fr; } }
-.st-type { display:grid; grid-template-columns:20px 1fr; gap:8px; padding:14px 16px; border:1px solid #d4d4d4; border-radius:10px; cursor:pointer; background:#fff; }
-.st-type[data-on="true"] { border:2px solid #005bd3; background:#f4f8ff; padding:13px 15px; }
-.st-type input { margin:3px 0 0; accent-color:#1a1a1a; width:16px; height:16px; }
-.st-type-body { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; }
-.st-type-text { flex-basis:100%; color:#616161; line-height:1.45; }
-.st-type:has(input:focus-visible) { outline:2px solid #005bd3; outline-offset:2px; }
-.st-bar { display:flex; height:40px; border-radius:8px; overflow:hidden; font-weight:600; font-size:13px; color:#fff; }
-.st-bar > div { display:flex; align-items:center; justify-content:center; white-space:nowrap; overflow:hidden; min-width:0; }
-.st-bar .b { background:#6a4ce2; }
-.st-bar .a { background:#2c6ecb; }
-.st-slider { display:flex; align-items:center; gap:16px; }
-.st-slider input { flex:1; accent-color:#2c6ecb; }
-.st-summary { display:grid; grid-template-columns:1fr auto; row-gap:14px; column-gap:12px; }
-.st-summary dt { color:#616161; }
-.st-summary dd { margin:0; text-align:right; font-weight:600; }
-.st-check { display:flex; gap:6px; align-items:center; color:#8e1f0b; }
-`;
+/** Choices for the share of orders that see Variant B (or no offer). */
+const SPLITS = [10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90];
+
+/** Label on the left, value on the right. */
+function SummaryRow({ label, value }: { label: string; value: string }) {
+  return (
+    <s-grid gridTemplateColumns="1fr auto" gap="small">
+      <s-text color="subdued">{label}</s-text>
+      <s-text type="strong">{value}</s-text>
+    </s-grid>
+  );
+}
 
 export default function NewSplitTest() {
   const { strategies } = useLoaderData<typeof loader>();
@@ -133,14 +127,10 @@ export default function NewSplitTest() {
   const error = fetcher.data && "error" in fetcher.data ? fetcher.data.error : "";
 
   const submit = () =>
-    fetcher.submit(
-      { strategyId, type, split: String(split), metric, winnerMode, winnerDate, name, hypothesis },
-      { method: "post" },
-    );
+    fetcher.submit({ strategyId, type, split: String(split), metric, winnerMode, winnerDate, name, hypothesis }, { method: "post" });
 
   return (
     <s-page heading="Create a Split Test">
-      <style>{STYLE}</style>
       <s-link slot="breadcrumb-actions" href="/app/strategies">
         Strategies
       </s-link>
@@ -165,56 +155,42 @@ export default function NewSplitTest() {
       </s-section>
 
       <s-section heading="What do you want to test?">
-        <div className="st-types" role="radiogroup" aria-label="Test type">
-          {(
-            [
-              ["AB", "Strategy A vs Strategy B", "Test two variations of your strategy against each other.", ""],
-              [
-                "HOLDOUT",
-                "Strategy vs No Offers",
-                "Measure whether upsells help at all. The holdout group sees no offers from this strategy.",
-                "Holdout",
-              ],
-            ] as const
-          ).map(([value, title, text, badge]) => (
-            <label className="st-type" data-on={type === value} key={value}>
-              <input type="radio" name="type" value={value} checked={type === value} onChange={() => setType(value)} />
-              <span className="st-type-body">
-                <strong>{title}</strong>
-                {badge ? <s-badge>{badge}</s-badge> : null}
-                <span className="st-type-text">{text}</span>
-              </span>
-            </label>
-          ))}
-        </div>
+        <s-choice-list
+          label="Test type"
+          labelAccessibilityVisibility="exclusive"
+          values={[type]}
+          onChange={(e) => setType(((e.currentTarget as unknown as { values: string[] }).values[0] ?? "AB") as (typeof TYPES)[number])}
+        >
+          <s-choice value="AB">
+            Strategy A vs Strategy B<s-text slot="details">Test two variations of your strategy against each other.</s-text>
+          </s-choice>
+          <s-choice value="HOLDOUT">
+            Strategy vs No Offers <s-badge>Holdout</s-badge>
+            <s-text slot="details">Measure whether upsells help at all. The holdout group sees no offers from this strategy.</s-text>
+          </s-choice>
+        </s-choice-list>
       </s-section>
 
       <s-section heading="Traffic split">
         <s-stack gap="base">
           <s-text color="subdued">Share of orders that see {holdout ? "no offer" : "Variant B"}.</s-text>
-          <div className="st-bar" aria-hidden="true">
-            <div className="b" style={{ width: `${split}%` }}>
+          <s-box inlineSize="260px">
+            <s-select label={`${bLabel} share of orders`} value={String(split)} onChange={(e) => setSplit(Number(e.currentTarget.value))}>
+              {SPLITS.map((p) => (
+                <s-option key={p} value={String(p)}>
+                  {p}%
+                </s-option>
+              ))}
+            </s-select>
+          </s-box>
+          <s-stack direction="inline" gap="small">
+            <s-badge tone="info">
               {bLabel} {split}%
-            </div>
-            <div className="a" style={{ width: `${100 - split}%` }}>
+            </s-badge>
+            <s-badge>
               {aLabel} {100 - split}%
-            </div>
-          </div>
-          <div className="st-slider">
-            <input
-              type="range"
-              min={10}
-              max={90}
-              step={5}
-              value={split}
-              aria-label={`${bLabel} share of orders`}
-              onChange={(e) => setSplit(Number(e.target.value))}
-            />
-            <s-text>{split}%</s-text>
-          </div>
-          <s-text color="subdued">
-            {holdout ? "Holdout" : "Variant B"} {split}% · {holdout ? "Strategy" : "Control"} {100 - split}%
-          </s-text>
+            </s-badge>
+          </s-stack>
         </s-stack>
       </s-section>
 
@@ -294,44 +270,35 @@ export default function NewSplitTest() {
 
       <s-section slot="aside" heading="Ready to launch">
         <s-stack gap="base">
-          <dl className="st-summary">
-            <dt>Strategy</dt>
-            <dd>{strategy?.title ?? "—"}</dd>
-            <dt>Test type</dt>
-            <dd>{holdout ? "Holdout" : "A vs B"}</dd>
-            <dt>Traffic</dt>
-            <dd>
-              {split}% / {100 - split}%
-            </dd>
-            <dt>Confidence</dt>
-            <dd>95%</dd>
-            <dt>Expected duration</dt>
-            <dd>{days ? `~${days} days` : "—"}</dd>
-          </dl>
+          <s-stack gap="small">
+            <SummaryRow label="Strategy" value={strategy?.title ?? "—"} />
+            <SummaryRow label="Test type" value={holdout ? "Holdout" : "A vs B"} />
+            <SummaryRow label="Traffic" value={`${split}% / ${100 - split}%`} />
+            <SummaryRow label="Confidence" value="95%" />
+            <SummaryRow label="Expected duration" value={days ? `~${days} days` : "—"} />
+          </s-stack>
           <s-text color="subdued">
-            {MIN_ORDERS_PER_GROUP.toLocaleString("en-US")} orders per group and at least {MIN_DAYS} days before a winner can be
-            called.
+            {MIN_ORDERS_PER_GROUP.toLocaleString("en-US")} orders per group and at least {MIN_DAYS} days before a winner can be called.
           </s-text>
           <s-divider />
           {problem || error ? (
-            <div className="st-check">
+            <s-stack direction="inline" gap="small-200" alignItems="center">
               <s-icon type="alert-circle" tone="critical" size="small" />
               <s-text tone="critical">{error || problem}</s-text>
-            </div>
+            </s-stack>
           ) : null}
           <s-stack direction="inline">
             <s-button
               variant="primary"
               disabled={!!problem}
               onClick={submit}
-              {...(fetcher.state !== "idle" ? { loading: true } : {})}
+              loading={fetcher.state !== "idle"}
+              icon={holdout ? undefined : "arrow-right"}
             >
-              {holdout ? "Launch test" : "Setup Test Strategy →"}
+              {holdout ? "Launch test" : "Setup Test Strategy"}
             </s-button>
           </s-stack>
-          <s-text color="subdued">
-            {holdout ? "The test starts right away." : "Configure Variant B before launching."}
-          </s-text>
+          <s-text color="subdued">{holdout ? "The test starts right away." : "Configure Variant B before launching."}</s-text>
         </s-stack>
       </s-section>
     </s-page>

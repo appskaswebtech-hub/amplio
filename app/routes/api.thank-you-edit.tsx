@@ -2,7 +2,7 @@ import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { authenticate, unauthenticated } from "../shopify.server";
 import { getSettings } from "../models/settings.server";
 import { normalizeShop } from "../lib/shopify-data.server";
-import { addToOrder, editEligibility, loadOrder, logEdit } from "../lib/order-edit.server";
+import { addToOrder, editEligibility, loadOrder, logEdit, recentlyViewed } from "../lib/order-edit.server";
 import { canOfferVariant, searchProducts, suggestedProducts } from "../lib/add-to-order.server";
 import { withDebug } from "../lib/debug-log.server";
 
@@ -50,7 +50,7 @@ export const loader = withDebug("ty-edit:loader", async ({ request }: LoaderFunc
   const eligibility = editEligibility(found.order, settings);
   if (!eligibility.open || eligibility.locked) return cors(Response.json({ status: "closed" }));
 
-  const products = await suggestedProducts(shop, settings).catch((e) => {
+  const products = await suggestedProducts(shop, settings, recentlyViewed(found.order)).catch((e) => {
     console.error("add-to-order products failed", e);
     return [];
   });

@@ -221,8 +221,8 @@ export function AddToOrder() {
 
                 {editor ? (
                   <s-text color="subdued">
-                    Preview with sample products. Customers see your picks and best sellers while their order can
-                    still be edited (Amplio → Settings → Post-Purchase Editing).
+                    Preview with sample products (only you see this note). Customers see the products picked in
+                    Amplio → App blocks → Upsell Products (Grid) while their order can still be edited.
                   </s-text>
                 ) : null}
               </s-stack>

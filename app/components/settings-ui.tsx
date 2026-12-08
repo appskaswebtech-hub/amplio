@@ -1,26 +1,11 @@
-/** Building blocks for the Settings pages (cards and row links like the reference). */
-
-export const SETTINGS_STYLE = `
-.pp-set-h1 { margin:0 0 4px; font-size:1.25rem; line-height:1.75rem; font-weight:650; }
-.pp-row { display:flex; align-items:center; gap:12px; padding:12px 14px; border:1px solid #e3e3e3; border-radius:10px; background:#fff; }
-.pp-row-text { flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:2px; }
-.pp-row-text b { font-weight:600; font-size:13px; }
-.pp-row-text span { color:#616161; font-size:12px; }
-.pp-row-right { display:flex; align-items:center; gap:8px; color:#616161; font-size:12px; }
-.pp-chiplist { display:flex; flex-wrap:wrap; gap:6px; }
-.pp-inline-form { display:flex; gap:8px; align-items:flex-end; flex-wrap:wrap; }
-@media (prefers-color-scheme: dark) {
-  :root:where(:not([data-theme="light"])) .pp-row { background:transparent; border-color:#333; }
-  :root:where(:not([data-theme="light"])) .pp-row-text span, :root:where(:not([data-theme="light"])) .pp-row-right { color:#a8a8a8; }
-}
-`;
+/** Building blocks for the Settings pages, made of Polaris components only. */
 
 /** Page heading inside the settings content column. */
 export function SettingsHeading({ children }: { children: React.ReactNode }) {
-  return <h1 className="pp-set-h1">{children}</h1>;
+  return <s-heading>{children}</s-heading>;
 }
 
-/** A white card with a bold heading and optional description. */
+/** A card with a heading and optional description. */
 export function SettingsCard({
   heading,
   description,
@@ -42,6 +27,24 @@ export function SettingsCard({
         {children}
       </s-stack>
     </s-section>
+  );
+}
+
+/** Chips (or any small items) that wrap onto new lines. */
+export function InlineList({ children }: { children: React.ReactNode }) {
+  return (
+    <s-stack direction="inline" gap="small-200">
+      {children}
+    </s-stack>
+  );
+}
+
+/** Fields and a button side by side, aligned to the bottom of the fields. */
+export function InlineForm({ children }: { children: React.ReactNode }) {
+  return (
+    <s-stack direction="inline" gap="small" alignItems="end">
+      {children}
+    </s-stack>
   );
 }
 
@@ -69,28 +72,40 @@ export function SettingsRow({
   kind?: "link" | "edit" | "static";
 }) {
   const body = (
-    <div className="pp-row">
+    <s-grid gridTemplateColumns="auto 1fr auto" gap="base" alignItems="center">
       {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
       <s-icon type={icon as any} />
-      <div className="pp-row-text">
-        <b>{title}</b>
-        {text ? <span>{text}</span> : null}
-      </div>
-      <div className="pp-row-right">
+      <s-stack gap="none">
+        <s-text type="strong">{title}</s-text>
+        {text ? <s-text color="subdued">{text}</s-text> : null}
+      </s-stack>
+      <s-stack direction="inline" gap="small" alignItems="center">
         {right}
         {kind === "link" ? <s-icon type="chevron-right" /> : null}
-      </div>
-      {kind === "edit" ? (
-        <s-button variant="tertiary" icon="edit" accessibilityLabel={`Edit ${title}`} onClick={onClick} commandFor={commandFor} />
-      ) : null}
-    </div>
+        {kind === "edit" ? (
+          <s-button variant="tertiary" icon="edit" accessibilityLabel={`Edit ${title}`} onClick={onClick} commandFor={commandFor} />
+        ) : null}
+      </s-stack>
+    </s-grid>
   );
   if (kind === "link" && (href || onClick || commandFor)) {
     return (
-      <s-clickable href={href} onClick={onClick} commandFor={commandFor} borderRadius="large" accessibilityLabel={title}>
+      <s-clickable
+        href={href}
+        onClick={onClick}
+        commandFor={commandFor}
+        border="base"
+        borderRadius="base"
+        padding="small base"
+        accessibilityLabel={title}
+      >
         {body}
       </s-clickable>
     );
   }
-  return body;
+  return (
+    <s-box border="base" borderRadius="base" padding="small base">
+      {body}
+    </s-box>
+  );
 }

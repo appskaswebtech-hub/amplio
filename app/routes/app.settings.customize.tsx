@@ -32,14 +32,6 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   return { ok: true, message: "Brand color saved" };
 };
 
-const STYLE = `
-.pp-swatch { width:14px; height:14px; border-radius:3px; display:inline-block; flex:none; }
-.pp-swatch.lg { width:24px; height:24px; border-radius:5px; }
-.pp-colors { display:flex; flex-direction:column; gap:4px; }
-.pp-colors label { display:flex; align-items:center; gap:8px; font-size:13px; cursor:pointer; }
-.pp-colors input { margin:0; accent-color:#005bd3; }
-`;
-
 export default function CustomizeSettings() {
   const d = useLoaderData<typeof loader>();
   const result = useActionData<typeof action>();
@@ -66,7 +58,6 @@ export default function CustomizeSettings() {
         onSave={() => formRef.current?.requestSubmit()}
         onDiscard={() => setColor(d.brandColor)}
       />
-      <style>{STYLE}</style>
       <input type="hidden" name="brandColor" value={color} />
       <s-stack gap="base">
         <SettingsHeading>Customize</SettingsHeading>
@@ -75,23 +66,29 @@ export default function CustomizeSettings() {
           description="Set the primary color used across thank-you, post-purchase, and customer account extensions."
         >
           <s-stack gap="small">
-            <s-text type="strong">Primary color</s-text>
-            <s-stack direction="inline" gap="small" alignItems="center">
-              <span className="pp-swatch lg" style={{ background: color }} />
-              <s-text>{preset ? preset.name : `Custom (${color})`}</s-text>
-            </s-stack>
-            <div className="pp-colors" role="radiogroup" aria-label="Primary color">
+            <s-choice-list
+              label="Primary color"
+              values={preset ? [preset.hex] : []}
+              onChange={(e) => {
+                const v = e.currentTarget.values?.[0];
+                if (v) setColor(v);
+              }}
+            >
               {PRESETS.map((p) => (
-                <label key={p.name}>
-                  <input type="radio" name="preset" checked={preset?.hex === p.hex} onChange={() => setColor(p.hex)} />
-                  <span className="pp-swatch" style={{ background: p.hex }} />
+                <s-choice key={p.name} value={p.hex}>
                   {p.name}
-                </label>
+                </s-choice>
               ))}
-            </div>
-            <div style={{ maxWidth: 220 }}>
-              <s-color-picker value={color} onInput={(e) => pick(e.currentTarget.value)} onChange={(e) => pick(e.currentTarget.value)} />
-            </div>
+            </s-choice-list>
+            <s-box inlineSize="260px">
+              <s-color-field
+                label="Custom color"
+                value={color}
+                details={preset ? undefined : "Custom color"}
+                onInput={(e) => pick(e.currentTarget.value)}
+                onChange={(e) => pick(e.currentTarget.value)}
+              />
+            </s-box>
           </s-stack>
           <s-text color="subdued">
             Checkout keeps your store&apos;s default theme so native elements (e.g. credit card box) are unchanged.

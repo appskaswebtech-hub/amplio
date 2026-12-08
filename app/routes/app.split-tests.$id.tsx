@@ -80,19 +80,15 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
 const STATUS_TONE = { DRAFT: "neutral", RUNNING: "info", ENDED: "success" } as const;
 const STATUS_TEXT = { DRAFT: "Setting up", RUNNING: "Running", ENDED: "Ended" } as const;
 
-const STYLE = `
-.st-results { width:100%; border-collapse:collapse; font-size:13px; }
-.st-results th, .st-results td { padding:10px 8px; border-bottom:1px solid #ebebeb; text-align:right; white-space:nowrap; }
-.st-results th:first-child, .st-results td:first-child { text-align:left; }
-.st-results th { color:#616161; font-weight:500; }
-.st-results tr.lead td:first-child { font-weight:650; }
-.st-dot { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:8px; vertical-align:-1px; }
-.st-progress { height:8px; border-radius:4px; background:#ebebeb; overflow:hidden; }
-.st-progress > div { height:100%; background:#2c6ecb; }
-.st-summary { display:grid; grid-template-columns:1fr auto; row-gap:12px; column-gap:12px; margin:0; }
-.st-summary dt { color:#616161; }
-.st-summary dd { margin:0; text-align:right; font-weight:600; }
-`;
+/** Label on the left, value on the right. */
+function SummaryRow({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <s-grid gridTemplateColumns="1fr auto" gap="small" alignItems="center">
+      <s-text color="subdued">{label}</s-text>
+      <s-text type="strong">{children}</s-text>
+    </s-grid>
+  );
+}
 
 export default function SplitTestPage() {
   const { test, a, b, results, currency, daysRunning } = useLoaderData<typeof loader>();
@@ -100,8 +96,7 @@ export default function SplitTestPage() {
   const shopify = useAppBridge();
   const navigate = useNavigate();
   const money = (n: number) => formatMoney(n, currency);
-  const busy = (intent: string) =>
-    fetcher.state !== "idle" && fetcher.formData?.get("intent") === intent ? { loading: true } : {};
+  const busy = (intent: string) => (fetcher.state !== "idle" && fetcher.formData?.get("intent") === intent ? { loading: true } : {});
   const send = (data: Record<string, string>) => fetcher.submit(data, { method: "post" });
 
   useEffect(() => {
@@ -117,7 +112,6 @@ export default function SplitTestPage() {
 
   return (
     <s-page heading={test.name}>
-      <style>{STYLE}</style>
       <s-link slot="breadcrumb-actions" href="/app/strategies">
         Strategies
       </s-link>
@@ -153,41 +147,45 @@ export default function SplitTestPage() {
         <>
           <s-section heading="Results">
             <s-stack gap="base">
-              <table className="st-results">
-                <thead>
-                  <tr>
-                    <th scope="col">Group</th>
-                    <th scope="col">Orders</th>
-                    <th scope="col">Upsells</th>
-                    <th scope="col">Conversion</th>
-                    <th scope="col">Revenue</th>
-                    <th scope="col">Rev. per visitor</th>
-                    <th scope="col">AOV increase</th>
-                  </tr>
-                </thead>
-                <tbody>
+              <s-table>
+                <s-table-header-row>
+                  <s-table-header listSlot="primary">Group</s-table-header>
+                  <s-table-header format="numeric">Orders</s-table-header>
+                  <s-table-header format="numeric">Upsells</s-table-header>
+                  <s-table-header format="numeric" listSlot="secondary">
+                    Conversion
+                  </s-table-header>
+                  <s-table-header format="currency">Revenue</s-table-header>
+                  <s-table-header format="currency">Rev. per visitor</s-table-header>
+                  <s-table-header format="numeric">AOV increase</s-table-header>
+                </s-table-header-row>
+                <s-table-body>
                   {(
                     [
-                      ["A", `Control (A)${a ? ` · ${a.title}` : ""}`, results.control, "#2c6ecb"],
-                      [holdout ? "HOLDOUT" : "B", bName, results.variant, "#6a4ce2"],
+                      ["A", `Control (A)${a ? ` · ${a.title}` : ""}`, results.control],
+                      [holdout ? "HOLDOUT" : "B", bName, results.variant],
                     ] as const
-                  ).map(([arm, label, s, color]) => (
-                    <tr key={arm} className={results.leader === arm && (results.control.orders || results.variant.orders) ? "lead" : ""}>
-                      <td>
-                        <span className="st-dot" style={{ background: color }} />
-                        {label}
-                        {results.leader === arm && (results.control.orders || results.variant.orders) ? " · leading" : ""}
-                      </td>
-                      <td>{s.orders.toLocaleString("en-US")}</td>
-                      <td>{s.accepts.toLocaleString("en-US")}</td>
-                      <td>{s.conversion.toFixed(2)}%</td>
-                      <td>{money(s.revenue)}</td>
-                      <td>{money(s.rpv)}</td>
-                      <td>{s.aovLift.toFixed(2)}%</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                  ).map(([arm, label, s]) => {
+                    const leading = results.leader === arm && !!(results.control.orders || results.variant.orders);
+                    return (
+                      <s-table-row key={arm}>
+                        <s-table-cell>
+                          <s-stack direction="inline" gap="small" alignItems="center">
+                            <s-text type={leading ? "strong" : undefined}>{label}</s-text>
+                            {leading ? <s-badge tone="success">Leading</s-badge> : null}
+                          </s-stack>
+                        </s-table-cell>
+                        <s-table-cell>{s.orders.toLocaleString("en-US")}</s-table-cell>
+                        <s-table-cell>{s.accepts.toLocaleString("en-US")}</s-table-cell>
+                        <s-table-cell>{s.conversion.toFixed(2)}%</s-table-cell>
+                        <s-table-cell>{money(s.revenue)}</s-table-cell>
+                        <s-table-cell>{money(s.rpv)}</s-table-cell>
+                        <s-table-cell>{s.aovLift.toFixed(2)}%</s-table-cell>
+                      </s-table-row>
+                    );
+                  })}
+                </s-table-body>
+              </s-table>
               <s-text>
                 {METRIC_LABEL[metric]}: {bName} {fmtMetric(results.variant.mean)} vs control {fmtMetric(results.control.mean)} (
                 {results.lift >= 0 ? "+" : ""}
@@ -219,7 +217,11 @@ export default function SplitTestPage() {
                   <s-button onClick={() => send({ intent: "apply", winner: "A" })} {...busy("apply")}>
                     {holdout ? "Keep strategy" : "Keep original (A)"}
                   </s-button>
-                  <s-button variant="primary" onClick={() => send({ intent: "apply", winner: holdout ? "HOLDOUT" : "B" })} {...busy("apply")}>
+                  <s-button
+                    variant="primary"
+                    onClick={() => send({ intent: "apply", winner: holdout ? "HOLDOUT" : "B" })}
+                    {...busy("apply")}
+                  >
                     {holdout ? "Pause strategy" : "Apply Variant B"}
                   </s-button>
                   <s-button variant="tertiary" onClick={() => send({ intent: "end" })} {...busy("end")}>
@@ -234,23 +236,17 @@ export default function SplitTestPage() {
 
       <s-section slot="aside" heading="Test">
         <s-stack gap="base">
-          <dl className="st-summary">
-            <dt>Status</dt>
-            <dd>
+          <s-stack gap="small">
+            <SummaryRow label="Status">
               <s-badge tone={STATUS_TONE[status]}>{STATUS_TEXT[status]}</s-badge>
-            </dd>
-            <dt>Strategy</dt>
-            <dd>{a?.title ?? "—"}</dd>
-            <dt>Test type</dt>
-            <dd>{holdout ? "Holdout" : "A vs B"}</dd>
-            <dt>Traffic</dt>
-            <dd>
+            </SummaryRow>
+            <SummaryRow label="Strategy">{a?.title ?? "—"}</SummaryRow>
+            <SummaryRow label="Test type">{holdout ? "Holdout" : "A vs B"}</SummaryRow>
+            <SummaryRow label="Traffic">
               {test.split}% / {100 - test.split}%
-            </dd>
-            <dt>Primary metric</dt>
-            <dd>{METRIC_LABEL[metric]}</dd>
-            <dt>Winner</dt>
-            <dd>
+            </SummaryRow>
+            <SummaryRow label="Primary metric">{METRIC_LABEL[metric]}</SummaryRow>
+            <SummaryRow label="Winner">
               {test.status === "ENDED"
                 ? test.winner === "B"
                   ? "Variant B applied"
@@ -264,17 +260,26 @@ export default function SplitTestPage() {
                   : test.winnerMode === "AUTO_SIG"
                     ? "Auto at significance"
                     : `Auto on ${test.winnerDate}`}
-            </dd>
-          </dl>
+            </SummaryRow>
+          </s-stack>
           {status === "RUNNING" && results ? (
             <s-stack gap="small-300">
               <s-text color="subdued">
                 Day {days} of at least {MIN_DAYS} · {Math.min(results.control.orders, results.variant.orders).toLocaleString("en-US")} /{" "}
                 {MIN_ORDERS_PER_GROUP.toLocaleString("en-US")} orders in the smaller group
               </s-text>
-              <div className="st-progress" aria-hidden="true">
-                <div style={{ width: `${Math.min(100, (Math.min(results.control.orders, results.variant.orders) / MIN_ORDERS_PER_GROUP) * 100)}%` }} />
-              </div>
+              <s-stack direction="inline">
+                <s-badge
+                  tone={
+                    days >= MIN_DAYS && Math.min(results.control.orders, results.variant.orders) >= MIN_ORDERS_PER_GROUP
+                      ? "success"
+                      : "info"
+                  }
+                >
+                  {Math.min(100, Math.round((Math.min(results.control.orders, results.variant.orders) / MIN_ORDERS_PER_GROUP) * 100))}% of
+                  the orders needed
+                </s-badge>
+              </s-stack>
             </s-stack>
           ) : null}
           {test.hypothesis ? (

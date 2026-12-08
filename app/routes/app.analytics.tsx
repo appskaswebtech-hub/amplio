@@ -1,4 +1,3 @@
-import { useState } from "react";
 import type { ActionFunctionArgs, HeadersFunction, LoaderFunctionArgs } from "react-router";
 import { useFetcher, useLoaderData, useNavigate, useNavigation, useSearchParams } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
@@ -6,8 +5,8 @@ import db from "../db.server";
 import { authenticate } from "../shopify.server";
 import { getSettings, updateSettings } from "../models/settings.server";
 import { parseSupportCosts, type EditTypeKey } from "../lib/support-costs";
-import { formatMoney } from "../components/ui";
-import { AreaChart, Donut, MultiAreaChart, Sparkline, shortDate, type Slice } from "../components/charts";
+import { BigNumber, Cell, CellGrid, DashedLabel, KpiCell, formatMoney } from "../components/ui";
+import { AreaChart, Donut, MultiAreaChart, type Slice } from "../components/charts";
 
 const RANGES = [7, 30, 90] as const;
 /** Shopify only lets apps read the last 60 days of orders without read_all_orders. */
@@ -111,9 +110,19 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const pct = (a: number, b: number) => (b ? Math.min(100, (a / b) * 100) : 0);
 
   // Upsell events.
-  const revenue = blank(), accepts = blank(), declines = blank(), upsellSum = blank(), totalSum = blank(), withTotal = blank();
+  const revenue = blank(),
+    accepts = blank(),
+    declines = blank(),
+    upsellSum = blank(),
+    totalSum = blank(),
+    withTotal = blank();
   const products = new Map<string, { title: string; image: string | null; units: number; revenue: number }>();
-  let revenueTotal = 0, acceptTotal = 0, declineTotal = 0, aovSum = 0, aovCount = 0, aovUpsell = 0;
+  let revenueTotal = 0,
+    acceptTotal = 0,
+    declineTotal = 0,
+    aovSum = 0,
+    aovCount = 0,
+    aovUpsell = 0;
   for (const e of events) {
     const k = day(e.createdAt);
     if (e.type === "ACCEPT") {
@@ -146,8 +155,12 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   // Order edits. Minutes and cost saved per edit type come from Settings → Analytics.
   const costs = parseSupportCosts(settings.supportCosts, settings.supportCostPerEdit);
   const typeCost = (action: string) => costs.types[action as EditTypeKey] ?? { on: false, minutes: 0, cost: 0 };
-  const editsPerDay = blank(), minutesPerDay = blank(), costPerDay = blank();
-  let supportEdits = 0, minutesTotal = 0, costTotal = 0;
+  const editsPerDay = blank(),
+    minutesPerDay = blank(),
+    costPerDay = blank();
+  let supportEdits = 0,
+    minutesTotal = 0,
+    costTotal = 0;
   const editedPerDay = new Map(labels.map((l) => [l, new Set<string>()]));
   const typeCounts = new Map<string, number>();
   const reasons = new Map<string, number>();
@@ -179,7 +192,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const series = (f: (l: string) => number) => labels.map((l) => round(f(l)));
 
   // Tracking lookups.
-  const lookupsPerDay = blank(), foundPerDay = blank();
+  const lookupsPerDay = blank(),
+    foundPerDay = blank();
   const statuses = new Map<string, number>();
   for (const t of lookups) {
     const k = day(t.createdAt);
@@ -237,7 +251,10 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       }))
       .sort((a, b) => b.revenue - a.revenue),
     editTypes: EDIT_TYPES.map((t) => ({ ...t, value: typeCounts.get(t.key) ?? 0 })),
-    reasons: [...reasons.entries()].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count).slice(0, 6),
+    reasons: [...reasons.entries()]
+      .map(([reason, count]) => ({ reason, count }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 6),
     features: {
       giftCard: settings.cancelGiftCardBonus != null && settings.cancelGiftCardBonus > 0,
       cancel: settings.allowCancel,
@@ -286,67 +303,87 @@ const STATUS_LABEL: Record<string, string> = {
   UNKNOWN: "Unknown",
 };
 
-const STYLE = `
-.pp-an { --line:#ebebeb; --muted:#616161; --soft:#8a8a8a; }
-@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) .pp-an { --line:#333; --muted:#a8a8a8; --soft:#8a8a8a; } }
-.pp-an-h1 { margin:0; font-size:1.375rem; line-height:1.75rem; font-weight:650; }
-.pp-tabs { display:flex; gap:4px; border-bottom:1px solid var(--line); }
-.pp-tab { all:unset; cursor:pointer; padding:8px 14px; font-size:13px; color:var(--muted); border-bottom:2px solid transparent; margin-bottom:-1px; }
-.pp-tab:hover { color:inherit; }
-.pp-tab:focus-visible { outline:2px solid #005bd3; outline-offset:-2px; border-radius:4px; }
-.pp-tab[aria-selected="true"] { color:inherit; border-bottom-color:#303030; font-weight:500; }
-.pp-h2 { margin:0; font-size:1.125rem; line-height:1.5rem; font-weight:650; }
-.pp-cq { container-type:inline-size; }
-.pp-kpis { display:grid; grid-template-columns:repeat(2, 1fr); }
-@container (inline-size > 900px) { .pp-kpis { grid-template-columns:repeat(4, 1fr); } }
-.pp-kpi { padding:14px 16px; display:flex; flex-direction:column; gap:6px; border-right:1px solid var(--line); border-bottom:1px solid var(--line); min-width:0; }
-.pp-kpi-top { display:flex; justify-content:space-between; gap:8px; font-size:13px; }
-.pp-dash { border-bottom:1px dashed #b5b5b5; }
-.pp-range { color:var(--soft); font-size:12px; white-space:nowrap; }
-.pp-kpi-row { display:flex; align-items:center; gap:12px; }
-.pp-kpi-value { font-size:20px; font-weight:650; font-variant-numeric:tabular-nums; white-space:nowrap; }
-.pp-kpi-row .pp-spark { flex:1 1 auto; min-width:0; }
-.pp-hint { color:var(--soft); font-size:12px; }
-.pp-g3 { display:grid; gap:16px; grid-template-columns:1fr; }
-@container (inline-size > 640px) { .pp-g3 { grid-template-columns:1fr 1fr; } }
-@container (inline-size > 980px) { .pp-g3 { grid-template-columns:1fr 1fr 1fr; } }
-.pp-g2 { display:grid; gap:16px; grid-template-columns:1fr; }
-@container (inline-size > 760px) { .pp-g2 { grid-template-columns:1fr 1fr; } }
-.pp-card-head { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; margin-bottom:8px; }
-.pp-card-title { font-size:13px; font-weight:500; }
-.pp-card-value { text-align:right; }
-.pp-card-value strong { display:block; font-size:20px; font-weight:650; font-variant-numeric:tabular-nums; }
-.pp-card-value span { color:var(--muted); font-size:12px; }
-.pp-legend-list { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:6px; }
-.pp-legend-list button { all:unset; display:flex; align-items:center; gap:8px; cursor:default; font-size:13px; }
-.pp-legend-list .zero { color:var(--soft); }
-.pp-dot { width:9px; height:9px; border-radius:50%; flex:none; }
-.pp-donut-wrap { display:flex; gap:32px; align-items:center; flex-wrap:wrap; justify-content:space-around; }
-.pp-funnel { display:grid; grid-template-columns:repeat(2, 1fr); }
-@container (inline-size > 760px) { .pp-funnel { grid-template-columns:repeat(4, 1fr); } }
-.pp-funnel > div { padding:4px 16px; border-left:1px solid var(--line); display:flex; flex-direction:column; gap:2px; }
-.pp-funnel > div:first-child { border-left:none; padding-left:0; }
-.pp-funnel strong { font-size:20px; font-weight:650; font-variant-numeric:tabular-nums; }
-.pp-top { max-height:220px; overflow:auto; border:1px solid var(--line); border-radius:8px; }
-.pp-top table { width:100%; border-collapse:collapse; font-size:13px; }
-.pp-top th { position:sticky; top:0; background:#f7f7f7; font-weight:500; color:var(--muted); text-align:left; padding:8px; }
-.pp-top td { padding:8px; border-top:1px solid var(--line); vertical-align:middle; }
-.pp-top .num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
-.pp-top img, .pp-top .ph { width:28px; height:28px; border-radius:4px; object-fit:cover; flex:none; background:#f1f1f1; }
-.pp-prod { display:flex; gap:10px; align-items:center; }
-.pp-bench { display:inline-block; border-radius:8px; padding:1px 8px; font-size:12px; font-weight:550; font-variant-numeric:tabular-nums; }
-.pp-bench.up { background:#c8f5d4; color:#0c5132; }
-.pp-bench.down { background:#ffd6a4; color:#5e4200; }
-.pp-empty { min-height:200px; display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; gap:6px; padding:16px; }
-.pp-empty p { margin:0; color:var(--muted); max-width:300px; font-size:13px; }
-.pp-bars { display:flex; flex-direction:column; gap:10px; }
-.pp-bar-row { display:grid; grid-template-columns:1fr auto; gap:4px 12px; font-size:13px; }
-.pp-bar-track { grid-column:1 / -1; height:6px; border-radius:3px; background:var(--line); overflow:hidden; }
-.pp-bar-track > div { height:100%; border-radius:3px; background:#303030; }
-@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) .pp-bar-track > div { background:#e3e3e3; } }
-.pp-foot { border-top:1px solid var(--line); padding:24px 0 8px; text-align:center; display:flex; flex-direction:column; gap:4px; }
-.pp-sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
-`;
+const G3 = "@container (inline-size > 760px) 1fr 1fr 1fr, 1fr";
+const G2 = "@container (inline-size > 760px) 1fr 1fr, 1fr";
+const KPIS = "@container (inline-size > 900px) 1fr 1fr 1fr 1fr, 1fr 1fr";
+
+/** Card title with the explanation as a tooltip. */
+function CardTitle({ id, title, note }: { id: string; title: string; note?: string }) {
+  return (
+    <DashedLabel id={id} note={note}>
+      {title}
+    </DashedLabel>
+  );
+}
+
+/** Underlined tabs on a bottom rule. */
+function Tabs({
+  tabs,
+  current,
+  onSelect,
+}: {
+  tabs: Array<{ key: string; label: string }>;
+  current: string;
+  onSelect: (key: string) => void;
+}) {
+  return (
+    <s-box borderStyle="none none solid none" borderWidth="none none base none" borderColor="base">
+      <s-stack direction="inline" gap="none">
+        {tabs.map((t) => (
+          <s-clickable
+            key={t.key}
+            paddingBlock="small"
+            paddingInline="base"
+            borderStyle="none none solid none"
+            borderWidth={t.key === current ? "none none base none" : "none"}
+            borderColor="strong"
+            accessibilityLabel={`${t.label}${t.key === current ? ", selected" : ""}`}
+            onClick={() => onSelect(t.key)}
+          >
+            <s-text color={t.key === current ? undefined : "subdued"}>{t.label}</s-text>
+          </s-clickable>
+        ))}
+      </s-stack>
+    </s-box>
+  );
+}
+
+/** Centered message for a card with no data. */
+function Empty({ heading, text, action }: { heading?: string; text: string; action?: React.ReactNode }) {
+  return (
+    <s-box padding="large">
+      <s-stack alignItems="center" gap="small-200">
+        {heading ? <s-text type="strong">{heading}</s-text> : null}
+        <s-text color="subdued">{text}</s-text>
+        {action}
+      </s-stack>
+    </s-box>
+  );
+}
+
+/** Count + share per row (cancellation reasons, order statuses). */
+function CountTable({ label, rows, total }: { label: string; rows: Array<{ key: string; label: string; count: number }>; total: number }) {
+  return (
+    <s-table>
+      <s-table-header-row>
+        <s-table-header listSlot="primary">{label}</s-table-header>
+        <s-table-header format="numeric">Count</s-table-header>
+        <s-table-header format="numeric" listSlot="secondary">
+          Share
+        </s-table-header>
+      </s-table-header-row>
+      <s-table-body>
+        {rows.map((r) => (
+          <s-table-row key={r.key}>
+            <s-table-cell>{r.label}</s-table-cell>
+            <s-table-cell>{r.count}</s-table-cell>
+            <s-table-cell>{Math.round((r.count / Math.max(1, total)) * 100)}%</s-table-cell>
+          </s-table-row>
+        ))}
+      </s-table-body>
+    </s-table>
+  );
+}
 
 /** One small chart card in the Sales Channel / Customer Service grids. */
 function ChartCard({
@@ -370,27 +407,28 @@ function ChartCard({
   tone?: "ink" | "green";
   note: string;
 }) {
+  const id = `tip-${title.toLowerCase().replace(/[^a-z]+/g, "-")}`;
   return (
-    <s-box background="base" border="base" borderRadius="large-100" padding="base">
-      <div className="pp-card-head">
-        <span className="pp-card-title pp-dash" title={note}>
-          {title}
-        </span>
-        <div className="pp-card-value">
-          <strong>{value}</strong>
-          <span>{sub}</span>
-        </div>
-      </div>
-      <AreaChart
-        data={labels.map((l, i) => ({ label: l, value: data[i] ?? 0 }))}
-        format={format}
-        axisFormat={axis}
-        label={`${title} per day`}
-        height={200}
-        tone={tone}
-        peakLabel={false}
-      />
-    </s-box>
+    <s-section>
+      <s-stack gap="small">
+        <s-grid gridTemplateColumns="1fr auto" gap="base" alignItems="start">
+          <CardTitle id={id} title={title} note={note} />
+          <s-stack gap="none" alignItems="end">
+            <BigNumber>{value}</BigNumber>
+            <s-text color="subdued">{sub}</s-text>
+          </s-stack>
+        </s-grid>
+        <AreaChart
+          data={labels.map((l, i) => ({ label: l, value: data[i] ?? 0 }))}
+          format={format}
+          axisFormat={axis}
+          label={`${title} per day`}
+          height={200}
+          tone={tone}
+          peakLabel={false}
+        />
+      </s-stack>
+    </s-section>
   );
 }
 
@@ -410,22 +448,16 @@ function EmptyCard({
   action?: React.ReactNode;
 }) {
   return (
-    <s-box background="base" border="base" borderRadius="large-100" padding="base">
-      <div className="pp-card-head">
-        <span className="pp-card-title pp-dash">{title}</span>
-        {value !== undefined ? (
-          <div className="pp-card-value">
-            <strong style={{ fontSize: 14, color: "var(--soft)" }}>{value}</strong>
-          </div>
-        ) : null}
-      </div>
-      <s-text color="subdued">{sub}</s-text>
-      <div className="pp-empty">
-        <s-text type="strong">{heading}</s-text>
-        <p>{text}</p>
-        {action}
-      </div>
-    </s-box>
+    <s-section>
+      <s-stack gap="small-300">
+        <s-grid gridTemplateColumns="1fr auto" gap="base">
+          <DashedLabel>{title}</DashedLabel>
+          {value !== undefined ? <s-text color="subdued">{value}</s-text> : null}
+        </s-grid>
+        <s-text color="subdued">{sub}</s-text>
+        <Empty heading={heading} text={text} action={action} />
+      </s-stack>
+    </s-section>
   );
 }
 
@@ -437,8 +469,6 @@ export default function Analytics() {
   const [params] = useSearchParams();
   const fetcher = useFetcher<typeof action>();
   const tab = params.get("tab") === "tracking" ? "tracking" : "editing";
-  const [activeType, setActiveType] = useState<string | null>(null);
-  const [table, setTable] = useState(false);
 
   const money = (n: number) => formatMoney(n, currency);
   const moneyAxis = (n: number) =>
@@ -456,7 +486,7 @@ export default function Analytics() {
   };
   const pending = (field: string) => fetcher.formData?.get("field") === field;
   const turnOn = (field: (typeof TOGGLES)[number]) => (
-    <s-button onClick={() => fetcher.submit({ field }, { method: "post" })} {...(pending(field) ? { loading: true } : {})}>
+    <s-button onClick={() => fetcher.submit({ field }, { method: "post" })} loading={pending(field)}>
       Turn it on
     </s-button>
   );
@@ -475,21 +505,19 @@ export default function Analytics() {
   const resolved = kpis.upsells + kpis.declines;
   const totalUnits = sum(d.topProducts.map((p) => p.units));
   const slices: Slice[] = d.editTypes.map((t) => ({ key: t.key, label: t.label, value: t.value, color: t.color }));
-  const reasonMax = Math.max(1, ...d.reasons.map((r) => r.count));
 
   return (
     <s-page inlineSize="large">
-      <style>{STYLE}</style>
       <s-link slot="breadcrumb-actions" href="/app">
         Home
       </s-link>
-      <div className="pp-an pp-cq">
+      <s-query-container>
         <s-stack gap="large">
           {/* Header */}
           <s-stack gap="base">
             <s-stack direction="inline" justifyContent="space-between" alignItems="start" gap="base">
               <s-stack gap="small-300">
-                <h1 className="pp-an-h1">Analytics</h1>
+                <s-heading>Analytics</s-heading>
                 <s-text color="subdued">Last processed Just now</s-text>
               </s-stack>
               <s-stack direction="inline" gap="small" alignItems="center">
@@ -506,81 +534,53 @@ export default function Analytics() {
                 </s-menu>
               </s-stack>
             </s-stack>
-            <div className="pp-tabs" role="tablist" aria-label="Analytics">
-              <button type="button" role="tab" className="pp-tab" aria-selected={tab === "editing"} onClick={() => go({ tab: "editing" })}>
-                Order Editing
-              </button>
-              <button type="button" role="tab" className="pp-tab" aria-selected={tab === "tracking"} onClick={() => go({ tab: "tracking" })}>
-                Tracking
-              </button>
-            </div>
+            <Tabs
+              tabs={[
+                { key: "editing", label: "Order Editing" },
+                { key: "tracking", label: "Tracking" },
+              ]}
+              current={tab}
+              onSelect={(t) => go({ tab: t })}
+            />
           </s-stack>
 
           {tab === "editing" ? (
             <>
               {/* KPIs + main chart */}
               <s-box background="base" border="base" borderRadius="large-100" overflow="hidden">
-                <div className="pp-cq">
-                  <div className="pp-kpis">
-                    {kpiTiles.map((t) => (
-                      <div className="pp-kpi" key={t.label}>
-                        <div className="pp-kpi-top">
-                          <span className="pp-dash">{t.label}</span>
-                          <span className="pp-range">Last {days} days</span>
-                        </div>
-                        <div className="pp-kpi-row">
-                          <span className="pp-kpi-value">{t.value}</span>
-                          <Sparkline data={t.data} />
-                        </div>
-                        {t.hint ? <span className="pp-hint">{t.hint}</span> : null}
-                      </div>
-                    ))}
-                  </div>
-                </div>
+                <CellGrid columns={KPIS}>
+                  {kpiTiles.map((t, i) => (
+                    <KpiCell
+                      key={t.label}
+                      first={i === 0}
+                      label={t.label}
+                      value={t.value}
+                      hint={t.hint}
+                      spark={t.data}
+                      range={`Last ${days} days`}
+                    />
+                  ))}
+                </CellGrid>
                 <s-box padding="base">
-                  <s-stack gap="small">
-                    <s-stack direction="inline" justifyContent="end">
-                      <s-button variant="tertiary" onClick={() => setTable((v) => !v)}>
-                        {table ? "Show as chart" : "Show as table"}
-                      </s-button>
-                    </s-stack>
-                    {table ? (
-                      <s-table variant="auto">
-                        <s-table-header-row>
-                          <s-table-header listSlot="primary">Day</s-table-header>
-                          <s-table-header format="currency">Checkout</s-table-header>
-                          <s-table-header format="currency">Post Purchase</s-table-header>
-                        </s-table-header-row>
-                        <s-table-body>
-                          {labels.map((l, i) => (
-                            <s-table-row key={l}>
-                              <s-table-cell>{shortDate(l)}</s-table-cell>
-                              <s-table-cell>{money(lines.checkout[i])}</s-table-cell>
-                              <s-table-cell>{money(lines.revenue[i])}</s-table-cell>
-                            </s-table-row>
-                          ))}
-                        </s-table-body>
-                      </s-table>
-                    ) : (
-                      <MultiAreaChart
-                        labels={labels}
-                        series={[
-                          { key: "checkout", label: "Checkout", values: lines.checkout },
-                          { key: "post", label: "Post Purchase", values: lines.revenue },
-                        ]}
-                        format={money}
-                        axisFormat={moneyAxis}
-                        label="Upsell revenue per day: checkout and post purchase"
-                      />
-                    )}
+                  <s-stack gap="base">
+                    <MultiAreaChart
+                      labels={labels}
+                      series={[
+                        { key: "checkout", label: "Checkout", values: lines.checkout },
+                        { key: "post", label: "Post Purchase", values: lines.revenue },
+                      ]}
+                      format={money}
+                      axisFormat={moneyAxis}
+                      label="Upsell revenue per day: checkout and post purchase"
+                    />
                   </s-stack>
                 </s-box>
               </s-box>
 
               {/* Sales Channel */}
               <s-stack gap="base">
-                <h2 className="pp-h2">Sales Channel</h2>
-                <div className="pp-g3">
+                <s-heading>Sales Channel</s-heading>
+                <s-grid gridTemplateColumns={G3} gap="base">
                   <ChartCard
                     title="Upsell Conversion Rate"
                     value={pct2(rate(kpis.upsells, kpis.orders))}
@@ -646,9 +646,9 @@ export default function Analytics() {
                     axis={moneyAxis}
                     note="Upsell revenue ÷ paid upsells."
                   />
-                </div>
+                </s-grid>
 
-                <div className="pp-g2">
+                <s-grid gridTemplateColumns={G2} gap="base">
                   <ChartCard
                     title="Self-serve Edit Rate"
                     value={pct2(rate(kpis.editedOrders, kpis.orders))}
@@ -659,130 +659,92 @@ export default function Analytics() {
                     axis={pct0}
                     note="Orders customers edited themselves ÷ all orders."
                   />
-                  <s-box background="base" border="base" borderRadius="large-100" padding="base">
+                  <s-section>
                     <s-stack gap="small">
-                      <div className="pp-card-head">
-                        <span className="pp-card-title pp-dash">Top Upsell Products</span>
+                      <s-grid gridTemplateColumns="1fr auto" gap="base" alignItems="center">
+                        <DashedLabel>Top Upsell Products</DashedLabel>
                         <s-button href="/app/strategies">View all</s-button>
-                      </div>
+                      </s-grid>
                       <s-stack direction="inline" gap="base">
                         <s-text type="strong">{money(kpis.revenue)}</s-text>
-                        <s-text>
-                          <s-text type="strong">{totalUnits}</s-text> units
-                        </s-text>
+                        <s-text>{totalUnits} units</s-text>
                       </s-stack>
                       {d.topProducts.length ? (
-                        <div className="pp-top">
-                          <table>
-                            <thead>
-                              <tr>
-                                <th>Product</th>
-                                <th className="num">Units</th>
-                                <th className="num">Revenue</th>
-                                <th className="num">
-                                  <span className="pp-dash" title="Revenue per unit compared with the average upsell value">
-                                    Benchmark
-                                  </span>
-                                </th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {d.topProducts.map((p) => (
-                                <tr key={p.id}>
-                                  <td>
-                                    <div className="pp-prod">
-                                      {p.image ? <img src={p.image} alt="" /> : <span className="ph" />}
-                                      <span>{p.title}</span>
-                                    </div>
-                                  </td>
-                                  <td className="num">{p.units}</td>
-                                  <td className="num">{money(p.revenue)}</td>
-                                  <td className="num">
-                                    <span className={`pp-bench ${p.benchmark >= 0 ? "up" : "down"}`}>
-                                      {p.benchmark >= 0 ? "+" : ""}
-                                      {Math.round(p.benchmark)}%
-                                    </span>
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
+                        <s-table>
+                          <s-table-header-row>
+                            <s-table-header listSlot="primary">Product</s-table-header>
+                            <s-table-header format="numeric">Units</s-table-header>
+                            <s-table-header format="currency" listSlot="secondary">
+                              Revenue
+                            </s-table-header>
+                            <s-table-header format="numeric">Benchmark</s-table-header>
+                          </s-table-header-row>
+                          <s-table-body>
+                            {d.topProducts.map((p) => (
+                              <s-table-row key={p.id}>
+                                <s-table-cell>
+                                  <s-stack direction="inline" gap="small" alignItems="center">
+                                    <s-thumbnail src={p.image ?? undefined} alt="" size="small-200" />
+                                    <s-text>{p.title}</s-text>
+                                  </s-stack>
+                                </s-table-cell>
+                                <s-table-cell>{p.units}</s-table-cell>
+                                <s-table-cell>{money(p.revenue)}</s-table-cell>
+                                <s-table-cell>
+                                  <s-badge tone={p.benchmark >= 0 ? "success" : "warning"}>
+                                    {`${p.benchmark >= 0 ? "+" : ""}${Math.round(p.benchmark)}%`}
+                                  </s-badge>
+                                </s-table-cell>
+                              </s-table-row>
+                            ))}
+                          </s-table-body>
+                        </s-table>
                       ) : (
-                        <div className="pp-empty" style={{ minHeight: 160 }}>
-                          <p>No upsells paid in the last {days} days.</p>
-                        </div>
+                        <Empty text={`No upsells paid in the last ${days} days.`} />
                       )}
+                      <s-text color="subdued">Benchmark: revenue per unit compared with the average upsell value.</s-text>
                     </s-stack>
-                  </s-box>
-                </div>
+                  </s-section>
+                </s-grid>
 
-                <s-box background="base" border="base" borderRadius="large-100" padding="base">
+                <s-section>
                   <s-stack gap="base">
-                    <span className="pp-card-title pp-dash" style={{ alignSelf: "flex-start" }}>
-                      Checkout Upsell Funnel
-                    </span>
-                    <div className="pp-cq">
-                      <div className="pp-funnel">
-                        {[
-                          { label: "Views", value: "0", hint: "checkouts shown an offer" },
-                          { label: "Add-clicks", value: "0", hint: "checkouts that added one" },
-                          { label: "Conversions", value: "0", hint: "orders that kept the upsell" },
-                          { label: "Revenue", value: money(0), hint: "confirmed upsell revenue" },
-                        ].map((f) => (
-                          <div key={f.label}>
-                            <span className="pp-dash" style={{ alignSelf: "flex-start", fontSize: 13 }}>
-                              {f.label}
-                            </span>
-                            <strong>{f.value}</strong>
-                            <span className="pp-hint">{f.hint}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
+                    <DashedLabel>Checkout Upsell Funnel</DashedLabel>
+                    <CellGrid columns={KPIS}>
+                      {[
+                        { label: "Views", value: "0", hint: "checkouts shown an offer" },
+                        { label: "Add-clicks", value: "0", hint: "checkouts that added one" },
+                        { label: "Conversions", value: "0", hint: "orders that kept the upsell" },
+                        { label: "Revenue", value: money(0), hint: "confirmed upsell revenue" },
+                      ].map((f, i) => (
+                        <Cell key={f.label} first={i === 0} bottom={false}>
+                          <s-stack gap="small-300">
+                            <DashedLabel>{f.label}</DashedLabel>
+                            <BigNumber>{f.value}</BigNumber>
+                            <s-text color="subdued">{f.hint}</s-text>
+                          </s-stack>
+                        </Cell>
+                      ))}
+                    </CellGrid>
                   </s-stack>
-                </s-box>
+                </s-section>
               </s-stack>
 
               {/* Customer Service */}
               <s-stack gap="base">
-                <h2 className="pp-h2">Customer Service</h2>
-                <div className="pp-g2">
-                  <s-box background="base" border="base" borderRadius="large-100" padding="base">
+                <s-heading>Customer Service</s-heading>
+                <s-grid gridTemplateColumns={G2} gap="base">
+                  <s-section>
                     <s-stack gap="small">
-                      <span className="pp-card-title pp-dash" style={{ alignSelf: "flex-start" }}>
-                        Edit Types
-                      </span>
-                      <span className="pp-kpi-value" style={{ fontSize: 24 }}>
-                        {kpis.edits}
-                      </span>
-                      <div className="pp-donut-wrap">
-                        {kpis.edits ? (
-                          <Donut slices={slices} label="Order edits by type" active={activeType} onActive={setActiveType} />
-                        ) : (
-                          <div className="pp-empty" style={{ minHeight: 220 }}>
-                            <p>No order edits in the last {days} days.</p>
-                          </div>
-                        )}
-                        <ul className="pp-legend-list" aria-label="Edit types">
-                          {slices.map((s) => (
-                            <li key={s.key}>
-                              <button
-                                type="button"
-                                className={s.value ? "" : "zero"}
-                                onPointerEnter={() => setActiveType(s.value ? s.key : null)}
-                                onPointerLeave={() => setActiveType(null)}
-                              >
-                                <span className="pp-dot" style={{ background: s.color, opacity: s.value ? 1 : 0.45 }} />
-                                {s.label}
-                                {s.value ? <s-text color="subdued">{s.value}</s-text> : null}
-                              </button>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
+                      <DashedLabel>Edit Types</DashedLabel>
+                      <BigNumber>{kpis.edits}</BigNumber>
+                      {kpis.edits ? (
+                        <Donut slices={slices} label="Order edits by type" />
+                      ) : (
+                        <Empty text={`No order edits in the last ${days} days.`} />
+                      )}
                     </s-stack>
-                  </s-box>
+                  </s-section>
                   <ChartCard
                     title="Support Cost Savings"
                     value={money(kpis.supportCost)}
@@ -793,9 +755,9 @@ export default function Analytics() {
                     axis={moneyAxis}
                     note="Cost per edit type is set under Settings → Analytics."
                   />
-                </div>
+                </s-grid>
 
-                <div className="pp-g3">
+                <s-grid gridTemplateColumns={G3} gap="base">
                   {features.giftCard ? (
                     <EmptyCard
                       title="Revenue Saved"
@@ -824,27 +786,19 @@ export default function Analytics() {
                       action={turnOn("allowCancel")}
                     />
                   ) : d.reasons.length ? (
-                    <s-box background="base" border="base" borderRadius="large-100" padding="base">
+                    <s-section>
                       <s-stack gap="base">
                         <s-stack gap="small-300">
-                          <span className="pp-card-title pp-dash" style={{ alignSelf: "flex-start" }}>
-                            Cancellation Reasons
-                          </span>
+                          <DashedLabel>Cancellation Reasons</DashedLabel>
                           <s-text color="subdued">Why customers cancel</s-text>
                         </s-stack>
-                        <div className="pp-bars">
-                          {d.reasons.map((r) => (
-                            <div className="pp-bar-row" key={r.reason}>
-                              <span>{r.reason}</span>
-                              <s-text color="subdued">{r.count}</s-text>
-                              <div className="pp-bar-track">
-                                <div style={{ width: `${(r.count / reasonMax) * 100}%` }} />
-                              </div>
-                            </div>
-                          ))}
-                        </div>
+                        <CountTable
+                          label="Reason"
+                          rows={d.reasons.map((r) => ({ key: r.reason, label: r.reason, count: r.count }))}
+                          total={sum(d.reasons.map((r) => r.count))}
+                        />
                       </s-stack>
-                    </s-box>
+                    </s-section>
                   ) : (
                     <EmptyCard
                       title="Cancellation Reasons"
@@ -872,40 +826,51 @@ export default function Analytics() {
                       action={turnOn("allowDiscountCode")}
                     />
                   )}
-                </div>
+                </s-grid>
               </s-stack>
             </>
           ) : (
             /* Tracking tab */
             <s-stack gap="base">
               <s-box background="base" border="base" borderRadius="large-100" overflow="hidden">
-                <div className="pp-cq">
-                  <div className="pp-kpis">
-                    {[
-                      { label: "Tracking Lookups", value: d.tracking.lookups.toLocaleString(), hint: "Searches on the status page", data: lines.lookups },
-                      { label: "Orders Found", value: d.tracking.found.toLocaleString(), hint: "Order number and email matched", data: lines.lookups.map((n, i) => (n * lines.foundRate[i]) / 100) },
-                      { label: "Not Found", value: d.tracking.notFound.toLocaleString(), hint: "Wrong number or email", data: lines.lookups.map((n, i) => n - (n * lines.foundRate[i]) / 100) },
-                      {
-                        label: "WISMO Savings",
-                        value: money(d.tracking.wismoSaved),
-                        hint: `Lookups × ${d.tracking.wismoRate}% deflected × cost per ticket`,
-                        data: lines.lookups,
-                      },
-                    ].map((t) => (
-                      <div className="pp-kpi" key={t.label}>
-                        <div className="pp-kpi-top">
-                          <span className="pp-dash">{t.label}</span>
-                          <span className="pp-range">Last {days} days</span>
-                        </div>
-                        <div className="pp-kpi-row">
-                          <span className="pp-kpi-value">{t.value}</span>
-                          <Sparkline data={t.data} />
-                        </div>
-                        <span className="pp-hint">{t.hint}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+                <CellGrid columns={KPIS}>
+                  {[
+                    {
+                      label: "Tracking Lookups",
+                      value: d.tracking.lookups.toLocaleString(),
+                      hint: "Searches on the status page",
+                      data: lines.lookups,
+                    },
+                    {
+                      label: "Orders Found",
+                      value: d.tracking.found.toLocaleString(),
+                      hint: "Order number and email matched",
+                      data: lines.lookups.map((n, i) => (n * lines.foundRate[i]) / 100),
+                    },
+                    {
+                      label: "Not Found",
+                      value: d.tracking.notFound.toLocaleString(),
+                      hint: "Wrong number or email",
+                      data: lines.lookups.map((n, i) => n - (n * lines.foundRate[i]) / 100),
+                    },
+                    {
+                      label: "WISMO Savings",
+                      value: money(d.tracking.wismoSaved),
+                      hint: `Lookups × ${d.tracking.wismoRate}% deflected × cost per ticket`,
+                      data: lines.lookups,
+                    },
+                  ].map((t, i) => (
+                    <KpiCell
+                      key={t.label}
+                      first={i === 0}
+                      label={t.label}
+                      value={t.value}
+                      hint={t.hint}
+                      spark={t.data}
+                      range={`Last ${days} days`}
+                    />
+                  ))}
+                </CellGrid>
                 <s-box padding="base">
                   {d.tracking.lookups ? (
                     <AreaChart
@@ -914,26 +879,28 @@ export default function Analytics() {
                       label="Tracking lookups per day"
                     />
                   ) : (
-                    <div className="pp-empty">
-                      <s-text type="strong">No tracking lookups yet</s-text>
-                      <p>
-                        {features.tracking
+                    <Empty
+                      heading="No tracking lookups yet"
+                      text={
+                        features.tracking
                           ? "Link the status page from your store's menu or shipping emails so customers can find it."
-                          : "The tracking page is turned off, so customers can't look up their orders."}
-                      </p>
-                      {features.tracking ? (
-                        <s-button href={d.trackingUrl} target="_blank">
-                          Open status page
-                        </s-button>
-                      ) : (
-                        turnOn("trackingEnabled")
-                      )}
-                    </div>
+                          : "The tracking page is turned off, so customers can't look up their orders."
+                      }
+                      action={
+                        features.tracking ? (
+                          <s-button href={d.trackingUrl} target="_blank">
+                            Open status page
+                          </s-button>
+                        ) : (
+                          turnOn("trackingEnabled")
+                        )
+                      }
+                    />
                   )}
                 </s-box>
               </s-box>
 
-              <div className="pp-g2">
+              <s-grid gridTemplateColumns={G2} gap="base">
                 <ChartCard
                   title="Found Rate"
                   value={pct1(rate(d.tracking.found, d.tracking.lookups))}
@@ -945,47 +912,40 @@ export default function Analytics() {
                   tone="green"
                   note="Lookups that found an order ÷ all lookups."
                 />
-                <s-box background="base" border="base" borderRadius="large-100" padding="base">
+                <s-section>
                   <s-stack gap="base">
                     <s-stack gap="small-300">
-                      <span className="pp-card-title pp-dash" style={{ alignSelf: "flex-start" }}>
-                        Order Status When Tracked
-                      </span>
+                      <DashedLabel>Order Status When Tracked</DashedLabel>
                       <s-text color="subdued">Fulfillment status of the orders customers looked up</s-text>
                     </s-stack>
                     {d.tracking.statuses.length ? (
-                      <div className="pp-bars">
-                        {d.tracking.statuses.map((s) => (
-                          <div className="pp-bar-row" key={s.status}>
-                            <span>{STATUS_LABEL[s.status] ?? s.status}</span>
-                            <s-text color="subdued">{s.count}</s-text>
-                            <div className="pp-bar-track">
-                              <div style={{ width: `${(s.count / Math.max(1, d.tracking.found)) * 100}%` }} />
-                            </div>
-                          </div>
-                        ))}
-                      </div>
+                      <CountTable
+                        label="Status"
+                        rows={d.tracking.statuses.map((x) => ({
+                          key: x.status,
+                          label: STATUS_LABEL[x.status] ?? x.status,
+                          count: x.count,
+                        }))}
+                        total={d.tracking.found}
+                      />
                     ) : (
-                      <div className="pp-empty" style={{ minHeight: 160 }}>
-                        <p>No orders tracked in the last {days} days.</p>
-                      </div>
+                      <Empty text={`No orders tracked in the last ${days} days.`} />
                     )}
                   </s-stack>
-                </s-box>
-              </div>
+                </s-section>
+              </s-grid>
             </s-stack>
           )}
 
-          {d.ordersCapped ? (
-            <s-text color="subdued">Order counts include the most recent 2,000 orders in this period.</s-text>
-          ) : null}
+          {d.ordersCapped ? <s-text color="subdued">Order counts include the most recent 2,000 orders in this period.</s-text> : null}
 
-          <div className="pp-foot">
+          <s-divider />
+          <s-stack alignItems="center" gap="small-300">
             <s-text type="strong">Amplio</s-text>
             <s-text color="subdued">Helping Shopify merchants grow revenue with post-purchase upsells</s-text>
-          </div>
+          </s-stack>
         </s-stack>
-      </div>
+      </s-query-container>
     </s-page>
   );
 }

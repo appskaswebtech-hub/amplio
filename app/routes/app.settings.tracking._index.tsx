@@ -23,7 +23,7 @@ export default function TrackingSettings() {
             title="Tracking Page"
             text="Customize the branded tracking page and its notifications."
             href="/app/settings/tracking/page"
-            right={trackingEnabled ? <s-badge tone="success">On</s-badge> : <span>Off</span>}
+            right={trackingEnabled ? <s-badge tone="success">On</s-badge> : <s-text color="subdued">Off</s-text>}
           />
           <SettingsRow
             icon="chart-line"

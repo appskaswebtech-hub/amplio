@@ -30,65 +30,58 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   return { orders };
 };
 
-const STYLE = `
-.pp-plan { max-width:966px; margin:0 auto; }
-.pp-tiers { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:10px; font-size:13px; color:#616161; }
-.pp-tiers li[aria-current="true"] { color:#303030; font-weight:550; }
-`;
-
 export default function Plan() {
   const { orders } = useLoaderData<typeof loader>();
   const current = orders === null ? -1 : TIERS.findIndex((t) => orders <= t.max);
 
   return (
-    <s-page inlineSize="large">
-      <style>{STYLE}</style>
+    <s-page inlineSize="base">
       <s-link slot="breadcrumb-actions" href="/app/settings">
         Settings
       </s-link>
-      <div className="pp-plan">
-        <s-stack gap="base">
-          <s-section>
+      <s-stack gap="base">
+        <s-section>
+          <s-stack gap="small-300">
+            <s-heading>Your plan</s-heading>
+            <s-text color="subdued">Free during early access</s-text>
+          </s-stack>
+        </s-section>
+
+        <s-section>
+          <s-stack gap="base">
             <s-stack gap="small-300">
-              <s-heading>Your plan</s-heading>
-              <s-text color="subdued">Free during early access</s-text>
+              <s-heading>Your volume</s-heading>
+              <s-text color="subdued">
+                {orders === null ? "Order count unavailable" : `${orders.toLocaleString()} orders in the last 30 days`}
+              </s-text>
             </s-stack>
-          </s-section>
+            {current >= 0 ? (
+              <s-text>
+                Your volume matches the {TIERS[current].label.toLowerCase()} plan. Nothing is charged while billing is in early access.
+              </s-text>
+            ) : null}
+          </s-stack>
+        </s-section>
 
-          <s-section>
-            <s-stack gap="base">
-              <s-stack gap="small-300">
-                <s-heading>Your volume</s-heading>
-                <s-text color="subdued">
-                  {orders === null ? "Order count unavailable" : `${orders.toLocaleString()} orders in the last 30 days`}
-                </s-text>
-              </s-stack>
-              {current >= 0 ? (
-                <s-text>
-                  Your volume matches the {TIERS[current].label.toLowerCase()} plan. Nothing is charged while billing is in
-                  early access.
-                </s-text>
-              ) : null}
+        <s-section>
+          <s-stack gap="base">
+            <s-stack gap="small-300">
+              <s-heading>Pricing</s-heading>
+              <s-text color="subdued">Orders per month decide the plan</s-text>
             </s-stack>
-          </s-section>
-
-          <s-section>
-            <s-stack gap="base">
-              <s-stack gap="small-300">
-                <s-heading>Pricing</s-heading>
-                <s-text color="subdued">Orders per month decide the plan</s-text>
-              </s-stack>
-              <ul className="pp-tiers">
-                {TIERS.map((t, i) => (
-                  <li key={t.label} aria-current={i === current ? "true" : undefined}>
+            <s-unordered-list>
+              {TIERS.map((t, i) => (
+                <s-list-item key={t.label}>
+                  <s-text type={i === current ? "strong" : undefined} color={i === current ? undefined : "subdued"}>
                     {t.label} — {t.price}
-                  </li>
-                ))}
-              </ul>
-            </s-stack>
-          </s-section>
-        </s-stack>
-      </div>
+                  </s-text>
+                  {i === current ? <s-badge tone="info">Your volume</s-badge> : null}
+                </s-list-item>
+              ))}
+            </s-unordered-list>
+          </s-stack>
+        </s-section>
+      </s-stack>
     </s-page>
   );
 }

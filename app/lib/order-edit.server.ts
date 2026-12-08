@@ -305,6 +305,17 @@ export async function updateQuantities(
  * then has an outstanding balance; the customer pays it on Shopify's payment
  * page (`paymentUrl`), and Shopify also emails them the updated order.
  */
+/**
+ * Products the shopper viewed before buying, newest first. Written to the cart
+ * by the Recently Viewed Tracker app embed as "_amplio_recent".
+ */
+export function recentlyViewed(order: CustomerOrder): string[] {
+  const raw = order.attributes.find((a) => a.key === "_amplio_recent")?.value ?? "";
+  return [...new Set(raw.split(/[s,]+/).filter((id) => /^d+$/.test(id)))]
+    .slice(0, 10)
+    .map((id) => `gid://shopify/Product/${id}`);
+}
+
 export async function addToOrder(admin: Admin, order: CustomerOrder, variantId: string, quantity: number) {
   const begin = await admin.graphql(
     `#graphql

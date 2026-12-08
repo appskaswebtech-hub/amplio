@@ -61,9 +61,7 @@ export default function TrackingSettings() {
         </SettingsCard>
         <SettingsCard heading="Link" description="Add it to your store menu, footer, or shipping emails.">
           <s-stack direction="inline" gap="small" alignItems="center">
-            <s-text>
-              <code style={{ fontSize: "0.9em" }}>{d.url}</code>
-            </s-text>
+            <s-text type="strong">{d.url}</s-text>
             <s-button variant="tertiary" icon="clipboard" onClick={copy} accessibilityLabel="Copy link" />
           </s-stack>
           <s-stack direction="inline" gap="small">

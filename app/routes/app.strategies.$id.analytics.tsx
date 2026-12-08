@@ -4,7 +4,7 @@ import { boundary } from "@shopify/shopify-app-react-router/server";
 import db from "../db.server";
 import { authenticate } from "../shopify.server";
 import { STATUSES, STATUS_LABEL, parsePlacements, typeLabel, type Status } from "../lib/strategies";
-import { PageTitle, formatMoney, timeAgo } from "../components/ui";
+import { CellGrid, KpiCell, PageTitle, formatMoney, timeAgo } from "../components/ui";
 import { AreaChart, shortDate } from "../components/charts";
 
 const RANGES = [7, 30, 90] as const;
@@ -86,18 +86,6 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   };
 };
 
-const STYLE = `
-.pp-akpis { container-type:inline-size; }
-.pp-akpis-grid { display:grid; grid-template-columns:repeat(2, 1fr); }
-@container (inline-size > 900px) { .pp-akpis-grid { grid-template-columns:repeat(4, 1fr); } }
-.pp-akpi { padding:14px 18px; border-right:1px solid #ebebeb; border-bottom:1px solid #ebebeb; display:flex; flex-direction:column; gap:6px; }
-.pp-akpi-top { display:flex; justify-content:space-between; gap:8px; font-size:13px; }
-.pp-akpi-label { border-bottom:1px dashed #b5b5b5; }
-.pp-akpi-range { color:#8a8a8a; font-size:11px; white-space:nowrap; }
-.pp-akpi-value { font-size:22px; font-weight:650; font-variant-numeric:tabular-nums; }
-.pp-akpi-hint { color:#8a8a8a; font-size:12px; }
-`;
-
 export default function StrategyAnalytics() {
   const { days, currency, strategy, kpis, revenueSeries, viewSeries, recent } = useLoaderData<typeof loader>();
   const navigate = useNavigate();
@@ -124,7 +112,6 @@ export default function StrategyAnalytics() {
 
   return (
     <s-page heading={`${strategy.name} analytics`} inlineSize="large">
-      <style>{STYLE}</style>
       <s-link slot="breadcrumb-actions" href="/app/strategies">
         Upsell Strategies
       </s-link>
@@ -151,20 +138,20 @@ export default function StrategyAnalytics() {
         </s-stack>
 
         <s-box background="base" border="base" borderRadius="large-100" overflow="hidden">
-          <div className="pp-akpis">
-            <div className="pp-akpis-grid">
-              {tiles.map((t) => (
-                <div className="pp-akpi" key={t.label}>
-                  <div className="pp-akpi-top">
-                    <span className="pp-akpi-label">{t.label}</span>
-                    {t.label !== "Status" ? <span className="pp-akpi-range">Last {days} days</span> : null}
-                  </div>
-                  <div className="pp-akpi-value">{t.value}</div>
-                  <div className="pp-akpi-hint">{t.hint}</div>
-                </div>
+          <s-query-container>
+            <CellGrid columns="@container (inline-size > 900px) 1fr 1fr 1fr 1fr, 1fr 1fr">
+              {tiles.map((t, i) => (
+                <KpiCell
+                  key={t.label}
+                  first={i % 4 === 0}
+                  label={t.label}
+                  value={t.value}
+                  hint={t.hint}
+                  range={t.label !== "Status" ? `Last ${days} days` : undefined}
+                />
               ))}
-            </div>
-          </div>
+            </CellGrid>
+          </s-query-container>
         </s-box>
 
         <s-section heading={`Upsell revenue per day (${currency})`}>
@@ -196,7 +183,9 @@ export default function StrategyAnalytics() {
             <s-table variant="auto">
               <s-table-header-row>
                 <s-table-header listSlot="primary">When</s-table-header>
-                <s-table-header format="currency" listSlot="secondary">Upsell</s-table-header>
+                <s-table-header format="currency" listSlot="secondary">
+                  Upsell
+                </s-table-header>
                 <s-table-header format="currency">Original order</s-table-header>
                 <s-table-header listSlot="inline">Date</s-table-header>
               </s-table-header-row>

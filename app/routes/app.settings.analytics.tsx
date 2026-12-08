@@ -6,13 +6,7 @@ import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import { getSettings, updateSettings } from "../models/settings.server";
-import {
-  EDIT_TYPE_KEYS,
-  EDIT_TYPE_LABEL,
-  defaultSupportCosts,
-  parseSupportCosts,
-  type SupportCosts,
-} from "../lib/support-costs";
+import { EDIT_TYPE_KEYS, EDIT_TYPE_LABEL, defaultSupportCosts, parseSupportCosts, type SupportCosts } from "../lib/support-costs";
 import { SettingsCard, SettingsHeading } from "../components/settings-ui";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
@@ -38,21 +32,6 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   await updateSettings(session.shop, { supportCosts: JSON.stringify(costs) });
   return { ok: true, message: "Support savings saved" };
 };
-
-const STYLE = `
-.pp-cost { width:100%; border-collapse:collapse; font-size:13px; }
-.pp-cost th { text-align:left; font-weight:550; padding:10px 12px; border-bottom:1px solid #e3e3e3; vertical-align:bottom; }
-.pp-cost td { padding:6px 12px; border-bottom:1px solid #ebebeb; vertical-align:middle; }
-.pp-cost .c { text-align:center; }
-.pp-cost .r { text-align:right; }
-.pp-cost input[type="number"] { font:inherit; width:100%; max-width:110px; height:30px; border:1px solid #8a8a8a; border-radius:8px; padding:0 8px; box-sizing:border-box; }
-.pp-cost input[type="checkbox"] { width:16px; height:16px; accent-color:#005bd3; }
-.pp-cost input:focus-visible { outline:2px solid #005bd3; outline-offset:1px; }
-.pp-cost .off td:first-child { color:#8a8a8a; }
-@media (prefers-color-scheme: dark) {
-  :root:where(:not([data-theme="light"])) .pp-cost th, :root:where(:not([data-theme="light"])) .pp-cost td { border-color:#333; }
-}
-`;
 
 export default function AnalyticsSettings() {
   const d = useLoaderData<typeof loader>();
@@ -81,8 +60,12 @@ export default function AnalyticsSettings() {
 
   return (
     <Form method="post" ref={formRef}>
-      <StateSaveBar id="analytics-save-bar" dirty={dirty} onSave={() => formRef.current?.requestSubmit()} onDiscard={() => setCosts(d.costs)} />
-      <style>{STYLE}</style>
+      <StateSaveBar
+        id="analytics-save-bar"
+        dirty={dirty}
+        onSave={() => formRef.current?.requestSubmit()}
+        onDiscard={() => setCosts(d.costs)}
+      />
       <input type="hidden" name="supportCosts" value={value} />
       <s-stack gap="base">
         <SettingsHeading>Analytics</SettingsHeading>
@@ -91,98 +74,92 @@ export default function AnalyticsSettings() {
           description="Each self-service edit replaces an action a support agent would otherwise perform manually, saving your team time and money. Set the estimated minutes and cost per edit type. This counts agent labor only - a product addition's revenue is tracked separately under Upsell Revenue, so including it here is not a double-count. Turn off any type you don't consider a genuine support deflection."
         >
           <s-banner tone="info">
-            Costs are in your store currency ({d.currency}). A support ticket typically costs the price of a few minutes
-            of agent time; set it to your fully-loaded agent cost (labor + overhead) per edit.
+            Costs are in your store currency ({d.currency}). A support ticket typically costs the price of a few minutes of agent time; set
+            it to your fully-loaded agent cost (labor + overhead) per edit.
           </s-banner>
 
-          <table className="pp-cost">
-            <thead>
-              <tr>
-                <th>Edit type</th>
-                <th className="c">Counts as support</th>
-                <th className="r">Minutes</th>
-                <th className="r">Cost ({symbol})</th>
-              </tr>
-            </thead>
-            <tbody>
+          <s-table>
+            <s-table-header-row>
+              <s-table-header listSlot="primary">Edit type</s-table-header>
+              <s-table-header>Counts as support</s-table-header>
+              <s-table-header format="numeric">Minutes</s-table-header>
+              <s-table-header format="numeric">Cost ({symbol})</s-table-header>
+            </s-table-header-row>
+            <s-table-body>
               {EDIT_TYPE_KEYS.map((k) => {
                 const t = costs.types[k];
                 return (
-                  <tr key={k} className={t.on ? "" : "off"}>
-                    <td>{EDIT_TYPE_LABEL[k]}</td>
-                    <td className="c">
-                      <input
-                        type="checkbox"
-                        aria-label={`${EDIT_TYPE_LABEL[k]} counts as support`}
+                  <s-table-row key={k}>
+                    <s-table-cell>
+                      <s-text color={t.on ? undefined : "subdued"}>{EDIT_TYPE_LABEL[k]}</s-text>
+                    </s-table-cell>
+                    <s-table-cell>
+                      <s-checkbox
+                        accessibilityLabel={`${EDIT_TYPE_LABEL[k]} counts as support`}
                         checked={t.on}
-                        onChange={(e) => setType(k, { on: e.target.checked })}
+                        onChange={(e) => setType(k, { on: e.currentTarget.checked })}
                       />
-                    </td>
-                    <td className="r">
-                      <input
-                        type="number"
+                    </s-table-cell>
+                    <s-table-cell>
+                      <s-number-field
+                        label={`${EDIT_TYPE_LABEL[k]} minutes`}
+                        labelAccessibilityVisibility="exclusive"
                         min={0}
                         max={600}
-                        aria-label={`${EDIT_TYPE_LABEL[k]} minutes`}
-                        value={t.minutes}
-                        onChange={(e) => setType(k, { minutes: num(e.target.value) })}
+                        value={String(t.minutes)}
+                        disabled={!t.on}
+                        onInput={(e) => setType(k, { minutes: num(e.currentTarget.value) })}
                       />
-                    </td>
-                    <td className="r">
-                      <input
-                        type="number"
+                    </s-table-cell>
+                    <s-table-cell>
+                      <s-number-field
+                        label={`${EDIT_TYPE_LABEL[k]} cost`}
+                        labelAccessibilityVisibility="exclusive"
                         min={0}
-                        step="0.01"
-                        aria-label={`${EDIT_TYPE_LABEL[k]} cost`}
-                        value={t.cost}
-                        onChange={(e) => setType(k, { cost: num(e.target.value) })}
+                        step={0.01}
+                        value={String(t.cost)}
+                        disabled={!t.on}
+                        onInput={(e) => setType(k, { cost: num(e.currentTarget.value) })}
                       />
-                    </td>
-                  </tr>
+                    </s-table-cell>
+                  </s-table-row>
                 );
               })}
-            </tbody>
-          </table>
+            </s-table-body>
+          </s-table>
 
           <s-divider />
 
           <s-stack gap="small-300">
             <s-text type="strong">WISMO savings (tracking page)</s-text>
             <s-text color="subdued">
-              Estimated support tickets deflected when customers self-serve via the tracking page: lookups × deflection
-              rate × cost per ticket.
+              Estimated support tickets deflected when customers self-serve via the tracking page: lookups × deflection rate × cost per
+              ticket.
             </s-text>
           </s-stack>
-          <table className="pp-cost">
-            <tbody>
-              <tr>
-                <td>Deflection rate (% of lookups)</td>
-                <td className="r">
-                  <input
-                    type="number"
-                    min={0}
-                    max={100}
-                    aria-label="Deflection rate in percent"
-                    value={costs.wismoRate}
-                    onChange={(e) => setCosts((c) => ({ ...c, wismoRate: Math.min(100, num(e.target.value)) }))}
-                  />
-                </td>
-              </tr>
-              <tr>
-                <td>Cost per deflected ticket ({symbol})</td>
-                <td className="r">
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    aria-label="Cost per deflected ticket"
-                    value={costs.wismoCost}
-                    onChange={(e) => setCosts((c) => ({ ...c, wismoCost: num(e.target.value) }))}
-                  />
-                </td>
-              </tr>
-            </tbody>
-          </table>
+          <s-grid gridTemplateColumns="@container (inline-size > 480px) 1fr 1fr, 1fr" gap="base">
+            <s-number-field
+              label="Deflection rate (% of lookups)"
+              min={0}
+              max={100}
+              suffix="%"
+              value={String(costs.wismoRate)}
+              onInput={(e) => {
+                const v = Math.min(100, num(e.currentTarget.value));
+                setCosts((c) => ({ ...c, wismoRate: v }));
+              }}
+            />
+            <s-number-field
+              label={`Cost per deflected ticket (${symbol})`}
+              min={0}
+              step={0.01}
+              value={String(costs.wismoCost)}
+              onInput={(e) => {
+                const v = num(e.currentTarget.value);
+                setCosts((c) => ({ ...c, wismoCost: v }));
+              }}
+            />
+          </s-grid>
           <s-stack direction="inline">
             <s-button onClick={() => setCosts(d.defaults)}>Reset to defaults</s-button>
           </s-stack>

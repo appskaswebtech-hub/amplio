@@ -197,6 +197,16 @@ export type BlockShopQueryVariables = AdminTypes.Exact<{ [key: string]: never; }
 
 export type BlockShopQuery = { shop: Pick<AdminTypes.Shop, 'currencyCode'> };
 
+export type BlockPickedProductsQueryVariables = AdminTypes.Exact<{
+  ids: Array<AdminTypes.Scalars['ID']['input']> | AdminTypes.Scalars['ID']['input'];
+}>;
+
+
+export type BlockPickedProductsQuery = { nodes: Array<AdminTypes.Maybe<(
+    Pick<AdminTypes.Product, 'id' | 'title'>
+    & { featuredMedia?: AdminTypes.Maybe<{ preview?: AdminTypes.Maybe<{ image?: AdminTypes.Maybe<Pick<AdminTypes.Image, 'url'>> }> }> }
+  )>> };
+
 export type SettingsGeneralShopQueryVariables = AdminTypes.Exact<{ [key: string]: never; }>;
 
 
@@ -299,6 +309,7 @@ interface GeneratedQueryTypes {
   "#graphql\n      query AnalyticsOrders($after: String, $query: String) {\n        orders(first: 250, after: $after, query: $query, sortKey: CREATED_AT) {\n          pageInfo { hasNextPage endCursor }\n          nodes { createdAt }\n        }\n      }": {return: AnalyticsOrdersQuery, variables: AnalyticsOrdersQueryVariables},
   "#graphql\n      query AnalyticsShop { shop { currencyCode primaryDomain { host } } }": {return: AnalyticsShopQuery, variables: AnalyticsShopQueryVariables},
   "#graphql\n    query BlockShop { shop { currencyCode } }": {return: BlockShopQuery, variables: BlockShopQueryVariables},
+  "#graphql\n      query BlockPickedProducts($ids: [ID!]!) {\n        nodes(ids: $ids) {\n          ... on Product { id title featuredMedia { preview { image { url(transform: { maxWidth: 80, maxHeight: 80 }) } } } }\n        }\n      }": {return: BlockPickedProductsQuery, variables: BlockPickedProductsQueryVariables},
   "#graphql\n      query SettingsGeneralShop { shop { name currencyCode ianaTimezone timezoneOffset } }": {return: SettingsGeneralShopQuery, variables: SettingsGeneralShopQueryVariables},
   "#graphql\n      query SettingsAnalyticsShop { shop { currencyCode } }": {return: SettingsAnalyticsShopQuery, variables: SettingsAnalyticsShopQueryVariables},
   "#graphql\n      query SettingsCheckoutShop {\n        shop { currencyCode shipsToCountries currencySettings(first: 50) { nodes { currencyCode enabled } } }\n      }": {return: SettingsCheckoutShopQuery, variables: SettingsCheckoutShopQueryVariables},

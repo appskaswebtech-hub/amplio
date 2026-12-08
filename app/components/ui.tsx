@@ -1,3 +1,5 @@
+import { Sparkline } from "./charts";
+
 /** Small shared building blocks for the admin pages. */
 
 export function formatMoney(amount: number, currency = "USD") {
@@ -26,22 +28,12 @@ export function timeAgo(iso: string | Date) {
 }
 
 /** One KPI tile. Grids of these collapse to 2 columns on phones. */
-export function StatTile({
-  label,
-  value,
-  hint,
-}: {
-  label: string;
-  value: string;
-  hint?: string;
-}) {
+export function StatTile({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
     <s-box padding="base" background="base" borderWidth="base" borderRadius="large-100">
       <s-stack gap="small-200">
         <s-text color="subdued">{label}</s-text>
-        <s-heading>
-          <span style={{ fontSize: "1.5rem", fontVariantNumeric: "tabular-nums" }}>{value}</span>
-        </s-heading>
+        <s-heading>{value}</s-heading>
         {hint ? <s-text color="subdued">{hint}</s-text> : null}
       </s-stack>
     </s-box>
@@ -49,8 +41,7 @@ export function StatTile({
 }
 
 /** Four columns on desktop, two on tablets/phones. */
-export const KPI_COLUMNS =
-  "@container (inline-size > 720px) 1fr 1fr 1fr 1fr, 1fr 1fr";
+export const KPI_COLUMNS = "@container (inline-size > 720px) 1fr 1fr 1fr 1fr, 1fr 1fr";
 
 /** Two columns on desktop, one on phones. */
 export const TWO_COLUMNS = "@container (inline-size > 560px) 1fr 1fr, 1fr";
@@ -82,10 +73,87 @@ export function PageTitle({ title, subtitle, badge }: { title: string; subtitle?
   return (
     <s-stack gap="small-300">
       <s-stack direction="inline" gap="small" alignItems="center">
-        <h1 style={{ margin: 0, fontSize: "1.375rem", lineHeight: "1.75rem", fontWeight: 650 }}>{title}</h1>
+        <s-heading>{title}</s-heading>
         {badge}
       </s-stack>
       {subtitle ? <s-text color="subdued">{subtitle}</s-text> : null}
     </s-stack>
+  );
+}
+
+/** A KPI value: Polaris heading style, not announced as a heading. */
+export function BigNumber({ children }: { children: React.ReactNode }) {
+  return <s-heading accessibilityRole="none">{children}</s-heading>;
+}
+
+/** Label with a dashed underline (it has an explanation), like Shopify's analytics. */
+export function DashedLabel({ id, children, note }: { id?: string; children: React.ReactNode; note?: string }) {
+  return (
+    <s-stack direction="inline">
+      <s-box borderStyle="none none dashed none" borderWidth="none none base none" borderColor="strong">
+        <s-text interestFor={note ? id : undefined}>{children}</s-text>
+      </s-box>
+      {note && id ? <s-tooltip id={id}>{note}</s-tooltip> : null}
+    </s-stack>
+  );
+}
+
+/** Cells in one card, separated by thin lines (KPI strip, funnel). Columns without repeat(): the responsive syntax splits on commas. */
+export function CellGrid({ columns, children }: { columns: string; children: React.ReactNode }) {
+  return (
+    <s-grid gridTemplateColumns={columns} gap="none">
+      {children}
+    </s-grid>
+  );
+}
+
+/** A cell with a line on its left (not the first one) and optionally below. */
+export function Cell({ first = false, bottom = true, children }: { first?: boolean; bottom?: boolean; children: React.ReactNode }) {
+  return (
+    <s-box
+      padding="base"
+      borderStyle={`none none ${bottom ? "solid" : "none"} ${first ? "none" : "solid"}`}
+      borderWidth={`none none ${bottom ? "base" : "none"} ${first ? "none" : "base"}`}
+      borderColor="base"
+    >
+      {children}
+    </s-box>
+  );
+}
+
+/** One KPI: dashed label, period on the right, big value with an optional sparkline, hint below. */
+export function KpiCell({
+  label,
+  value,
+  hint,
+  spark,
+  range,
+  first,
+}: {
+  label: string;
+  value: string;
+  hint?: string;
+  spark?: number[];
+  range?: string;
+  first?: boolean;
+}) {
+  return (
+    <Cell first={first}>
+      <s-stack gap="small-300">
+        <s-grid gridTemplateColumns="1fr auto" gap="small" alignItems="center">
+          <DashedLabel>{label}</DashedLabel>
+          {range ? <s-text color="subdued">{range}</s-text> : null}
+        </s-grid>
+        {spark ? (
+          <s-grid gridTemplateColumns="auto 1fr" gap="base" alignItems="center">
+            <BigNumber>{value}</BigNumber>
+            <Sparkline data={spark} />
+          </s-grid>
+        ) : (
+          <BigNumber>{value}</BigNumber>
+        )}
+        {hint ? <s-text color="subdued">{hint}</s-text> : null}
+      </s-stack>
+    </Cell>
   );
 }
