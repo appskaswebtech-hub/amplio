@@ -5,6 +5,42 @@ import { normalizeShop } from "../lib/shopify-data.server";
 import { addToOrder, editEligibility, loadOrder, logEdit, recentlyViewed } from "../lib/order-edit.server";
 import { canOfferVariant, searchProducts, suggestedProducts } from "../lib/add-to-order.server";
 import { withDebug } from "../lib/debug-log.server";
+import db from "../db.server";
+import { matchStrategy, resolveDiscount } from "../models/offers.server";
+import { loadUpsellProducts } from "../lib/thank-you-upsell.server";
+import type { CustomerOrder } from "../lib/order-edit.server";
+
+/**
+ * The upsell strategy for this order on the thank-you page (Strategies with
+ * the "Thank You Page" placement): its texts and products, each with the
+ * discount it gets. Null when no strategy applies.
+ */
+async function strategyOffer(shop: string, order: CustomerOrder) {
+  const found = await matchStrategy(
+    shop,
+    {
+      productIds: order.lineItems.map((l) => l.productId).filter((id): id is string => !!id),
+      total: order.total,
+      countryCode: order.countryCode,
+      referenceId: order.id,
+    },
+    "THANK_YOU",
+  );
+  if (!found) return null;
+  const { strategy, picks, settings } = found;
+  const products = await loadUpsellProducts(
+    shop,
+    picks.map((p) => p.productId),
+  );
+  if (!products.length) return null;
+  return {
+    strategy,
+    products: products.map((p) => {
+      const rule = resolveDiscount(strategy, p.id, settings);
+      return { ...p, discountPercent: rule.discountType === "PERCENTAGE" ? Math.max(0, Math.min(100, rule.discountValue)) : 0 };
+    }),
+  };
+}
 
 /**
  * Backend for "Add products to your order" on the thank-you page
@@ -60,16 +96,42 @@ export const loader = withDebug("ty-edit:loader", async ({ request }: LoaderFunc
   const eligibility = editEligibility(found.order, settings);
   if (!eligibility.open || eligibility.locked) return cors(Response.json({ status: "closed" }));
 
-  const products = await suggestedProducts(shop, settings, recentlyViewed(found.order)).catch((e) => {
-    console.error("add-to-order products failed", e);
-    return [];
-  });
+  const [products, offer] = await Promise.all([
+    suggestedProducts(shop, settings, recentlyViewed(found.order)).catch((e) => {
+      console.error("add-to-order products failed", e);
+      return [];
+    }),
+    strategyOffer(shop, found.order).catch((e) => {
+      console.error("thank-you strategy failed", e);
+      return null;
+    }),
+  ]);
+  if (offer) {
+    // One view per order, however often the page reloads.
+    const seen = await db.offerEvent.findFirst({ where: { offerId: offer.strategy.id, type: "VIEW", orderRef: found.order.id } });
+    if (!seen) {
+      await db.offerEvent
+        .create({ data: { shop, offerId: offer.strategy.id, type: "VIEW", orderRef: found.order.id, orderTotal: found.order.total } })
+        .catch((e) => console.error("thank-you view event", e));
+    }
+  }
+  const offerIds = new Set(offer?.products.map((p) => p.id) ?? []);
   return cors(
     Response.json({
       status: "open",
       deadline: eligibility.deadline,
       payment: settings.postEditPayment,
-      products,
+      offer: offer
+        ? {
+            id: offer.strategy.id,
+            headline: offer.strategy.headline,
+            description: offer.strategy.description,
+            buttonText: offer.strategy.buttonText,
+            products: offer.products,
+          }
+        : null,
+      // The strategy's products are shown first; don't repeat them below.
+      products: products.filter((p) => !offerIds.has(p.id)),
     }),
   );
 });
@@ -82,6 +144,7 @@ export const action = withDebug("ty-edit:action", async ({ request }: ActionFunc
     number?: string;
     variantId?: string;
     quantity?: number;
+    offerId?: string;
   };
   const fail = (error: string, status = 400) => cors(Response.json({ ok: false, error }, { status }));
 
@@ -93,15 +156,40 @@ export const action = withDebug("ty-edit:action", async ({ request }: ActionFunc
   const eligibility = editEligibility(found.order, settings);
   if (!eligibility.open || eligibility.locked) return fail("This order can no longer be changed.", 403);
 
-  const numericVariant = String(body.variantId ?? "").split("/").pop() ?? "";
+  const numericVariant =
+    String(body.variantId ?? "")
+      .split("/")
+      .pop() ?? "";
   if (!/^\d+$/.test(numericVariant)) return fail("Choose a product.");
   const variantGid = `gid://shopify/ProductVariant/${numericVariant}`;
-  const quantity = Math.min(Math.max(Math.floor(Number(body.quantity) || 1), 1), 10);
-  if (!(await canOfferVariant(shop, settings, variantGid))) return fail("This product can't be added.");
+  let quantity = Math.min(Math.max(Math.floor(Number(body.quantity) || 1), 1), 10);
 
-  const result = await addToOrder(found.admin, found.order, variantGid, quantity);
+  // From the strategy: check it still applies to this order and offers this variant.
+  let discount: { percent: number; description: string } | undefined;
+  let fromOffer: { id: string; price: number } | null = null;
+  if (body.offerId) {
+    const offer = await strategyOffer(shop, found.order);
+    const product =
+      offer?.strategy.id === body.offerId ? offer.products.find((p) => p.variants.some((v) => v.id === numericVariant)) : null;
+    if (!offer || !product) return fail("This offer is no longer available.");
+    if (offer.strategy.maxQuantity) quantity = Math.min(quantity, offer.strategy.maxQuantity);
+    discount = product.discountPercent
+      ? { percent: product.discountPercent, description: offer.strategy.title || "Upsell discount" }
+      : undefined;
+    fromOffer = { id: offer.strategy.id, price: product.variants.find((v) => v.id === numericVariant)!.price };
+  } else if (!(await canOfferVariant(shop, settings, variantGid))) {
+    return fail("This product can't be added.");
+  }
+
+  const result = await addToOrder(found.admin, found.order, variantGid, quantity, discount);
   if (!result.ok) return fail(result.error);
   await logEdit(shop, found.order, "PRODUCT", result.details);
+  if (fromOffer) {
+    const revenue = Math.round(fromOffer.price * quantity * (1 - (discount?.percent ?? 0) / 100) * 100) / 100;
+    await db.offerEvent
+      .create({ data: { shop, offerId: fromOffer.id, type: "ACCEPT", orderRef: found.order.id, revenue, orderTotal: found.order.total } })
+      .catch((e) => console.error("thank-you accept event", e));
+  }
   return cors(
     Response.json({
       ok: true,

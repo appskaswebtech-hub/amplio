@@ -541,7 +541,8 @@ export default function StrategyEditor() {
   if (!f.placements.length) issues.push("Pick at least one placement.");
   if (f.audience === "FILTER" && !f.conditions.length) issues.push("Add a filter, or show it to all customers.");
   if (f.status === "SCHEDULED" && !f.startDate) issues.push("Set when the strategy goes live.");
-  const onlyLater = f.placements.length > 0 && !f.placements.includes("POST_PURCHASE");
+  // Placements that show strategies today: One-Click Upsell and the Thank You page.
+  const onlyLater = f.placements.length > 0 && !f.placements.some((p) => p === "POST_PURCHASE" || p === "THANK_YOU");
 
   const pct = f.discountType === "PERCENTAGE" ? f.discountValue : 0;
   const placementWords: Record<Placement, string> = {
@@ -1152,7 +1153,7 @@ export default function StrategyEditor() {
                       <s-badge tone="success">Ready</s-badge>
                       <s-text>
                         {onlyLater
-                          ? "Saved for later: today only the One-Click Upsell placement shows strategies."
+                          ? "Saved for later: today only the One-Click Upsell and Thank You Page placements show strategies."
                           : "This strategy will show on your selected placements."}
                       </s-text>
                     </s-stack>

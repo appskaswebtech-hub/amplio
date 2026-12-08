@@ -26,8 +26,12 @@ export interface CustomerOrder {
   attributes: Array<{ key: string; value: string | null }>;
   /** The store's IANA time zone, for time-of-day windows. */
   timeZone: string;
+  /** Current order total (shop currency), for strategy filters. */
+  total: number;
   lineItems: Array<{
     id: string;
+    /** Product GID, or null for custom items. */
+    productId: string | null;
     title: string;
     variantTitle: string | null;
     quantity: number;
@@ -66,6 +70,7 @@ export async function loadOrder(admin: Admin, orderId: string): Promise<Customer
         tags
         customAttributes { key value }
         customer { id }
+        currentTotalPriceSet { shopMoney { amount } }
         shippingAddress {
           firstName lastName address1 address2 city province provinceCode zip country phone countryCodeV2
         }
@@ -75,6 +80,7 @@ export async function loadOrder(admin: Admin, orderId: string): Promise<Customer
             title
             variantTitle
             currentQuantity
+            product { id }
             originalUnitPriceSet { shopMoney { amount } }
             image { url(transform: { maxWidth: 160, maxHeight: 160 }) }
           }
@@ -102,6 +108,7 @@ export async function loadOrder(admin: Admin, orderId: string): Promise<Customer
     tags: o.tags ?? [],
     attributes: (o.customAttributes ?? []).map((a) => ({ key: a.key, value: a.value ?? null })),
     timeZone: data?.shop?.ianaTimezone ?? "UTC",
+    total: Number(o.currentTotalPriceSet?.shopMoney?.amount ?? 0),
     lineItems: o.lineItems.nodes
       .filter((l: { currentQuantity: number }) => l.currentQuantity > 0)
       .map(
@@ -110,10 +117,12 @@ export async function loadOrder(admin: Admin, orderId: string): Promise<Customer
           title: string;
           variantTitle?: string | null;
           currentQuantity: number;
+          product?: { id: string } | null;
           image?: { url: string } | null;
           originalUnitPriceSet?: { shopMoney: { amount: string } } | null;
         }) => ({
           id: l.id,
+          productId: l.product?.id ?? null,
           title: l.title,
           variantTitle: l.variantTitle && l.variantTitle !== "Default Title" ? l.variantTitle : null,
           quantity: l.currentQuantity,
@@ -146,9 +155,7 @@ export function editEligibility(order: CustomerOrder, settings: ShopSettings) {
   const locked =
     order.tags.some((t) => lockTags.includes(t.toLowerCase())) ||
     lockAttrs.some((a) =>
-      order.attributes.some(
-        (o) => o.key.toLowerCase() === a.name.toLowerCase() && (o.value ?? "").toLowerCase() === a.value.toLowerCase(),
-      ),
+      order.attributes.some((o) => o.key.toLowerCase() === a.name.toLowerCase() && (o.value ?? "").toLowerCase() === a.value.toLowerCase()),
     );
 
   const reasons: string[] = [];
@@ -177,7 +184,10 @@ const userError = (errors?: Array<{ message: string }> | null) =>
   errors && errors.length ? errors.map((e) => e.message).join(", ") : null;
 
 export async function updateAddress(admin: Admin, order: CustomerOrder, address: Address) {
-  const clean = (v: unknown) => String(v ?? "").trim().slice(0, 120);
+  const clean = (v: unknown) =>
+    String(v ?? "")
+      .trim()
+      .slice(0, 120);
   // Country and state stay as they were (shipping rates and taxes depend on
   // them); the API takes codes, not names.
   const input = {
@@ -216,11 +226,7 @@ export async function updateAddress(admin: Admin, order: CustomerOrder, address:
  * Lowers quantities (or removes items) with the order editing API.
  * Increasing quantities is not offered because it would need extra payment.
  */
-export async function updateQuantities(
-  admin: Admin,
-  order: CustomerOrder,
-  changes: Array<{ lineItemId: string; quantity: number }>,
-) {
+export async function updateQuantities(admin: Admin, order: CustomerOrder, changes: Array<{ lineItemId: string; quantity: number }>) {
   const current = new Map(order.lineItems.map((l) => [l.id, l]));
   const valid = changes.filter((c) => {
     const line = current.get(c.lineItemId);
@@ -258,9 +264,7 @@ export async function updateQuantities(
 
   // Calculated line items share the numeric ID of the original line item.
   const numeric = (gid: string) => gid.split("/").pop();
-  const calcByNumeric = new Map<string | undefined, string>(
-    calculated.lineItems.nodes.map((n: { id: string }) => [numeric(n.id), n.id]),
-  );
+  const calcByNumeric = new Map<string | undefined, string>(calculated.lineItems.nodes.map((n: { id: string }) => [numeric(n.id), n.id]));
 
   const details: string[] = [];
   for (const change of valid) {
@@ -311,12 +315,20 @@ export async function updateQuantities(
  */
 export function recentlyViewed(order: CustomerOrder): string[] {
   const raw = order.attributes.find((a) => a.key === "_amplio_recent")?.value ?? "";
-  return [...new Set(raw.split(/[s,]+/).filter((id) => /^d+$/.test(id)))]
-    .slice(0, 10)
-    .map((id) => `gid://shopify/Product/${id}`);
+  return [...new Set(raw.split(/[s,]+/).filter((id) => /^d+$/.test(id)))].slice(0, 10).map((id) => `gid://shopify/Product/${id}`);
 }
 
-export async function addToOrder(admin: Admin, order: CustomerOrder, variantId: string, quantity: number) {
+/**
+ * Adds a variant to the customer's order and commits the edit. A
+ * `discountPercent` (from an upsell strategy) is applied to the new line.
+ */
+export async function addToOrder(
+  admin: Admin,
+  order: CustomerOrder,
+  variantId: string,
+  quantity: number,
+  discount?: { percent: number; description: string },
+) {
   const begin = await admin.graphql(
     `#graphql
     mutation CustomerAddBegin($id: ID!) {
@@ -336,7 +348,7 @@ export async function addToOrder(admin: Admin, order: CustomerOrder, variantId: 
     `#graphql
     mutation CustomerAddVariant($id: ID!, $variantId: ID!, $quantity: Int!) {
       orderEditAddVariant(id: $id, variantId: $variantId, quantity: $quantity, allowDuplicates: true) {
-        calculatedLineItem { title variantTitle }
+        calculatedLineItem { id title variantTitle }
         userErrors { field message }
       }
     }`,
@@ -346,6 +358,29 @@ export async function addToOrder(admin: Admin, order: CustomerOrder, variantId: 
   const addErr = userError(addJson.data?.orderEditAddVariant?.userErrors);
   const line = addJson.data?.orderEditAddVariant?.calculatedLineItem;
   if (addErr || !line) return { ok: false as const, error: addErr || "Could not add the product." };
+
+  if (discount && discount.percent > 0) {
+    const disc = await admin.graphql(
+      `#graphql
+      mutation CustomerAddDiscount($id: ID!, $lineItemId: ID!, $discount: OrderEditAppliedDiscountInput!) {
+        orderEditAddLineItemDiscount(id: $id, lineItemId: $lineItemId, discount: $discount) {
+          calculatedLineItem { id }
+          userErrors { field message }
+        }
+      }`,
+      {
+        variables: {
+          id: calculatedId,
+          lineItemId: line.id,
+          discount: { percentValue: Math.min(100, discount.percent), description: discount.description.slice(0, 100) },
+        },
+      },
+    );
+    const discJson = await disc.json();
+    const discErr = userError(discJson.data?.orderEditAddLineItemDiscount?.userErrors);
+    // Never add the item at full price when the customer was promised a discount.
+    if (discErr) return { ok: false as const, error: discErr };
+  }
 
   const commit = await admin.graphql(
     `#graphql
@@ -400,10 +435,7 @@ export async function cancelOrder(admin: Admin, order: CustomerOrder, reasonNote
     {
       variables: {
         orderId: order.id,
-        staffNote: `Cancelled by customer via Amplio${reasonNote ? `: ${reasonNote}` : ""}`.slice(
-          0,
-          255,
-        ),
+        staffNote: `Cancelled by customer via Amplio${reasonNote ? `: ${reasonNote}` : ""}`.slice(0, 255),
       },
     },
   );
@@ -413,12 +445,7 @@ export async function cancelOrder(admin: Admin, order: CustomerOrder, reasonNote
   return { ok: true, details: reasonNote };
 }
 
-export async function logEdit(
-  shop: string,
-  order: CustomerOrder,
-  action: "ADDRESS" | "QUANTITY" | "CANCEL" | "PRODUCT",
-  details = "",
-) {
+export async function logEdit(shop: string, order: CustomerOrder, action: "ADDRESS" | "QUANTITY" | "CANCEL" | "PRODUCT", details = "") {
   await db.orderEditLog.create({
     data: { shop, orderId: order.id, orderName: order.name, action, details: details.slice(0, 500) },
   });

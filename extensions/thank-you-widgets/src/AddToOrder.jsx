@@ -139,7 +139,10 @@ export function AddToOrder() {
   const left = new Date(data.deadline).getTime() - now;
   if (left <= 0) return null;
 
-  const list = (results ?? data.products).filter((p) => !bought.has(p.id));
+  // The upsell strategy's products come first, with its discount and button text.
+  const offer = data.offer ?? null;
+  const offerProducts = (offer?.products ?? []).map((p) => ({ ...p, offerId: offer.id, buttonText: offer.buttonText }));
+  const list = (results ?? [...offerProducts, ...data.products]).filter((p) => !bought.has(p.id));
   const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
   const current = Math.min(page, pages - 1);
   const visible = list.slice(current * PAGE_SIZE, current * PAGE_SIZE + PAGE_SIZE);
@@ -171,6 +174,13 @@ export function AddToOrder() {
             <s-box paddingInline="base" paddingBlockEnd="base">
               <s-stack gap="base">
                 {added ? <Added added={added} payment={data.payment} onClose={() => setAdded(null)} /> : null}
+
+                {offer && !results && (offer.headline || offer.description) ? (
+                  <s-stack gap="none">
+                    {offer.headline ? <s-text type="strong">{offer.headline}</s-text> : null}
+                    {offer.description ? <s-text color="subdued">{offer.description}</s-text> : null}
+                  </s-stack>
+                ) : null}
 
                 <s-text-field
                   label="Search for products"
@@ -251,18 +261,20 @@ function ProductCard({ product: p, editor, orderId, number, onAdded }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const variant = p.variants.find((v) => v.id === variantId) ?? p.variants[0];
+  const pct = Number(p.discountPercent) || 0;
+  const final = Math.round(variant.price * (1 - pct / 100) * 100) / 100;
 
   async function add() {
     setError("");
     if (editor) {
-      onAdded({ title: p.title, amountDue: variant.price * qty, currency: p.currency, paymentUrl: null });
+      onAdded({ title: p.title, amountDue: final * qty, currency: p.currency, paymentUrl: null });
       return;
     }
     setBusy(true);
     try {
       const res = await api("/api/thank-you-edit", {
         method: "POST",
-        body: JSON.stringify({ orderId, number, variantId: variant.id, quantity: qty }),
+        body: JSON.stringify({ orderId, number, variantId: variant.id, quantity: qty, offerId: p.offerId }),
       });
       setQty(1);
       onAdded(res);
@@ -277,13 +289,29 @@ function ProductCard({ product: p, editor, orderId, number, onAdded }) {
   return (
     <s-box border="base" borderRadius="base" padding="small">
       <s-stack gap="small">
+        {pct > 0 ? (
+          <s-stack direction="inline">
+            <s-badge tone="critical">-{Math.round(pct)}%</s-badge>
+          </s-stack>
+        ) : null}
         {p.image ? (
           <s-image src={p.image} alt={p.title} aspectRatio="1" objectFit="contain" />
         ) : (
           <s-product-thumbnail alt={p.title} size="base" />
         )}
         <s-text type="strong">{p.title}</s-text>
-        <s-text>{money(variant.price, p.currency)}</s-text>
+        {pct > 0 ? (
+          <s-stack direction="inline" gap="small-200">
+            <s-text type="redundant" color="subdued">
+              {money(variant.price, p.currency)}
+            </s-text>
+            <s-text type="strong" tone="critical">
+              {money(final, p.currency)}
+            </s-text>
+          </s-stack>
+        ) : (
+          <s-text>{money(variant.price, p.currency)}</s-text>
+        )}
 
         {p.variants.length > 1 ? (
           <s-select
@@ -326,7 +354,7 @@ function ProductCard({ product: p, editor, orderId, number, onAdded }) {
 
         {error ? <s-text tone="critical">{error}</s-text> : null}
         <s-button variant="primary" inlineSize="fill" loading={busy} onClick={add}>
-          Add to my order
+          {p.buttonText || "Add to my order"}
         </s-button>
       </s-stack>
     </s-box>

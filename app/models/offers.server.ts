@@ -60,6 +60,27 @@ export interface PurchaseContext {
  * discount to use (the strategy's own, else a product-specific or global one).
  */
 export async function matchOffer(shop: string, ctx: PurchaseContext) {
+  const found = await matchStrategy(shop, ctx, "POST_PURCHASE");
+  if (!found) return null;
+  const { strategy: o, picks } = found;
+  const pick = picks[0];
+  const rule = resolveDiscount(o, pick.productId, found.settings);
+  return {
+    ...o,
+    productId: pick.productId,
+    variantId: pick.variantId,
+    productTitle: pick.title,
+    productImage: pick.image,
+    ...rule,
+  };
+}
+
+/**
+ * The live strategy for a placement (highest priority first) that matches
+ * the order - markets, customer filters, split tests - with every product it
+ * can still offer (not already in the order, not excluded), in module order.
+ */
+export async function matchStrategy(shop: string, ctx: PurchaseContext, placement: "POST_PURCHASE" | "THANK_YOU" | "ORDER_STATUS") {
   const settings = await getSettings(shop);
   // Settings → Post-Purchase Editing: no upsells for these countries.
   const noCountry = parseStrings(settings.noEditCountries).map((c) => c.toUpperCase());
@@ -70,7 +91,7 @@ export async function matchOffer(shop: string, ctx: PurchaseContext) {
   const offers = await db.offer.findMany({
     where: {
       shop,
-      placements: { contains: "POST_PURCHASE" },
+      placements: { contains: placement },
       OR: [{ status: "ACTIVE" }, { status: "SCHEDULED", startsAt: { lte: now } }],
       AND: [{ OR: [{ endsAt: null }, { endsAt: { gt: now } }] }],
     },
@@ -80,7 +101,7 @@ export async function matchOffer(shop: string, ctx: PurchaseContext) {
   // Automatic split test winners that are due.
   settleTests(shop).catch((e) => console.error("split test settle", e));
 
-  // First module that isn't already in the order and isn't excluded.
+  // Modules that aren't already in the order and aren't excluded.
   const pickFrom = (o: Offer) => {
     const modules = parseModules(o.modules);
     const candidates = modules.length
@@ -88,7 +109,7 @@ export async function matchOffer(shop: string, ctx: PurchaseContext) {
       : o.productId
         ? [{ productId: o.productId, variantId: o.variantId, title: o.productTitle, image: o.productImage, price: 0 }]
         : [];
-    return candidates.find((m) => m.variantId && !ctx.productIds.includes(m.productId) && !excluded.has(m.productId));
+    return candidates.filter((m) => m.variantId && !ctx.productIds.includes(m.productId) && !excluded.has(m.productId));
   };
 
   for (const strategy of offers) {
@@ -96,24 +117,15 @@ export async function matchOffer(shop: string, ctx: PurchaseContext) {
     // Market-limited strategies need a known shipping country inside the market.
     if (markets.length && (!ctx.countryCode || !markets.includes(ctx.countryCode.toUpperCase()))) continue;
     if (!conditionsMatch(parseConditions(strategy.conditions), ctx)) continue;
-    if (!pickFrom(strategy)) continue;
+    if (!pickFrom(strategy).length) continue;
 
     // Split test: this order may see Variant B, or nothing (holdout).
     const routed = await routeThroughTest(shop, strategy, ctx);
     if (routed === "HOLDOUT") return null;
     const o = routed ?? strategy;
-    const pick = pickFrom(o);
-    if (!pick) return null;
-
-    const rule = resolveDiscount(o, pick.productId, settings);
-    return {
-      ...o,
-      productId: pick.productId,
-      variantId: pick.variantId,
-      productTitle: pick.title,
-      productImage: pick.image,
-      ...rule,
-    };
+    const picks = pickFrom(o);
+    if (!picks.length) return null;
+    return { strategy: o, picks, settings };
   }
   return null;
 }
@@ -128,7 +140,14 @@ export function resolveDiscount(
   productId: string,
   settings: { productDiscounts: string; globalDiscount: number | null },
 ) {
-  const own = { discountType: o.discountType, discountValue: o.discountValue, stackWithSale: o.stackWithSale, buyQty: o.buyQty, getQty: o.getQty, getPercent: o.getPercent };
+  const own = {
+    discountType: o.discountType,
+    discountValue: o.discountValue,
+    stackWithSale: o.stackWithSale,
+    buyQty: o.buyQty,
+    getQty: o.getQty,
+    getPercent: o.getPercent,
+  };
   if (o.discountType === "BUY_X_GET_Y" || o.discountValue > 0) return own;
   const specific = parseProductDiscounts(settings.productDiscounts).find((p) => p.id === productId);
   const pct = specific?.percent ?? settings.globalDiscount ?? 0;
