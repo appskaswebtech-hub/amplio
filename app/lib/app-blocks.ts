@@ -59,7 +59,7 @@ export const BLOCKS = [
     text: "Let customers apply a forgotten discount code as store credit or a refund.",
     icon: "discount",
     field: "allowDiscountCode",
-    live: false,
+    live: true,
   },
   {
     key: "cancel",

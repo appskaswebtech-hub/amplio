@@ -464,7 +464,7 @@ export async function cancelOrder(admin: Admin, order: CustomerOrder, reasonNote
 export async function logEdit(
   shop: string,
   order: CustomerOrder,
-  action: "ADDRESS" | "CONTACT" | "QUANTITY" | "VARIANT" | "CANCEL" | "PRODUCT",
+  action: "ADDRESS" | "CONTACT" | "QUANTITY" | "VARIANT" | "CANCEL" | "PRODUCT" | "DISCOUNT",
   details = "",
 ) {
   await db.orderEditLog.create({
@@ -481,6 +481,8 @@ export async function logEdit(
             ? "changed item quantities"
             : action === "PRODUCT"
               ? `added ${details || "products"}`
+              : action === "DISCOUNT"
+                ? `applied a forgotten discount code (${details})`
               : "cancelled the order";
   // In the background: the customer shouldn't wait for Slack.
   void notifyMerchant(

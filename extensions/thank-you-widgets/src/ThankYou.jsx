@@ -1,7 +1,6 @@
 /**
  * Amplio block for the thank-you (order confirmation) page:
- * post-purchase survey, reward code for the next order, product picks and a
- * link to the tracking page. Content comes from the app's admin settings.
+ * reward code for the next order (from the app's admin settings).
  * While the order can still be edited it also shows a countdown and lets the
  * customer add products to the same order (AddToOrder.jsx).
  */
@@ -74,94 +73,19 @@ function ThankYouContent() {
       </s-section>
     );
   }
-  // Product picks now show as "More products" in the order editing block.
-  const { survey, reward, trackingUrl } = config;
-  if (!config.enabled || (!survey && !reward && !trackingUrl)) {
+  // Survey, product picks and the tracking link are no longer shown here;
+  // products are in the order editing block above.
+  const { reward } = config;
+  if (!config.enabled || !reward) {
     // Only the merchant sees this, in Customize.
-    return shopify.extension.editor ? (
+    return shopify.extension.editor && !config.enabled ? (
       <s-banner tone="info" heading="Amplio thank-you block">
-        <s-text>
-          {config.enabled
-            ? "Nothing to show yet. Turn on the survey, reward code, product picks or the tracking page in Amplio."
-            : "This block is turned off in Amplio, so customers won't see it."}
-        </s-text>
+        <s-text>This block is turned off in Amplio, so customers won&apos;t see it.</s-text>
       </s-banner>
     ) : null;
   }
 
-  return (
-    <s-stack gap="base">
-      {survey ? <Survey survey={survey} orderId={orderId} /> : null}
-      {reward ? <Reward reward={reward} /> : null}
-      {trackingUrl ? (
-        <s-section>
-          <s-stack direction="inline" gap="base" alignItems="center" justifyContent="space-between">
-            <s-stack gap="none">
-              <s-text type="strong">Track your order anytime</s-text>
-              <s-text color="subdued">We&apos;ll also email you when it ships.</s-text>
-            </s-stack>
-            <s-button href={trackingUrl} target="_blank" variant="secondary">
-              Track order
-            </s-button>
-          </s-stack>
-        </s-section>
-      ) : null}
-    </s-stack>
-  );
-}
-
-function Survey({ survey, orderId }) {
-  const [selected, setSelected] = useState("");
-  const [status, setStatus] = useState(survey.answered ? "done" : "idle");
-
-  if (status === "done") {
-    return (
-      <s-banner tone="success" heading="Thanks for your answer!">
-        <s-text>It helps us a lot.</s-text>
-      </s-banner>
-    );
-  }
-
-  async function submit() {
-    if (!selected) return;
-    if (!orderId) {
-      // Customize preview: no order to save the answer to.
-      setStatus("done");
-      return;
-    }
-    setStatus("saving");
-    try {
-      await api("/api/thank-you", {
-        method: "POST",
-        body: JSON.stringify({ orderId, answer: selected }),
-      });
-      setStatus("done");
-    } catch {
-      setStatus("error");
-    }
-  }
-
-  return (
-    <s-section heading="Quick question">
-      <s-stack gap="base">
-        <s-choice-list
-          label={survey.question}
-          name="amplio-survey"
-          onChange={(event) => setSelected(/** @type {any} */ (event.currentTarget).values?.[0] ?? "")}
-        >
-          {survey.options.map((option) => (
-            <s-choice key={option} value={option}>
-              {option}
-            </s-choice>
-          ))}
-        </s-choice-list>
-        {status === "error" ? <s-text tone="critical">Couldn&apos;t send your answer. Please try again.</s-text> : null}
-        <s-button variant="primary" inlineSize="fill" disabled={!selected} loading={status === "saving"} onClick={submit}>
-          Submit
-        </s-button>
-      </s-stack>
-    </s-section>
-  );
+  return <Reward reward={reward} />;
 }
 
 function Reward({ reward }) {

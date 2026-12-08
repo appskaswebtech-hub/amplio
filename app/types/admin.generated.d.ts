@@ -20,6 +20,48 @@ export type AddToOrderVariantQuery = { productVariant?: AdminTypes.Maybe<(
     & { product: Pick<AdminTypes.Product, 'id' | 'status'> }
   )> };
 
+export type ForgottenCodeOrderQueryVariables = AdminTypes.Exact<{
+  id: AdminTypes.Scalars['ID']['input'];
+}>;
+
+
+export type ForgottenCodeOrderQuery = { order?: AdminTypes.Maybe<(
+    Pick<AdminTypes.Order, 'currencyCode' | 'discountCodes'>
+    & { currentSubtotalPriceSet: { shopMoney: Pick<AdminTypes.MoneyV2, 'amount'> }, transactions: Array<(
+      Pick<AdminTypes.OrderTransaction, 'id' | 'kind' | 'status' | 'gateway'>
+      & { amountSet: { shopMoney: Pick<AdminTypes.MoneyV2, 'amount'> } }
+    )> }
+  )> };
+
+export type ForgottenCodeLookupQueryVariables = AdminTypes.Exact<{
+  code: AdminTypes.Scalars['String']['input'];
+}>;
+
+
+export type ForgottenCodeLookupQuery = { codeDiscountNodeByCode?: AdminTypes.Maybe<{ codeDiscount: { __typename: 'DiscountCodeApp' | 'DiscountCodeBxgy' | 'DiscountCodeFreeShipping' } | (
+      { __typename: 'DiscountCodeBasic' }
+      & Pick<AdminTypes.DiscountCodeBasic, 'status'>
+      & { minimumRequirement?: AdminTypes.Maybe<Pick<AdminTypes.DiscountMinimumQuantity, 'greaterThanOrEqualToQuantity'> | { greaterThanOrEqualToSubtotal: Pick<AdminTypes.MoneyV2, 'amount'> }>, customerGets: { value: (
+          Pick<AdminTypes.DiscountAmount, 'appliesOnEachItem'>
+          & { amount: Pick<AdminTypes.MoneyV2, 'amount'> }
+        ) | Pick<AdminTypes.DiscountPercentage, 'percentage'>, items: Pick<AdminTypes.AllDiscountItems, 'allItems'> | { products: { nodes: Array<Pick<AdminTypes.Product, 'id'>> }, productVariants: { nodes: Array<Pick<AdminTypes.ProductVariant, 'id'>> } } } }
+    ) }> };
+
+export type ForgottenCodeStoreCreditMutationVariables = AdminTypes.Exact<{
+  id: AdminTypes.Scalars['ID']['input'];
+  credit: AdminTypes.StoreCreditAccountCreditInput;
+}>;
+
+
+export type ForgottenCodeStoreCreditMutation = { storeCreditAccountCredit?: AdminTypes.Maybe<{ storeCreditAccountTransaction?: AdminTypes.Maybe<Pick<AdminTypes.StoreCreditAccountCreditTransaction, 'id'>>, userErrors: Array<Pick<AdminTypes.StoreCreditAccountCreditUserError, 'field' | 'message'>> }> };
+
+export type ForgottenCodeRefundMutationVariables = AdminTypes.Exact<{
+  input: AdminTypes.RefundInput;
+}>;
+
+
+export type ForgottenCodeRefundMutation = { refundCreate?: AdminTypes.Maybe<{ refund?: AdminTypes.Maybe<Pick<AdminTypes.Refund, 'id'>>, userErrors: Array<Pick<AdminTypes.UserError, 'field' | 'message'>> }> };
+
 export type CustomerOrderForEditQueryVariables = AdminTypes.Exact<{
   id: AdminTypes.Scalars['ID']['input'];
 }>;
@@ -364,6 +406,8 @@ export type TrackOrderQuery = { orders: { nodes: Array<(
 interface GeneratedQueryTypes {
   "#graphql\n    query AddToOrderSearch($query: String!) {\n      products(first: 12, query: $query) { nodes { id } }\n    }": {return: AddToOrderSearchQuery, variables: AddToOrderSearchQueryVariables},
   "#graphql\n    query AddToOrderVariant($id: ID!) {\n      productVariant(id: $id) { availableForSale product { id status } }\n    }": {return: AddToOrderVariantQuery, variables: AddToOrderVariantQueryVariables},
+  "#graphql\n    query ForgottenCodeOrder($id: ID!) {\n      order(id: $id) {\n        currencyCode\n        discountCodes\n        currentSubtotalPriceSet { shopMoney { amount } }\n        transactions(first: 20) {\n          id\n          kind\n          status\n          gateway\n          amountSet { shopMoney { amount } }\n        }\n      }\n    }": {return: ForgottenCodeOrderQuery, variables: ForgottenCodeOrderQueryVariables},
+  "#graphql\n    query ForgottenCodeLookup($code: String!) {\n      codeDiscountNodeByCode(code: $code) {\n        codeDiscount {\n          __typename\n          ... on DiscountCodeBasic {\n            status\n            minimumRequirement {\n              ... on DiscountMinimumSubtotal { greaterThanOrEqualToSubtotal { amount } }\n              ... on DiscountMinimumQuantity { greaterThanOrEqualToQuantity }\n            }\n            customerGets {\n              value {\n                ... on DiscountPercentage { percentage }\n                ... on DiscountAmount { amount { amount } appliesOnEachItem }\n              }\n              items {\n                ... on AllDiscountItems { allItems }\n                ... on DiscountProducts {\n                  products(first: 100) { nodes { id } }\n                  productVariants(first: 100) { nodes { id } }\n                }\n              }\n            }\n          }\n        }\n      }\n    }": {return: ForgottenCodeLookupQuery, variables: ForgottenCodeLookupQueryVariables},
   "#graphql\n    query CustomerOrderForEdit($id: ID!) {\n      order(id: $id) {\n        id\n        name\n        confirmationNumber\n        createdAt\n        cancelledAt\n        displayFulfillmentStatus\n        email\n        phone\n        currencyCode\n        sourceName\n        tags\n        customAttributes { key value }\n        customer { id }\n        currentTotalPriceSet { shopMoney { amount } }\n        shippingAddress {\n          firstName lastName address1 address2 city province provinceCode zip country phone countryCodeV2\n        }\n        lineItems(first: 50) {\n          nodes {\n            id\n            title\n            variantTitle\n            currentQuantity\n            product { id }\n            variant { id }\n            originalUnitPriceSet { shopMoney { amount } }\n            image { url(transform: { maxWidth: 160, maxHeight: 160 }) }\n          }\n        }\n      }\n      shop { ianaTimezone }\n    }": {return: CustomerOrderForEditQuery, variables: CustomerOrderForEditQueryVariables},
   "#graphql\n    query RecommendationProducts($ids: [ID!]!) {\n      shop { currencyCode }\n      nodes(ids: $ids) {\n        ... on Product {\n          id\n          title\n          handle\n          status\n          onlineStoreUrl\n          featuredMedia { preview { image { url } } }\n          priceRangeV2 { minVariantPrice { amount currencyCode } }\n        }\n      }\n    }": {return: RecommendationProductsQuery, variables: RecommendationProductsQueryVariables},
   "#graphql\n    query ThankYouLineOptions($ids: [ID!]!) {\n      nodes(ids: $ids) {\n        ... on Product {\n          id\n          variants(first: 50) { nodes { id title price availableForSale } }\n        }\n      }\n    }": {return: ThankYouLineOptionsQuery, variables: ThankYouLineOptionsQueryVariables},
@@ -392,6 +436,8 @@ interface GeneratedQueryTypes {
 }
 
 interface GeneratedMutationTypes {
+  "#graphql\n    mutation ForgottenCodeStoreCredit($id: ID!, $credit: StoreCreditAccountCreditInput!) {\n      storeCreditAccountCredit(id: $id, creditInput: $credit) {\n        storeCreditAccountTransaction { id }\n        userErrors { field message }\n      }\n    }": {return: ForgottenCodeStoreCreditMutation, variables: ForgottenCodeStoreCreditMutationVariables},
+  "#graphql\n    mutation ForgottenCodeRefund($input: RefundInput!) {\n      refundCreate(input: $input) {\n        refund { id }\n        userErrors { field message }\n      }\n    }": {return: ForgottenCodeRefundMutation, variables: ForgottenCodeRefundMutationVariables},
   "#graphql\n    mutation CustomerUpdateShipping($input: OrderInput!) {\n      orderUpdate(input: $input) {\n        order { id }\n        userErrors { field message }\n      }\n    }": {return: CustomerUpdateShippingMutation, variables: CustomerUpdateShippingMutationVariables},
   "#graphql\n    mutation CustomerEditBegin($id: ID!) {\n      orderEditBegin(id: $id) {\n        calculatedOrder {\n          id\n          lineItems(first: 50) { nodes { id quantity } }\n        }\n        userErrors { field message }\n      }\n    }": {return: CustomerEditBeginMutation, variables: CustomerEditBeginMutationVariables},
   "#graphql\n      mutation CustomerEditSetQty($id: ID!, $lineItemId: ID!, $quantity: Int!) {\n        orderEditSetQuantity(id: $id, lineItemId: $lineItemId, quantity: $quantity, restock: true) {\n          calculatedOrder { id }\n          userErrors { field message }\n        }\n      }": {return: CustomerEditSetQtyMutation, variables: CustomerEditSetQtyMutationVariables},

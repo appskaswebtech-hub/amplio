@@ -21,6 +21,7 @@ import { bestSellerIds, loadUpsellProducts } from "../lib/thank-you-upsell.serve
 import { lineOptions, setQuantities, swapVariant, updateContact } from "../lib/thank-you-edit.server";
 import { orderedBlocks } from "../lib/app-blocks";
 import { parseExcludedProducts } from "../lib/edit-rules";
+import { applyForgottenCode } from "../lib/discount-recovery.server";
 
 /**
  * The upsell strategy for this order on the thank-you page (Strategies with
@@ -196,7 +197,7 @@ const previewEligibility = (settings: ShopSettings) =>
   }) as ReturnType<typeof editEligibility>;
 
 /** Thank-you sections: App blocks that are on and allowed for this order. */
-const THANK_YOU_SECTIONS = ["upsell-grid", "contact", "address", "quantities", "upsell-list", "options", "cancel"];
+const THANK_YOU_SECTIONS = ["upsell-grid", "contact", "address", "quantities", "upsell-list", "options", "discount", "cancel"];
 
 function openSections(settings: ShopSettings, edit: ReturnType<typeof editEligibility>) {
   const allowed: Record<string, boolean> = {
@@ -206,6 +207,7 @@ function openSections(settings: ShopSettings, edit: ReturnType<typeof editEligib
     quantities: edit.canChangeQuantity,
     "upsell-list": settings.recommendEnabled,
     options: settings.allowVariantSwap && !edit.locked,
+    discount: settings.allowDiscountCode,
     cancel: edit.canCancel,
   };
   return orderedBlocks(parseJsonArray(settings.blockOrder))
@@ -237,7 +239,8 @@ export const action = withDebug("ty-edit:action", async ({ request }: ActionFunc
     variantId?: string;
     quantity?: number;
     offerId?: string;
-    type?: "add" | "contact" | "address" | "quantity" | "options" | "cancel";
+    type?: "add" | "contact" | "address" | "quantity" | "options" | "discount" | "cancel";
+    code?: string;
     email?: string;
     phone?: string;
     address?: Address;
@@ -308,6 +311,14 @@ export const action = withDebug("ty-edit:action", async ({ request }: ActionFunc
     if (!r.ok) return fail(r.error);
     await logEdit(shop, found.order, "VARIANT", r.details);
     return payResult(r);
+  }
+  if (type === "discount") {
+    const blocked = needs("discount");
+    if (blocked) return blocked;
+    const r = await applyForgottenCode(found.admin, shop, found.order, settings, String(body.code ?? ""));
+    if (!r.ok) return fail(r.error);
+    await logEdit(shop, found.order, "DISCOUNT", r.details);
+    return cors(Response.json({ ok: true, amount: r.amount, currency: r.currency, method: r.method }));
   }
   if (type === "cancel") {
     const blocked = needs("cancel");

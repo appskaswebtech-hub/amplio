@@ -3,8 +3,8 @@
  * A countdown shows how long the order can still be changed. Below it, the
  * App blocks that are turned on in Amplio, in the App blocks order: add
  * products (grid), contact details, shipping address, quantities, more
- * products (list), product options and cancellation. Each section can be
- * opened and closed. Headings come from the block settings in the checkout
+ * products (list), product options, forgotten discount code and
+ * cancellation. Each section starts closed and opens on click. Headings come from the block settings in the checkout
  * editor (with Danish versions), else the defaults below.
  */
 import "@shopify/ui-extensions/preact";
@@ -82,6 +82,14 @@ const SECTIONS = {
     "Skift varianter",
     "Swap the size, color, or other options on items you ordered.",
     "Skift størrelse, farve eller andre valg på dine varer.",
+  ],
+  discount: [
+    "discount",
+    "discount",
+    "Forgot a discount code?",
+    "Glemt en rabatkode?",
+    "Enter a code you missed at checkout and we'll apply it to this order.",
+    "Indtast en kode du glemte ved betalingen, så giver vi rabatten på denne ordre.",
   ],
   cancel: [
     "cancellation",
@@ -245,6 +253,8 @@ function SectionBody({ sectionKey, ctx }) {
       return <ListSection ctx={ctx} />;
     case "options":
       return <OptionsSection ctx={ctx} />;
+    case "discount":
+      return <DiscountSection ctx={ctx} />;
     case "cancel":
       return <CancelSection ctx={ctx} />;
     default:
@@ -253,7 +263,7 @@ function SectionBody({ sectionKey, ctx }) {
 }
 
 function Collapsible({ sectionKey, first, children }) {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
   const { icon, heading, line } = sectionText(sectionKey);
   return (
     <s-stack gap="none">
@@ -785,6 +795,46 @@ function CancelSection({ ctx }) {
   );
 }
 
+/* ----------------------------------------------------------- discount */
+
+function DiscountSection({ ctx }) {
+  const [code, setCode] = useState("");
+  const [result, setResult] = useState(null);
+  const s = useSave(ctx);
+  const da = danish();
+  if (result) {
+    const amount = money(result.amount, result.currency);
+    const heading = ctx.editor
+      ? "Preview: the code is checked against your discounts when a customer applies it."
+      : result.method === "STORE_CREDIT"
+        ? `${amount} was added to your account as store credit.`
+        : result.method === "ORIGINAL_PAYMENT"
+          ? `${amount} is being refunded to your original payment method.`
+          : `Your code was approved. The store will refund ${amount} to you shortly.`;
+    return <s-banner tone="success" heading={heading} />;
+  }
+  return (
+    <s-stack gap="base">
+      <s-grid gridTemplateColumns="1fr auto" gap="base" alignItems="end">
+        <s-text-field
+          label={da ? "Rabatkode" : "Discount code"}
+          value={code}
+          onInput={(e) => setCode(/** @type {any} */ (e.currentTarget).value)}
+        />
+        <s-button
+          variant="primary"
+          loading={s.busy}
+          disabled={!code.trim()}
+          onClick={() => s.save({ type: "discount", code: code.trim() }, "", (res) => setResult(res))}
+        >
+          {da ? "Anvend" : "Apply"}
+        </s-button>
+      </s-grid>
+      {s.error ? <s-banner tone="critical" heading={s.error} /> : null}
+    </s-stack>
+  );
+}
+
 /* ------------------------------------------------------------- shared */
 
 function Stepper({ label, value, min, max, onChange }) {
@@ -885,7 +935,7 @@ function sampleData() {
     status: "open",
     deadline: new Date(Date.now() + 30 * 60_000).toISOString(),
     payment: "REDIRECT",
-    sections: ["upsell-grid", "contact", "address", "quantities", "upsell-list", "options", "cancel"],
+    sections: ["upsell-grid", "contact", "address", "quantities", "upsell-list", "options", "discount", "cancel"],
     products,
     listProducts: products,
     order: {
