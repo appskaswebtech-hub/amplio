@@ -11,6 +11,7 @@ import { withDebug } from "../lib/debug-log.server";
  * (purchase.thank-you.block.render).
  * GET  ?orderId=&number=   → { status, deadline, payment, products }
  * GET  ?q=                 → { products } (search)
+ * GET  ?preview=1          → { products } (checkout editor: the merchant's picks, no order)
  * POST { orderId, number, variantId, quantity } → adds the item to the order
  *
  * The checkout session token doesn't name the order, so the request must also
@@ -39,6 +40,15 @@ export const loader = withDebug("ty-edit:loader", async ({ request }: LoaderFunc
   if (q !== null) {
     const products = await searchProducts(shop, settings, q).catch((e) => {
       console.error("add-to-order search failed", e);
+      return [];
+    });
+    return cors(Response.json({ products }));
+  }
+
+  // Checkout editor preview: the same list customers get, minus recently viewed.
+  if (url.searchParams.get("preview")) {
+    const products = await suggestedProducts(shop, settings).catch((e) => {
+      console.error("add-to-order preview failed", e);
       return [];
     });
     return cors(Response.json({ products }));

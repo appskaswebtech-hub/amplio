@@ -53,8 +53,18 @@ export function AddToOrder() {
   // Load the edit window and suggested products.
   useEffect(() => {
     if (editor) {
-      setData(sampleData());
-      return undefined;
+      // Show the merchant's real picks; sample products only if the app can't be reached.
+      let off = false;
+      const sample = sampleData();
+      setData(sample);
+      api("/api/thank-you-edit?preview=1")
+        .then((d) => {
+          if (!off && d.products?.length) setData({ ...sample, products: d.products, real: true });
+        })
+        .catch((e) => reportError("preview-add-to-order", e));
+      return () => {
+        off = true;
+      };
     }
     if (!orderId || !number) {
       setData(null);
@@ -221,8 +231,9 @@ export function AddToOrder() {
 
                 {editor ? (
                   <s-text color="subdued">
-                    Preview with sample products (only you see this note). Customers see the products picked in
-                    Amplio → App blocks → Upsell Products (Grid) while their order can still be edited.
+                    {data.real
+                      ? "Preview with your products (only you see this note). Customers see them while their order can still be edited."
+                      : "Preview with sample products (only you see this note): the app server couldn't be reached. Customers see the products picked in Amplio → App blocks → Upsell Products (Grid)."}
                   </s-text>
                 ) : null}
               </s-stack>
