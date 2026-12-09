@@ -290,3 +290,16 @@ model SplitTest {
 
   @@index([shop, status])
 }
+
+/// Credentials for a third-party integration (Klaviyo, Clerk.io, carriers…).
+/// `data` is a JSON object of the provider's fields, AES-256-GCM encrypted.
+model IntegrationConnection {
+  id          String   @id @default(cuid())
+  shop        String
+  provider    String
+  data        String   @default("")
+  connectedAt DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([shop, provider])
+}
