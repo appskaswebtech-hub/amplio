@@ -1,3 +1,4 @@
+import { IconTile } from "./ui";
 /** Building blocks for the Settings pages, made of Polaris components only. */
 
 /** Page heading inside the settings content column. */
@@ -73,8 +74,7 @@ export function SettingsRow({
 }) {
   const body = (
     <s-grid gridTemplateColumns="auto 1fr auto" gap="base" alignItems="center">
-      {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-      <s-icon type={icon as any} />
+      <IconTile icon={icon} />
       <s-stack gap="none">
         <s-text type="strong">{title}</s-text>
         {text ? <s-text color="subdued">{text}</s-text> : null}

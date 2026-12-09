@@ -6,8 +6,9 @@ import db from "../db.server";
 import { authenticate } from "../shopify.server";
 import { getSettings, updateSettings } from "../models/settings.server";
 import { parseSupportCosts, type EditTypeKey } from "../lib/support-costs";
-import { BigNumber, formatMoney } from "../components/ui";
+import { BigNumber, EmptyState, Hero, IconTile, formatMoney } from "../components/ui";
 import { AreaChart, Sparkline, shortDate } from "../components/charts";
+import { BRAND } from "../components/theme";
 
 const RANGES = [7, 30, 90] as const;
 
@@ -75,15 +76,40 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   }));
 
   const steps = [
-    { done: !!settings.thankYouSeenAt, title: "Add Order Editing to the Thank You page", href: "shopify://admin/settings/checkout" },
-    { done: !!settings.orderStatusSeenAt, title: "Add Order Editing to the Order Status page", href: "shopify://admin/settings/checkout" },
-    { done: offerCount > 0, title: "Create your first upsell strategy", href: "/app/strategies" },
-    { done: viewCount > 0, title: "Turn on the post-purchase page", href: "shopify://admin/settings/checkout" },
-    { done: editCount > 0, title: "Place a test order and confirm edits sync to your warehouse", href: `https://${host}` },
+    {
+      done: !!settings.thankYouSeenAt,
+      title: "Add Order Editing to the Thank You page",
+      href: "shopify://admin/settings/checkout",
+    },
+    {
+      done: !!settings.orderStatusSeenAt,
+      title: "Add Order Editing to the Order Status page",
+      href: "shopify://admin/settings/checkout",
+    },
+    {
+      done: offerCount > 0,
+      title: "Create your first upsell strategy",
+      href: "/app/strategies",
+    },
+    {
+      done: viewCount > 0,
+      title: "Turn on the post-purchase page",
+      href: "shopify://admin/settings/checkout",
+    },
+    {
+      done: editCount > 0,
+      title: "Place a test order and confirm edits sync to your warehouse",
+      href: `https://${host}`,
+    },
   ];
 
   // Things the merchant should look at. "warning" = something is off, "info" = a tip.
-  const alerts: { tone: "warning" | "info"; title: string; text: string; href: string }[] = [];
+  const alerts: {
+    tone: "warning" | "info";
+    title: string;
+    text: string;
+    href: string;
+  }[] = [];
   if (offerCount > 0 && activeOffers === 0)
     alerts.push({
       tone: "warning",
@@ -141,9 +167,42 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 export const action = async ({ request }: ActionFunctionArgs) => {
   const { session } = await authenticate.admin(request);
   const fd = await request.formData();
-  await updateSettings(session.shop, { welcomeDismissed: fd.get("intent") === "dismiss" });
+  await updateSettings(session.shop, {
+    welcomeDismissed: fd.get("intent") === "dismiss",
+  });
   return { ok: true };
 };
+
+/** Setup progress in the brand colour (Polaris has no progress bar component). */
+function ProgressBar({ value, max }: { value: number; max: number }) {
+  const pct = max ? Math.round((value / max) * 100) : 0;
+  return (
+    <div
+      role="progressbar"
+      aria-valuemin={0}
+      aria-valuemax={max}
+      aria-valuenow={value}
+      aria-label="Setup progress"
+      style={{
+        inlineSize: 120,
+        blockSize: 6,
+        borderRadius: 999,
+        background: "#ebebeb",
+        overflow: "hidden",
+      }}
+    >
+      <div
+        style={{
+          inlineSize: `${pct}%`,
+          blockSize: "100%",
+          borderRadius: 999,
+          background: BRAND.indigo,
+          transition: "inline-size 300ms",
+        }}
+      />
+    </div>
+  );
+}
 
 function formatDuration(minutes: number) {
   if (minutes < 60) return `${minutes}m`;
@@ -166,7 +225,12 @@ export default function Dashboard() {
 
   const money = (n: number) => formatMoney(n, currency);
   const moneyAxis = (n: number) =>
-    new Intl.NumberFormat(undefined, { style: "currency", currency, notation: "compact", maximumFractionDigits: 1 }).format(n);
+    new Intl.NumberFormat(undefined, {
+      style: "currency",
+      currency,
+      notation: "compact",
+      maximumFractionDigits: 1,
+    }).format(n);
   const count = (n: number) => n.toLocaleString();
 
   const metrics: {
@@ -225,31 +289,36 @@ export default function Dashboard() {
     .filter(Boolean)
     .join(" · ");
   const external = (href: string) =>
-    href.startsWith("/") ? {} : { target: href.startsWith("shopify:") ? ("_top" as const) : ("_blank" as const) };
+    href.startsWith("/")
+      ? {}
+      : {
+          target: href.startsWith("shopify:") ? ("_top" as const) : ("_blank" as const),
+        };
 
   return (
     <s-page inlineSize="base">
       <s-stack gap="large">
         {/* Header */}
-        <s-stack direction="inline" justifyContent="space-between" alignItems="start" gap="base">
-          <s-stack gap="small-200">
-            <s-heading>Welcome to Amplio</s-heading>
-            <s-text color="subdued">Earn revenue as customers edit their order self-service.</s-text>
-          </s-stack>
-          <s-stack direction="inline" gap="small" alignItems="center">
-            {navigation.state === "loading" ? <s-spinner size="base" accessibilityLabel="Loading" /> : null}
-            <s-button icon="calendar" commandFor="range-menu">
-              Last {days} days
-            </s-button>
-            <s-menu id="range-menu" accessibilityLabel="Date range">
-              {RANGES.map((r) => (
-                <s-button key={r} onClick={() => navigate(`?range=${r}`, { replace: true })}>
-                  Last {r} days
-                </s-button>
-              ))}
-            </s-menu>
-          </s-stack>
-        </s-stack>
+        <Hero
+          icon="chart-line"
+          title="Welcome to Amplio"
+          subtitle="Earn revenue as customers edit their order self-service."
+          actions={
+            <>
+              {navigation.state === "loading" ? <s-spinner size="base" accessibilityLabel="Loading" /> : null}
+              <s-button icon="calendar" commandFor="range-menu">
+                Last {days} days
+              </s-button>
+              <s-menu id="range-menu" accessibilityLabel="Date range">
+                {RANGES.map((r) => (
+                  <s-button key={r} onClick={() => navigate(`?range=${r}`, { replace: true })}>
+                    Last {r} days
+                  </s-button>
+                ))}
+              </s-menu>
+            </>
+          }
+        />
 
         {/* Awaiting action */}
         <s-stack gap="small">
@@ -269,9 +338,9 @@ export default function Dashboard() {
               <s-stack gap="none">
                 <s-clickable padding="base" onClick={() => setShowAlerts((v) => !v)} accessibilityLabel={alertSummary}>
                   <s-stack direction="inline" justifyContent="space-between" alignItems="center">
-                    <s-stack direction="inline" gap="small" alignItems="center">
-                      <s-icon type={warnings ? "alert-triangle" : "info"} tone={warnings ? "warning" : "info"} />
-                      <s-text>{alertSummary}</s-text>
+                    <s-stack direction="inline" gap="base" alignItems="center">
+                      <IconTile icon={warnings ? "alert-triangle" : "info"} tone={warnings ? "warning" : "info"} />
+                      <s-text type="strong">{alertSummary}</s-text>
                     </s-stack>
                     <s-icon type={showAlerts ? "chevron-up" : "arrow-right"} />
                   </s-stack>
@@ -281,13 +350,14 @@ export default function Dashboard() {
                       <s-stack key={a.title} gap="none">
                         <s-divider />
                         <s-clickable href={a.href} {...external(a.href)} padding="base" accessibilityLabel={a.title}>
-                          <s-stack direction="inline" gap="small" alignItems="start">
-                            <s-badge tone={a.tone}>{a.tone === "warning" ? "Warning" : "Info"}</s-badge>
+                          <s-grid gridTemplateColumns="auto 1fr auto" gap="base" alignItems="center">
+                            <IconTile icon={a.tone === "warning" ? "alert-triangle" : "info"} tone={a.tone} />
                             <s-stack gap="none">
                               <s-text type="strong">{a.title}</s-text>
                               <s-text color="subdued">{a.text}</s-text>
                             </s-stack>
-                          </s-stack>
+                            <s-badge tone={a.tone}>{a.tone === "warning" ? "Warning" : "Info"}</s-badge>
+                          </s-grid>
                         </s-clickable>
                       </s-stack>
                     ))
@@ -295,9 +365,12 @@ export default function Dashboard() {
               </s-stack>
             ) : (
               <s-box padding="base">
-                <s-stack direction="inline" gap="small" alignItems="center">
-                  <s-icon type="check-circle" tone="success" />
-                  <s-text>Nothing needs your attention</s-text>
+                <s-stack direction="inline" gap="base" alignItems="center">
+                  <IconTile icon="check-circle" tone="success" />
+                  <s-stack gap="none">
+                    <s-text type="strong">You&apos;re all set</s-text>
+                    <s-text color="subdued">Nothing needs your attention.</s-text>
+                  </s-stack>
                 </s-stack>
               </s-box>
             )}
@@ -368,14 +441,11 @@ export default function Dashboard() {
                 ) : null}
               </s-stack>
             ) : (
-              <s-box padding="large-300">
-                <s-stack alignItems="center" gap="small-200">
-                  <s-text>
-                    No {current.label.toLowerCase()} in the last {days} days yet.
-                  </s-text>
-                  <s-text color="subdued">The chart fills in as customers edit orders and accept upsells.</s-text>
-                </s-stack>
-              </s-box>
+              <EmptyState
+                icon="chart-line"
+                heading={`No ${current.label.toLowerCase()} in the last ${days} days yet`}
+                text="The chart fills in as customers edit orders and accept upsells."
+              />
             )}
           </s-box>
         </s-box>
@@ -420,6 +490,7 @@ export default function Dashboard() {
 
               <s-stack direction="inline" justifyContent="space-between" alignItems="center" gap="base">
                 <s-stack direction="inline" alignItems="center" gap="small">
+                  <ProgressBar value={done} max={steps.length} />
                   <s-badge tone={done === steps.length ? "success" : undefined} icon={done === steps.length ? "check" : undefined}>
                     {done} of {steps.length} completed
                   </s-badge>
@@ -441,10 +512,11 @@ export default function Dashboard() {
                       background="subdued"
                       accessibilityLabel={s.title}
                     >
-                      <s-stack direction="inline" gap="base" alignItems="center">
-                        <s-icon type={s.done ? "check-circle-filled" : "circle"} tone={s.done ? "success" : "neutral"} />
-                        <s-text>{s.title}</s-text>
-                      </s-stack>
+                      <s-grid gridTemplateColumns="auto 1fr auto" gap="base" alignItems="center">
+                        <s-icon type={s.done ? "check-circle-filled" : "circle-dashed"} tone={s.done ? "success" : "neutral"} />
+                        <s-text color={s.done ? "subdued" : undefined}>{s.title}</s-text>
+                        {s.done ? <s-badge tone="success">Done</s-badge> : <s-icon type="chevron-right" tone="neutral" />}
+                      </s-grid>
                     </s-clickable>
                   ))}
                 </s-stack>
@@ -455,13 +527,14 @@ export default function Dashboard() {
 
         {/* Tracking page */}
         <s-clickable href={trackingUrl} target="_blank" padding="base" borderRadius="large-100" background="base" border="base">
-          <s-stack direction="inline" justifyContent="space-between" alignItems="center">
-            <s-stack direction="inline" gap="small" alignItems="center">
-              <s-icon type="check-circle" />
-              <s-text>Status Page</s-text>
+          <s-grid gridTemplateColumns="auto 1fr auto" gap="base" alignItems="center">
+            <IconTile icon="delivery" tone="info" />
+            <s-stack gap="none">
+              <s-text type="strong">Status Page</s-text>
+              <s-text color="subdued">Your public order tracking page.</s-text>
             </s-stack>
-            <s-icon type="arrow-right" />
-          </s-stack>
+            <s-icon type="external" />
+          </s-grid>
         </s-clickable>
 
         {dismissed ? (

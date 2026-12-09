@@ -7,7 +7,7 @@ import { authenticate } from "../shopify.server";
 import { form, getSettings, parseJsonArray, updateSettings } from "../models/settings.server";
 import { syncUpsellDiscount } from "../lib/thank-you-upsell.server";
 import { blockByKey } from "../lib/app-blocks";
-import { PageTitle } from "../components/ui";
+import { Hero } from "../components/ui";
 import { StateSaveBar, useResyncOnLoad } from "../components/state-save-bar";
 
 /** Most products the merchant can pick for the upsell grid. */
@@ -407,7 +407,7 @@ export default function EditBlock() {
       </s-link>
 
       <s-stack gap="large-200">
-        <PageTitle title={block.title} subtitle={copy.subtitle} />
+        <Hero icon={block.icon} title={block.title} subtitle={copy.subtitle} />
 
         <Form method="post" data-save-bar data-discard-confirmation>
           <s-stack gap="large-200">

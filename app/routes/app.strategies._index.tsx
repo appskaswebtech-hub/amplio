@@ -8,7 +8,7 @@ import { authenticate } from "../shopify.server";
 import { emptyStats, offerStats } from "../models/offers.server";
 import { endTestsFor, settleTests } from "../models/split-tests.server";
 import { STATUSES, STATUS_LABEL, parsePlacements, typeLabel, type Status } from "../lib/strategies";
-import { CellGrid, KpiCell, PageTitle, formatMoney, timeAgo } from "../components/ui";
+import { CellGrid, EmptyState, Hero, KpiCell, StatusBadge, formatMoney, timeAgo } from "../components/ui";
 import { MultiAreaChart, shortDate } from "../components/charts";
 
 const RANGES = [7, 30, 90] as const;
@@ -27,7 +27,11 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   });
   // ...and live ones whose end time has passed are paused (back to draft).
   await db.offer.updateMany({
-    where: { shop, status: { in: ["ACTIVE", "SCHEDULED"] }, endsAt: { lte: new Date() } },
+    where: {
+      shop,
+      status: { in: ["ACTIVE", "SCHEDULED"] },
+      endsAt: { lte: new Date() },
+    },
     data: { status: "DRAFT", active: false },
   });
 
@@ -45,7 +49,9 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       where: { shop, type: "ACCEPT", createdAt: { gte: since } },
       select: { revenue: true, orderTotal: true, createdAt: true },
     }),
-    db.offerEvent.count({ where: { shop, type: "VIEW", createdAt: { gte: since } } }),
+    db.offerEvent.count({
+      where: { shop, type: "VIEW", createdAt: { gte: since } },
+    }),
     admin.graphql(`#graphql
       query StrategiesShop { shop { currencyCode } }`),
   ]);
@@ -127,22 +133,43 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   if (intent === "delete") {
     await endTestsFor(shop, ids);
     const { count } = await db.offer.deleteMany({ where });
-    return { ok: true, message: `${count} ${count === 1 ? "strategy" : "strategies"} deleted` };
+    return {
+      ok: true,
+      message: `${count} ${count === 1 ? "strategy" : "strategies"} deleted`,
+    };
   }
   if (intent === "status") {
     const status = String(fd.get("status")) as Status;
     if (!STATUSES.includes(status) || status === "SCHEDULED") return { ok: false, message: "Unknown status" };
     if (status === "ACTIVE") {
       // A strategy can only go live with a product and at least one placement.
-      const incomplete = await db.offer.count({ where: { ...where, OR: [{ productId: "" }, { placements: "[]" }] } });
-      if (incomplete) return { ok: false, message: "Add a product and a placement before activating" };
+      const incomplete = await db.offer.count({
+        where: { ...where, OR: [{ productId: "" }, { placements: "[]" }] },
+      });
+      if (incomplete)
+        return {
+          ok: false,
+          message: "Add a product and a placement before activating",
+        };
       const now = new Date();
-      const ended = await db.offer.count({ where: { ...where, endsAt: { lte: now } } });
-      if (ended) return { ok: false, message: "A selected strategy has already ended. Change its end time first" };
+      const ended = await db.offer.count({
+        where: { ...where, endsAt: { lte: now } },
+      });
+      if (ended)
+        return {
+          ok: false,
+          message: "A selected strategy has already ended. Change its end time first",
+        };
       // Keep go-live times: those wait as scheduled.
-      await db.offer.updateMany({ where: { ...where, startsAt: { gt: now } }, data: { status: "SCHEDULED", active: false } });
       await db.offer.updateMany({
-        where: { ...where, OR: [{ startsAt: null }, { startsAt: { lte: now } }] },
+        where: { ...where, startsAt: { gt: now } },
+        data: { status: "SCHEDULED", active: false },
+      });
+      await db.offer.updateMany({
+        where: {
+          ...where,
+          OR: [{ startsAt: null }, { startsAt: { lte: now } }],
+        },
         data: { status: "ACTIVE", active: true },
       });
       return { ok: true, message: "Activated" };
@@ -155,13 +182,6 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 
 type Tab = "ALL" | Status;
 type Row = ReturnType<typeof useLoaderData<typeof loader>>["strategies"][number];
-
-const STATUS_TONE: Record<Status, "success" | "info" | "neutral" | undefined> = {
-  ACTIVE: "success",
-  SCHEDULED: "info",
-  DRAFT: undefined,
-  ARCHIVED: "neutral",
-};
 
 export default function Strategies() {
   const { days, currency, processedAt, kpis, chart, strategies, splitTests } = useLoaderData<typeof loader>();
@@ -181,7 +201,10 @@ export default function Strategies() {
 
   // Open/close the delete confirmation when a delete is requested.
   useEffect(() => {
-    const modal = document.getElementById("delete-modal") as unknown as { showOverlay?: () => void; hideOverlay?: () => void } | null;
+    const modal = document.getElementById("delete-modal") as unknown as {
+      showOverlay?: () => void;
+      hideOverlay?: () => void;
+    } | null;
     if (confirmDelete.length) modal?.showOverlay?.();
     else modal?.hideOverlay?.();
   }, [confirmDelete]);
@@ -193,10 +216,21 @@ export default function Strategies() {
 
   const money = (n: number) => formatMoney(n, currency);
   const moneyAxis = (n: number) =>
-    new Intl.NumberFormat(undefined, { style: "currency", currency, notation: "compact", maximumFractionDigits: 1 }).format(n);
+    new Intl.NumberFormat(undefined, {
+      style: "currency",
+      currency,
+      notation: "compact",
+      maximumFractionDigits: 1,
+    }).format(n);
 
   const counts = useMemo(() => {
-    const c: Record<Tab, number> = { ALL: strategies.length, ACTIVE: 0, DRAFT: 0, SCHEDULED: 0, ARCHIVED: 0 };
+    const c: Record<Tab, number> = {
+      ALL: strategies.length,
+      ACTIVE: 0,
+      DRAFT: 0,
+      SCHEDULED: 0,
+      ARCHIVED: 0,
+    };
     for (const s of strategies) c[s.status]++;
     return c;
   }, [strategies]);
@@ -235,32 +269,34 @@ export default function Strategies() {
     <s-page heading="Upsell Strategies" inlineSize="large">
       <s-stack gap="base">
         {/* Header */}
-        <s-stack direction="inline" justifyContent="space-between" alignItems="start" gap="base">
-          <PageTitle
-            title="Upsell Strategies"
-            subtitle={`Last processed ${timeAgo(processedAt) === "just now" ? "Just now" : timeAgo(processedAt)}`}
-          />
-          <s-stack direction="inline" gap="small" alignItems="center">
-            {navigation.state === "loading" ? <s-spinner size="base" accessibilityLabel="Loading" /> : null}
-            <s-button icon="settings" href="/app/settings">
-              Settings
-            </s-button>
-            <s-button icon="calendar" commandFor="strategies-range">
-              Last {days} days
-            </s-button>
-            <s-menu id="strategies-range" accessibilityLabel="Date range">
-              {RANGES.map((r) => (
-                <s-button key={r} onClick={() => setParam("range", String(r))}>
-                  Last {r} days
-                </s-button>
-              ))}
-            </s-menu>
-            <s-button onClick={() => navigate("/app/split-tests/new")}>Create split test</s-button>
-            <s-button variant="primary" onClick={() => navigate("/app/strategies/templates")}>
-              Create strategy
-            </s-button>
-          </s-stack>
-        </s-stack>
+        <Hero
+          icon="target"
+          title="Upsell Strategies"
+          subtitle={`Last processed ${timeAgo(processedAt) === "just now" ? "Just now" : timeAgo(processedAt)}`}
+          badge={counts.ACTIVE ? <StatusBadge status="ACTIVE" label={`${counts.ACTIVE} active`} /> : undefined}
+          actions={
+            <>
+              {navigation.state === "loading" ? <s-spinner size="base" accessibilityLabel="Loading" /> : null}
+              <s-button icon="settings" href="/app/settings">
+                Settings
+              </s-button>
+              <s-button icon="calendar" commandFor="strategies-range">
+                Last {days} days
+              </s-button>
+              <s-menu id="strategies-range" accessibilityLabel="Date range">
+                {RANGES.map((r) => (
+                  <s-button key={r} onClick={() => setParam("range", String(r))}>
+                    Last {r} days
+                  </s-button>
+                ))}
+              </s-menu>
+              <s-button onClick={() => navigate("/app/split-tests/new")}>Create split test</s-button>
+              <s-button variant="primary" onClick={() => navigate("/app/strategies/templates")}>
+                Create strategy
+              </s-button>
+            </>
+          }
+        />
 
         {/* KPIs + chart */}
         <s-box background="base" border="base" borderRadius="large-100" overflow="hidden">
@@ -279,8 +315,16 @@ export default function Strategies() {
               <MultiAreaChart
                 labels={chart.labels}
                 series={[
-                  { key: "checkout", label: "Checkout", values: chart.checkout },
-                  { key: "post", label: "Post Purchase", values: chart.postPurchase },
+                  {
+                    key: "checkout",
+                    label: "Checkout",
+                    values: chart.checkout,
+                  },
+                  {
+                    key: "post",
+                    label: "Post Purchase",
+                    values: chart.postPurchase,
+                  },
                 ]}
                 format={money}
                 axisFormat={moneyAxis}
@@ -302,7 +346,11 @@ export default function Strategies() {
                   </s-table-header-row>
                   <s-table-body>
                     {chart.labels
-                      .map((l, i) => ({ l, c: chart.checkout[i], p: chart.postPurchase[i] }))
+                      .map((l, i) => ({
+                        l,
+                        c: chart.checkout[i],
+                        p: chart.postPurchase[i],
+                      }))
                       .filter((r) => r.c || r.p)
                       .reverse()
                       .map((r) => (
@@ -423,16 +471,18 @@ export default function Strategies() {
             </s-table-body>
           </s-table>
           {rows.length === 0 ? (
-            <s-box padding="large-200">
-              <s-stack alignItems="center" gap="small">
-                <s-text color="subdued">{query ? "No strategies match your search." : "No strategies here yet."}</s-text>
-                {!query && tab === "ALL" ? (
+            <EmptyState
+              icon={query ? "search" : "target"}
+              heading={query ? "No strategies match your search" : "No strategies here yet"}
+              text={query ? "Try another name." : "Show the right product, at the right moment, after checkout."}
+              action={
+                !query && tab === "ALL" ? (
                   <s-button variant="primary" onClick={() => navigate("/app/strategies/templates")}>
                     Create strategy
                   </s-button>
-                ) : null}
-              </s-stack>
-            </s-box>
+                ) : undefined
+              }
+            />
           ) : null}
         </s-section>
       </s-stack>
@@ -490,7 +540,7 @@ function StrategyRow({
       <s-table-cell>
         <s-stack direction="inline" gap="small" alignItems="center">
           <s-text>{r.name}</s-text>
-          <s-badge tone={STATUS_TONE[r.status]}>{STATUS_LABEL[r.status]}</s-badge>
+          <StatusBadge status={r.status} />
         </s-stack>
       </s-table-cell>
       <s-table-cell>
@@ -505,7 +555,12 @@ function StrategyRow({
       <s-table-cell>{r.cvr === null ? "-" : `${r.cvr.toFixed(1)}%`}</s-table-cell>
       <s-table-cell>{r.rpv === null ? "-" : money(r.rpv)}</s-table-cell>
       <s-table-cell>
-        {recent ? timeAgo(r.updatedAt) : updated.toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+        {recent
+          ? timeAgo(r.updatedAt)
+          : updated.toLocaleDateString(undefined, {
+              month: "short",
+              day: "numeric",
+            })}
       </s-table-cell>
       <s-table-cell>
         <s-stack direction="inline" gap="small-200">

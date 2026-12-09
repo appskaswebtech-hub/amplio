@@ -5,7 +5,7 @@ import db from "../db.server";
 import { authenticate } from "../shopify.server";
 import { getSettings, updateSettings } from "../models/settings.server";
 import { parseSupportCosts, type EditTypeKey } from "../lib/support-costs";
-import { BigNumber, Cell, CellGrid, DashedLabel, KpiCell, formatMoney } from "../components/ui";
+import { BigNumber, Cell, CellGrid, DashedLabel, Hero, KpiCell, formatMoney } from "../components/ui";
 import { AreaChart, Donut, MultiAreaChart, type Slice } from "../components/charts";
 
 const RANGES = [7, 30, 90] as const;
@@ -516,25 +516,26 @@ export default function Analytics() {
         <s-stack gap="large">
           {/* Header */}
           <s-stack gap="base">
-            <s-stack direction="inline" justifyContent="space-between" alignItems="start" gap="base">
-              <s-stack gap="small-300">
-                <s-heading>Analytics</s-heading>
-                <s-text color="subdued">Last processed Just now</s-text>
-              </s-stack>
-              <s-stack direction="inline" gap="small" alignItems="center">
-                {navigation.state === "loading" ? <s-spinner size="base" accessibilityLabel="Loading" /> : null}
-                <s-button icon="calendar" commandFor="analytics-range">
-                  Last {days} days
-                </s-button>
-                <s-menu id="analytics-range" accessibilityLabel="Date range">
-                  {RANGES.map((r) => (
-                    <s-button key={r} onClick={() => go({ range: String(r) })}>
-                      Last {r} days
-                    </s-button>
-                  ))}
-                </s-menu>
-              </s-stack>
-            </s-stack>
+            <Hero
+              icon="chart-histogram-growth"
+              title="Analytics"
+              subtitle="Last processed Just now"
+              actions={
+                <>
+                  {navigation.state === "loading" ? <s-spinner size="base" accessibilityLabel="Loading" /> : null}
+                  <s-button icon="calendar" commandFor="analytics-range">
+                    Last {days} days
+                  </s-button>
+                  <s-menu id="analytics-range" accessibilityLabel="Date range">
+                    {RANGES.map((r) => (
+                      <s-button key={r} onClick={() => go({ range: String(r) })}>
+                        Last {r} days
+                      </s-button>
+                    ))}
+                  </s-menu>
+                </>
+              }
+            />
             <Tabs
               tabs={[
                 { key: "editing", label: "Order Editing" },

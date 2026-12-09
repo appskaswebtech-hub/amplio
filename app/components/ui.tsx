@@ -1,4 +1,5 @@
 import { Sparkline } from "./charts";
+import { BRAND, TONE_TINT, type TileTone } from "./theme";
 
 /** Small shared building blocks for the admin pages. */
 
@@ -155,5 +156,122 @@ export function KpiCell({
         {hint ? <s-text color="subdued">{hint}</s-text> : null}
       </s-stack>
     </Cell>
+  );
+}
+
+/* ------------------------------------------------------------ premium bits */
+
+/** Polaris icon on a soft tinted square: the coloured anchor of a row or card. */
+export function IconTile({ icon, tone = "accent", size = "base" }: { icon: string; tone?: TileTone; size?: "base" | "large" }) {
+  const box = size === "large" ? 44 : 36;
+  return (
+    <div
+      aria-hidden="true"
+      style={{
+        inlineSize: box,
+        blockSize: box,
+        minInlineSize: box,
+        borderRadius: size === "large" ? 12 : 10,
+        background: TONE_TINT[tone],
+        display: "grid",
+        placeItems: "center",
+      }}
+    >
+      {/* Icons have no "accent" tone: the tint carries the brand, the glyph stays ink. */}
+      <s-icon type={icon as "apps"} tone={tone === "accent" ? undefined : tone} />
+    </div>
+  );
+}
+
+const STATUS_STYLE = {
+  ACTIVE: { tone: "success", icon: "status-active", label: "Active" },
+  SCHEDULED: { tone: "info", icon: "clock", label: "Scheduled" },
+  DRAFT: { tone: "neutral", icon: "edit", label: "Draft" },
+  ARCHIVED: { tone: "neutral", icon: "archive", label: "Archived" },
+  RUNNING: { tone: "info", icon: "play-circle", label: "Running" },
+  ENDED: { tone: "neutral", icon: "check-circle", label: "Ended" },
+} as const;
+
+/** Status with tone + icon (never colour alone). */
+export function StatusBadge({ status, label }: { status: keyof typeof STATUS_STYLE; label?: string }) {
+  const s = STATUS_STYLE[status] ?? STATUS_STYLE.DRAFT;
+  return (
+    <s-badge tone={s.tone} icon={s.icon}>
+      {label ?? s.label}
+    </s-badge>
+  );
+}
+
+/** Friendly empty state: tinted icon, a line of context and an optional action. */
+export function EmptyState({ icon, heading, text, action }: { icon: string; heading: string; text?: string; action?: React.ReactNode }) {
+  return (
+    <s-box padding="large-200">
+      <s-stack alignItems="center" gap="small">
+        <IconTile icon={icon} size="large" />
+        <s-text type="strong">{heading}</s-text>
+        {text ? <s-text color="subdued">{text}</s-text> : null}
+        {action}
+      </s-stack>
+    </s-box>
+  );
+}
+
+/**
+ * Page intro on a soft brand gradient: title, one line of context and the
+ * page's controls on the right. Used once per page, at the top.
+ */
+export function Hero({
+  icon,
+  title,
+  subtitle,
+  badge,
+  actions,
+}: {
+  icon: string;
+  title: string;
+  subtitle?: string;
+  badge?: React.ReactNode;
+  actions?: React.ReactNode;
+}) {
+  return (
+    <div
+      style={{
+        borderRadius: 16,
+        padding: 20,
+        background: `linear-gradient(120deg, ${TONE_TINT.accent} 0%, #f6f9ff 55%, #f2fbf8 100%)`,
+        border: "1px solid #e6e3fb",
+      }}
+    >
+      <s-grid gridTemplateColumns="@container (inline-size > 640px) auto 1fr auto, auto 1fr" gap="base" alignItems="center">
+        <div
+          aria-hidden="true"
+          style={{
+            inlineSize: 48,
+            blockSize: 48,
+            borderRadius: 14,
+            background: `linear-gradient(135deg, ${BRAND.indigo}, #8a7df0)`,
+            display: "grid",
+            placeItems: "center",
+            boxShadow: "0 6px 16px rgba(91, 75, 230, 0.25)",
+          }}
+        >
+          <span style={{ filter: "brightness(0) invert(1)", display: "grid" }}>
+            <s-icon type={icon as "apps"} />
+          </span>
+        </div>
+        <s-stack gap="small-300">
+          <s-stack direction="inline" gap="small" alignItems="center">
+            <s-heading>{title}</s-heading>
+            {badge}
+          </s-stack>
+          {subtitle ? <s-text color="subdued">{subtitle}</s-text> : null}
+        </s-stack>
+        {actions ? (
+          <s-stack direction="inline" gap="small" alignItems="center" justifyContent="end">
+            {actions}
+          </s-stack>
+        ) : null}
+      </s-grid>
+    </div>
   );
 }

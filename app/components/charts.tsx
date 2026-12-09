@@ -1,5 +1,6 @@
 import { useSyncExternalStore, type ReactNode } from "react";
 import { DonutChart, LineChart, SparkLineChart } from "@shopify/polaris-viz";
+import { BRAND, SERIES } from "./theme";
 
 /**
  * Charts use Polaris Viz, Shopify's official chart library (the one in Shopify
@@ -23,16 +24,26 @@ export interface Slice {
   key: string;
   label: string;
   value: number;
-  /** Kept for callers; Polaris Viz picks the colors. */
+  /** Slice colour (fixed per entity, so a filter never repaints the others). */
   color?: string;
 }
 
 export const shortDate = (s: string) => {
   const d = new Date(`${s}T00:00:00Z`);
-  return Number.isNaN(d.getTime()) ? s : d.toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
+  return Number.isNaN(d.getTime())
+    ? s
+    : d.toLocaleDateString(undefined, {
+        month: "short",
+        day: "numeric",
+        timeZone: "UTC",
+      });
 };
 
-const compact = (n: number) => new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(n);
+const compact = (n: number) =>
+  new Intl.NumberFormat(undefined, {
+    notation: "compact",
+    maximumFractionDigits: 1,
+  }).format(n);
 const num = (v: string | number | null) => Number(v ?? 0);
 const date = (v: string | number | null) => shortDate(String(v ?? ""));
 
@@ -68,7 +79,7 @@ export function AreaChart({
   axisFormat?: (n: number) => string;
   label: string;
   height?: number;
-  /** "green" for good-direction rates, otherwise the Polaris Viz default. */
+  /** "green" (teal) for good-direction rates, otherwise the brand indigo. */
   tone?: "ink" | "green";
   /** Unused with Polaris Viz (the tooltip shows every value). */
   peakLabel?: boolean;
@@ -79,7 +90,7 @@ export function AreaChart({
         data={[
           {
             name: label,
-            color: tone === "green" ? "rgba(41, 132, 90, 1)" : undefined,
+            color: tone === "green" ? BRAND.teal : BRAND.indigo,
             data: data.map((p) => ({ key: p.label, value: p.value })),
             styleOverride: { line: { hasArea: true } },
           },
@@ -87,7 +98,10 @@ export function AreaChart({
         showLegend={false}
         xAxisOptions={{ labelFormatter: date }}
         yAxisOptions={{ labelFormatter: (v) => axisFormat(num(v)) }}
-        tooltipOptions={{ titleFormatter: date, valueFormatter: (v) => format(num(v)) }}
+        tooltipOptions={{
+          titleFormatter: date,
+          valueFormatter: (v) => format(num(v)),
+        }}
         skipLinkText={`Skip ${label}`}
       />
     </Frame>
@@ -98,12 +112,21 @@ export function AreaChart({
 export function Sparkline({ data, width = 110, height = 36 }: { data: number[]; width?: number; height?: number }) {
   return (
     <Frame height={height} width={width}>
-      <SparkLineChart data={[{ data: data.map((value, key) => ({ key, value })) }]} accessibilityLabel="Trend" />
+      <SparkLineChart
+        data={[
+          {
+            data: data.map((value, key) => ({ key, value })),
+            color: BRAND.indigo,
+            styleOverride: { line: { hasArea: true } },
+          },
+        ]}
+        accessibilityLabel="Trend"
+      />
     </Frame>
   );
 }
 
-/** Two or three series on one axis, with the Polaris Viz legend and tooltip. */
+/** Up to three series on one axis (brand colours in fixed order), with the Polaris Viz legend and tooltip. */
 export function MultiAreaChart({
   labels,
   series,
@@ -120,14 +143,19 @@ export function MultiAreaChart({
   return (
     <Frame height={280}>
       <LineChart
-        data={series.map((s) => ({
+        data={series.map((s, i) => ({
           name: s.label,
+          // Colour follows the series position, never its rank.
+          color: SERIES[i],
           data: labels.map((l, i) => ({ key: l, value: s.values[i] ?? 0 })),
           styleOverride: { line: { hasArea: true } },
         }))}
         xAxisOptions={{ labelFormatter: date }}
         yAxisOptions={{ labelFormatter: (v) => axisFormat(num(v)) }}
-        tooltipOptions={{ titleFormatter: date, valueFormatter: (v) => format(num(v)) }}
+        tooltipOptions={{
+          titleFormatter: date,
+          valueFormatter: (v) => format(num(v)),
+        }}
         skipLinkText={`Skip ${label}`}
       />
     </Frame>
@@ -139,7 +167,11 @@ export function Donut({ slices, label, height = 240 }: { slices: Slice[]; label:
   return (
     <Frame height={height} label={label}>
       <DonutChart
-        data={slices.map((s) => ({ name: s.label, data: [{ key: s.label, value: s.value }] }))}
+        data={slices.map((s) => ({
+          name: s.label,
+          color: s.color,
+          data: [{ key: s.label, value: s.value }],
+        }))}
         legendPosition="right"
         showLegendValues
       />

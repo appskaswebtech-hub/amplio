@@ -6,6 +6,7 @@ import { PolarisVizProvider } from "@shopify/polaris-viz";
 import polarisVizStyles from "@shopify/polaris-viz/build/esm/styles.css?url";
 
 import { authenticate } from "../shopify.server";
+import { AMPLIO_VIZ_THEME } from "../components/theme";
 
 export const links = () => [{ rel: "stylesheet", href: polarisVizStyles }];
 
@@ -32,7 +33,7 @@ export default function App() {
         <s-link href="/app/integrations">Integrations</s-link>
         <s-link href="/app/settings">Settings</s-link>
       </s-app-nav>
-      <PolarisVizProvider defaultTheme="Light">
+      <PolarisVizProvider themes={{ Amplio: AMPLIO_VIZ_THEME }} defaultTheme="Amplio">
         <Outlet />
       </PolarisVizProvider>
     </AppProvider>

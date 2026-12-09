@@ -4,7 +4,7 @@ import { boundary } from "@shopify/shopify-app-react-router/server";
 import db from "../db.server";
 import { authenticate } from "../shopify.server";
 import { STATUSES, STATUS_LABEL, parsePlacements, typeLabel, type Status } from "../lib/strategies";
-import { CellGrid, KpiCell, PageTitle, formatMoney, timeAgo } from "../components/ui";
+import { CellGrid, Hero, KpiCell, formatMoney, timeAgo } from "../components/ui";
 import { AreaChart, shortDate } from "../components/charts";
 
 const RANGES = [7, 30, 90] as const;
@@ -23,7 +23,13 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   const [events, shopRes] = await Promise.all([
     db.offerEvent.findMany({
       where: { shop, offerId: offer.id, createdAt: { gte: since } },
-      select: { type: true, revenue: true, orderTotal: true, orderRef: true, createdAt: true },
+      select: {
+        type: true,
+        revenue: true,
+        orderTotal: true,
+        orderRef: true,
+        createdAt: true,
+      },
       orderBy: { createdAt: "desc" },
     }),
     admin.graphql(`#graphql
@@ -77,12 +83,20 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
       avgUpsell: round(avgUpsell),
       upsellVsAov: aov ? (avgUpsell / aov) * 100 : null,
     },
-    revenueSeries: labels.map((l) => ({ label: l, value: round(revenue.get(l)!) })),
+    revenueSeries: labels.map((l) => ({
+      label: l,
+      value: round(revenue.get(l)!),
+    })),
     viewSeries: labels.map((l) => ({ label: l, value: views.get(l)! })),
     recent: events
       .filter((e) => e.type === "ACCEPT")
       .slice(0, 20)
-      .map((e) => ({ at: e.createdAt.toISOString(), revenue: e.revenue, orderTotal: e.orderTotal, ref: e.orderRef })),
+      .map((e) => ({
+        at: e.createdAt.toISOString(),
+        revenue: e.revenue,
+        orderTotal: e.orderTotal,
+        ref: e.orderRef,
+      })),
   };
 };
 
@@ -92,22 +106,55 @@ export default function StrategyAnalytics() {
   const navigation = useNavigation();
   const money = (n: number) => formatMoney(n, currency);
   const moneyAxis = (n: number) =>
-    new Intl.NumberFormat(undefined, { style: "currency", currency, notation: "compact", maximumFractionDigits: 1 }).format(n);
+    new Intl.NumberFormat(undefined, {
+      style: "currency",
+      currency,
+      notation: "compact",
+      maximumFractionDigits: 1,
+    }).format(n);
   const dash = (v: number | null, f: (n: number) => string) => (v === null ? "—" : f(v));
 
   const tiles = [
-    { label: "Upsell Revenue", value: money(kpis.revenue), hint: `From ${kpis.upsells} upsells` },
-    { label: "Views", value: kpis.views.toLocaleString(), hint: `${kpis.declines} declined` },
-    { label: "Conversion Rate", value: dash(kpis.cvr, (n) => `${n.toFixed(1)}%`), hint: "Upsells ÷ views" },
-    { label: "Revenue per View", value: dash(kpis.rpv, money), hint: "Revenue ÷ views" },
-    { label: "Upsells", value: kpis.upsells.toLocaleString(), hint: "Accepted offers" },
-    { label: "Average Upsell Value", value: money(kpis.avgUpsell), hint: "Revenue ÷ upsells" },
+    {
+      label: "Upsell Revenue",
+      value: money(kpis.revenue),
+      hint: `From ${kpis.upsells} upsells`,
+    },
+    {
+      label: "Views",
+      value: kpis.views.toLocaleString(),
+      hint: `${kpis.declines} declined`,
+    },
+    {
+      label: "Conversion Rate",
+      value: dash(kpis.cvr, (n) => `${n.toFixed(1)}%`),
+      hint: "Upsells ÷ views",
+    },
+    {
+      label: "Revenue per View",
+      value: dash(kpis.rpv, money),
+      hint: "Revenue ÷ views",
+    },
+    {
+      label: "Upsells",
+      value: kpis.upsells.toLocaleString(),
+      hint: "Accepted offers",
+    },
+    {
+      label: "Average Upsell Value",
+      value: money(kpis.avgUpsell),
+      hint: "Revenue ÷ upsells",
+    },
     {
       label: "Upsell vs. AOV",
       value: dash(kpis.upsellVsAov, (n) => `+${n.toFixed(1)}%`),
       hint: "Average upsell ÷ original order",
     },
-    { label: "Status", value: STATUS_LABEL[strategy.status], hint: `${strategy.type} · ${strategy.market}` },
+    {
+      label: "Status",
+      value: STATUS_LABEL[strategy.status],
+      hint: `${strategy.type} · ${strategy.market}`,
+    },
   ];
 
   return (
@@ -117,25 +164,29 @@ export default function StrategyAnalytics() {
       </s-link>
 
       <s-stack gap="base">
-        <s-stack direction="inline" justifyContent="space-between" alignItems="start" gap="base">
-          <PageTitle title={strategy.name} subtitle={strategy.product ? `Offers ${strategy.product}` : "No product chosen yet"} />
-          <s-stack direction="inline" gap="small" alignItems="center">
-            {navigation.state === "loading" ? <s-spinner size="base" accessibilityLabel="Loading" /> : null}
-            <s-button icon="calendar" commandFor="analytics-range">
-              Last {days} days
-            </s-button>
-            <s-menu id="analytics-range" accessibilityLabel="Date range">
-              {RANGES.map((r) => (
-                <s-button key={r} onClick={() => navigate(`?range=${r}`, { replace: true })}>
-                  Last {r} days
-                </s-button>
-              ))}
-            </s-menu>
-            <s-button variant="primary" icon="edit" href={`/app/strategies/${strategy.id}`}>
-              Edit strategy
-            </s-button>
-          </s-stack>
-        </s-stack>
+        <Hero
+          icon="chart-vertical"
+          title={strategy.name}
+          subtitle={strategy.product ? `Offers ${strategy.product}` : "No product chosen yet"}
+          actions={
+            <>
+              {navigation.state === "loading" ? <s-spinner size="base" accessibilityLabel="Loading" /> : null}
+              <s-button icon="calendar" commandFor="analytics-range">
+                Last {days} days
+              </s-button>
+              <s-menu id="analytics-range" accessibilityLabel="Date range">
+                {RANGES.map((r) => (
+                  <s-button key={r} onClick={() => navigate(`?range=${r}`, { replace: true })}>
+                    Last {r} days
+                  </s-button>
+                ))}
+              </s-menu>
+              <s-button variant="primary" icon="edit" href={`/app/strategies/${strategy.id}`}>
+                Edit strategy
+              </s-button>
+            </>
+          }
+        />
 
         <s-box background="base" border="base" borderRadius="large-100" overflow="hidden">
           <s-query-container>

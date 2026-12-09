@@ -2,6 +2,7 @@ import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
 import { Outlet, useLoaderData, useLocation } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
+import { IconTile } from "../components/ui";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
@@ -55,9 +56,9 @@ export default function SettingsLayout() {
                     accessibilityLabel={n.label}
                   >
                     <s-grid gridTemplateColumns="auto 1fr auto" gap="small" alignItems="center">
-                      <s-icon type={n.icon} />
+                      <IconTile icon={n.icon} tone={current(n.href) ? "accent" : "neutral"} />
                       <s-text type={current(n.href) ? "strong" : undefined}>{n.label}</s-text>
-                      <s-icon type="chevron-right" />
+                      <s-icon type="chevron-right" tone="neutral" />
                     </s-grid>
                   </s-clickable>
                 ))}

@@ -7,7 +7,7 @@ import { authenticate } from "../shopify.server";
 import { getSettings, parseJsonArray, updateSettings } from "../models/settings.server";
 import { syncUpsellDiscount } from "../lib/thank-you-upsell.server";
 import { BLOCKS, blockByKey, orderedBlocks, type BlockKey } from "../lib/app-blocks";
-import { PageTitle } from "../components/ui";
+import { Hero, IconTile } from "../components/ui";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
@@ -24,7 +24,9 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 
   if (fd.get("intent") === "reorder") {
     const keys = parseJsonArray(String(fd.get("order") || "[]")).filter((k) => blockByKey(k));
-    await updateSettings(shop, { blockOrder: JSON.stringify(orderedBlocks(keys).map((b) => b.key)) });
+    await updateSettings(shop, {
+      blockOrder: JSON.stringify(orderedBlocks(keys).map((b) => b.key)),
+    });
     return { ok: true, message: "Block order saved" };
   }
 
@@ -36,7 +38,11 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   // The grid upsell owns a discount code: create/remove it with the block.
   if (block.key === "upsell-grid") {
     const r = await syncUpsellDiscount(admin, settings);
-    if (!r.ok) return { ok: false, message: `${block.title} ${on ? "on" : "off"}, but the discount failed: ${r.error}` };
+    if (!r.ok)
+      return {
+        ok: false,
+        message: `${block.title} ${on ? "on" : "off"}, but the discount failed: ${r.error}`,
+      };
   }
   return { ok: true, message: `${block.title} turned ${on ? "on" : "off"}` };
 };
@@ -109,13 +115,17 @@ function BlockRow({
       >
         <s-grid gridTemplateColumns={arranging ? "auto auto 1fr auto" : "auto 1fr auto"} gap="base" alignItems="center">
           {arranging ? <s-icon type="drag-handle" tone="neutral" /> : null}
-          <s-box padding="small" background="subdued" borderRadius="base" border="base">
-            <s-icon type={block.icon} />
-          </s-box>
+          <IconTile icon={block.icon} tone={on ? "accent" : "neutral"} />
           <s-stack gap="small-500">
             <s-stack direction="inline" gap="small" alignItems="center">
               <s-text type="strong">{block.title}</s-text>
-              {on ? <s-badge tone="success">On</s-badge> : <s-badge>Off</s-badge>}
+              {on ? (
+                <s-badge tone="success" icon="status-active">
+                  On
+                </s-badge>
+              ) : (
+                <s-badge>Off</s-badge>
+              )}
             </s-stack>
             <s-text color="subdued">{block.text}</s-text>
           </s-stack>
@@ -192,7 +202,12 @@ export default function AppBlocks() {
         Home
       </s-link>
       <s-stack gap="base">
-        <PageTitle title="App Blocks" subtitle="Show different editing features to your customers." />
+        <Hero
+          icon="apps"
+          title="App Blocks"
+          subtitle="Show different editing features to your customers. They appear on the thank-you and order status pages in this order."
+          badge={<s-badge tone="info">{`${Object.values(enabled).filter(Boolean).length} of ${list.length} on`}</s-badge>}
+        />
 
         <s-section padding="none">
           <s-box padding="base">
