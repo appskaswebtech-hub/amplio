@@ -194,8 +194,8 @@ export function App() {
   const taxes = calc?.addedTaxLines?.reduce((sum, line) => sum + Number(line.priceSet.presentmentMoney.amount), 0);
   const totalDue = calc?.totalOutstandingSet?.presentmentMoney?.amount ?? shownLine;
   const bestPct = Math.max(...products.map((p) => linePercent(p, 1)));
-  const qtyOptions = (from) =>
-    Array.from({ length: maxQty - from + 1 }, (_, i) => i + from).map((n) => ({ label: String(n), value: String(n) }));
+  const qtyOptions = (from, to = maxQty) =>
+    Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => i + from).map((n) => ({ label: String(n), value: String(n) }));
   const setQty = (variantId, n) => {
     setError("");
     setQuantities((q) => ({ ...q, [variantId]: n }));
@@ -240,12 +240,25 @@ export function App() {
       {grid ? (
         <BlockStack spacing="loose">
           {offer.description ? <TextBlock>{offer.description}</TextBlock> : null}
-          <Tiles maxPerLine={2} spacing="loose">
-            {products.map((p) => {
-              const pct = linePercent(p, 1);
-              return (
-                <BlockStack key={p.variantId} spacing="tight">
-                  {p.image ? <Image source={p.image} description={p.productTitle} /> : null}
+          {maxQty < 5 ? <TextBlock subdued>{`You can add up to ${maxQty} item${maxQty === 1 ? "" : "s"} in total.`}</TextBlock> : null}
+          {products.map((p, idx) => {
+            const pct = linePercent(p, 1);
+            const mine = quantities[p.variantId] || 0;
+            // Quantity Limits count all products together: this one can go up to what the others leave.
+            const room = Math.max(mine, maxQty - (totalQty - mine));
+            return (
+              <BlockStack key={p.variantId} spacing="loose">
+                {idx ? <Separator /> : null}
+                <Layout
+                  blockAlignment="center"
+                  media={[
+                    { viewportSize: "small", sizes: [0.3, 0.05, 0.65, 0, 1] },
+                    { viewportSize: "medium", sizes: [0.18, 0.04, 0.5, 0.04, 0.24] },
+                    { viewportSize: "large", sizes: [0.16, 0.04, 0.54, 0.04, 0.22] },
+                  ]}
+                >
+                  <View>{p.image ? <Image source={p.image} description={p.productTitle} /> : null}</View>
+                  <View />
                   <TextContainer>
                     <Text emphasized>{p.productTitle}</Text>
                     {p.variantTitle ? <TextBlock subdued>{p.variantTitle}</TextBlock> : null}
@@ -259,16 +272,17 @@ export function App() {
                       ) : null}
                     </TextBlock>
                   </TextContainer>
+                  <View />
                   <Select
                     label="Quantity"
-                    value={String(quantities[p.variantId] || 0)}
+                    value={String(mine)}
                     onChange={(value) => setQty(p.variantId, Number(value))}
-                    options={qtyOptions(0)}
+                    options={qtyOptions(0, room)}
                   />
-                </BlockStack>
-              );
-            })}
-          </Tiles>
+                </Layout>
+              </BlockStack>
+            );
+          })}
           {totals}
           {actions}
         </BlockStack>
