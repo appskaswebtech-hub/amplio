@@ -161,6 +161,45 @@ export function KpiCell({
 
 /* ------------------------------------------------------------ premium bits */
 
+/**
+ * Card surface like Shopify Analytics: 12px corners, hairline edge and a soft
+ * drop shadow. Used where a page draws its own card instead of <s-section>.
+ */
+export const CARD_RADIUS = 12;
+export const CARD_SHADOW = "0 0 0 1px rgba(26, 26, 26, 0.07), 0 1px 0 0 rgba(26, 26, 26, 0.07), 0 1px 3px 0 rgba(26, 26, 26, 0.06)";
+
+export function Card({
+  children,
+  padding = 0,
+  style,
+}: {
+  children: React.ReactNode;
+  padding?: number | string;
+  style?: React.CSSProperties;
+}) {
+  return (
+    <div style={{ background: "#fff", borderRadius: CARD_RADIUS, boxShadow: CARD_SHADOW, overflow: "hidden", padding, ...style }}>
+      {children}
+    </div>
+  );
+}
+
+/** Small KPI card like Shopify Analytics: label, value, sparkline on the right. */
+export function KpiCard({ label, value, spark, hint }: { label: string; value: string; spark?: number[]; hint?: string }) {
+  return (
+    <Card padding="12px 16px" style={{ height: "100%", boxSizing: "border-box" }}>
+      <s-grid gridTemplateColumns="1fr auto" gap="small" alignItems="end">
+        <s-stack gap="small-400">
+          <s-text type="strong">{label}</s-text>
+          <s-text type="strong">{value}</s-text>
+          {hint ? <s-text color="subdued">{hint}</s-text> : null}
+        </s-stack>
+        {spark ? <Sparkline data={spark} width={90} height={28} /> : null}
+      </s-grid>
+    </Card>
+  );
+}
+
 /** Polaris icon on a soft tinted square: the coloured anchor of a row or card. */
 export function IconTile({ icon, tone = "accent", size = "base" }: { icon: string; tone?: TileTone; size?: "base" | "large" }) {
   const box = size === "large" ? 44 : 36;
@@ -236,10 +275,10 @@ export function Hero({
   return (
     <div
       style={{
-        borderRadius: 16,
+        borderRadius: CARD_RADIUS,
         padding: 20,
+        boxShadow: CARD_SHADOW,
         background: `linear-gradient(120deg, ${TONE_TINT.accent} 0%, #f6f9ff 55%, #f2fbf8 100%)`,
-        border: "1px solid #e6e3fb",
       }}
     >
       <s-grid gridTemplateColumns="@container (inline-size > 640px) auto 1fr auto, auto 1fr" gap="base" alignItems="center">

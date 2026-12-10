@@ -1,32 +1,31 @@
 import { useState } from "react";
 import type { ActionFunctionArgs, HeadersFunction, LoaderFunctionArgs } from "react-router";
-import { useFetcher, useLoaderData, useNavigate, useNavigation } from "react-router";
+import { useFetcher, useLoaderData, useNavigation } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import db from "../db.server";
 import { authenticate } from "../shopify.server";
 import { getSettings, updateSettings } from "../models/settings.server";
 import { parseSupportCosts, type EditTypeKey } from "../lib/support-costs";
-import { BigNumber, EmptyState, Hero, IconTile, formatMoney } from "../components/ui";
+import { BigNumber, Card, EmptyState, Hero, IconTile, formatMoney } from "../components/ui";
+import { DateRangePicker } from "../components/date-range-picker";
+import { inRange, resolveRange } from "../lib/date-range";
 import { AreaChart, Sparkline, shortDate } from "../components/charts";
 import { BRAND } from "../components/theme";
-
-const RANGES = [7, 30, 90] as const;
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session, admin } = await authenticate.admin(request);
   const shop = session.shop;
-  const asked = Number(new URL(request.url).searchParams.get("range"));
-  const days = (RANGES as readonly number[]).includes(asked) ? asked : 30;
-  const since = new Date(Date.now() - days * 86_400_000);
+  const range = resolveRange(new URL(request.url).searchParams);
+  const { since, until } = range;
 
   const [settings, accepts, edits, activeOffers, offerCount, editCount, viewCount, shopRes] = await Promise.all([
     getSettings(shop),
     db.offerEvent.findMany({
-      where: { shop, type: "ACCEPT", createdAt: { gte: since } },
+      where: { shop, type: "ACCEPT", createdAt: { gte: since, lt: until } },
       select: { revenue: true, createdAt: true },
     }),
     db.orderEditLog.findMany({
-      where: { shop, createdAt: { gte: since } },
+      where: { shop, createdAt: { gte: since, lt: until } },
       select: { orderId: true, action: true, createdAt: true },
     }),
     db.offer.count({ where: { shop, active: true } }),
@@ -40,8 +39,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const host = shopData?.primaryDomain?.host ?? shop;
 
   // Per-day buckets (UTC), oldest first, zero-filled.
-  const dayKeys: string[] = [];
-  for (let i = days - 1; i >= 0; i--) dayKeys.push(new Date(Date.now() - i * 86_400_000).toISOString().slice(0, 10));
+  const dayKeys = range.labels;
   const revenue = new Map(dayKeys.map((k) => [k, 0]));
   const editsPerDay = new Map(dayKeys.map((k) => [k, 0]));
   // Minutes saved per edit type (Settings → Analytics); types switched off count 0.
@@ -147,7 +145,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     });
 
   return {
-    days,
+    range: { key: range.key, from: range.from, to: range.to, label: range.label },
     currency: (shopData?.currencyCode as string) || "USD",
     trackingUrl: `https://${host}/apps/track`,
     totals: {
@@ -214,8 +212,7 @@ function formatDuration(minutes: number) {
 type MetricKey = "revenue" | "minutes" | "perEdit" | "edits";
 
 export default function Dashboard() {
-  const { days, currency, trackingUrl, totals, series, steps, alerts, welcomeDismissed } = useLoaderData<typeof loader>();
-  const navigate = useNavigate();
+  const { range, currency, trackingUrl, totals, series, steps, alerts, welcomeDismissed } = useLoaderData<typeof loader>();
   const navigation = useNavigation();
   const fetcher = useFetcher<typeof action>();
   const [metric, setMetric] = useState<MetricKey>("revenue");
@@ -306,16 +303,7 @@ export default function Dashboard() {
           actions={
             <>
               {navigation.state === "loading" ? <s-spinner size="base" accessibilityLabel="Loading" /> : null}
-              <s-button icon="calendar" commandFor="range-menu">
-                Last {days} days
-              </s-button>
-              <s-menu id="range-menu" accessibilityLabel="Date range">
-                {RANGES.map((r) => (
-                  <s-button key={r} onClick={() => navigate(`?range=${r}`, { replace: true })}>
-                    Last {r} days
-                  </s-button>
-                ))}
-              </s-menu>
+              <DateRangePicker id="home-range" range={range} />
             </>
           }
         />
@@ -333,7 +321,7 @@ export default function Dashboard() {
               </s-button>
             ) : null}
           </s-stack>
-          <s-box background="base" border="base" borderRadius="large-100">
+          <Card>
             {alerts.length ? (
               <s-stack gap="none">
                 <s-clickable padding="base" onClick={() => setShowAlerts((v) => !v)} accessibilityLabel={alertSummary}>
@@ -374,11 +362,11 @@ export default function Dashboard() {
                 </s-stack>
               </s-box>
             )}
-          </s-box>
+          </Card>
         </s-stack>
 
         {/* KPI tabs + chart */}
-        <s-box background="base" border="base" borderRadius="large-100" overflow="hidden">
+        <Card>
           <s-query-container>
             <s-box padding="small">
               <s-grid gridTemplateColumns="@container (inline-size > 760px) 1fr 1fr 1fr 1fr, 1fr 1fr" gap="small">
@@ -395,7 +383,7 @@ export default function Dashboard() {
                     <s-stack gap="small-200">
                       <s-stack direction="inline" justifyContent="space-between" gap="small">
                         <s-text type="strong">{m.label}</s-text>
-                        <s-text color="subdued">Last {days} days</s-text>
+                        <s-text color="subdued">{range.label}</s-text>
                       </s-stack>
                       <s-grid gridTemplateColumns="auto 1fr" gap="base" alignItems="center">
                         <BigNumber>{m.value}</BigNumber>
@@ -411,7 +399,7 @@ export default function Dashboard() {
           <s-box padding="base">
             {hasData ? (
               <s-stack gap="small">
-                <AreaChart data={points} format={current.format} axisFormat={current.axis} label={`${current.label}, last ${days} days`} />
+                <AreaChart data={points} format={current.format} axisFormat={current.axis} label={`${current.label}, ${inRange(range)}`} />
                 <s-stack direction="inline" justifyContent="space-between" alignItems="center" gap="base">
                   <s-text color="subdued">{current.note}</s-text>
                   <s-button variant="tertiary" onClick={() => setShowTable((v) => !v)}>
@@ -443,12 +431,12 @@ export default function Dashboard() {
             ) : (
               <EmptyState
                 icon="chart-line"
-                heading={`No ${current.label.toLowerCase()} in the last ${days} days yet`}
+                heading={`No ${current.label.toLowerCase()} ${inRange(range)} yet`}
                 text="The chart fills in as customers edit orders and accept upsells."
               />
             )}
           </s-box>
-        </s-box>
+        </Card>
 
         {/* Welcome / setup guide */}
         {dismissed ? null : (
@@ -526,16 +514,18 @@ export default function Dashboard() {
         )}
 
         {/* Tracking page */}
-        <s-clickable href={trackingUrl} target="_blank" padding="base" borderRadius="large-100" background="base" border="base">
-          <s-grid gridTemplateColumns="auto 1fr auto" gap="base" alignItems="center">
-            <IconTile icon="delivery" tone="info" />
-            <s-stack gap="none">
-              <s-text type="strong">Status Page</s-text>
-              <s-text color="subdued">Your public order tracking page.</s-text>
-            </s-stack>
-            <s-icon type="external" />
-          </s-grid>
-        </s-clickable>
+        <Card>
+          <s-clickable href={trackingUrl} target="_blank" padding="base">
+            <s-grid gridTemplateColumns="auto 1fr auto" gap="base" alignItems="center">
+              <IconTile icon="delivery" tone="info" />
+              <s-stack gap="none">
+                <s-text type="strong">Status Page</s-text>
+                <s-text color="subdued">Your public order tracking page.</s-text>
+              </s-stack>
+              <s-icon type="external" />
+            </s-grid>
+          </s-clickable>
+        </Card>
 
         {dismissed ? (
           <s-stack alignItems="center">

@@ -72,14 +72,13 @@ export function AreaChart({
   axisFormat = compact,
   label,
   height = 240,
-  tone = "ink",
 }: {
   data: Point[];
   format: (n: number) => string;
   axisFormat?: (n: number) => string;
   label: string;
   height?: number;
-  /** "green" (teal) for good-direction rates, otherwise the brand indigo. */
+  /** Kept for callers; every chart is the same blue now. */
   tone?: "ink" | "green";
   /** Unused with Polaris Viz (the tooltip shows every value). */
   peakLabel?: boolean;
@@ -90,7 +89,7 @@ export function AreaChart({
         data={[
           {
             name: label,
-            color: tone === "green" ? BRAND.teal : BRAND.indigo,
+            color: BRAND.blue,
             data: data.map((p) => ({ key: p.label, value: p.value })),
             styleOverride: { line: { hasArea: true } },
           },
@@ -116,7 +115,7 @@ export function Sparkline({ data, width = 110, height = 36 }: { data: number[]; 
         data={[
           {
             data: data.map((value, key) => ({ key, value })),
-            color: BRAND.indigo,
+            color: BRAND.blue,
             styleOverride: { line: { hasArea: true } },
           },
         ]}

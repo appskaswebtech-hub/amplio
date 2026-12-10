@@ -12,16 +12,20 @@ import type { PartialTheme } from "@shopify/polaris-viz";
  *   3 orange  #e8702a - third series
  */
 export const BRAND = {
+  /** Chart blue requested by the client: every graph and sparkline. */
+  blue: "#1F44D6",
+  /** Lighter blue for a second series next to the main blue. */
+  blueLight: "#93A6F2",
   indigo: "#5b4be6",
   teal: "#0f9b8e",
   orange: "#e8702a",
 } as const;
 
-export const SERIES = [BRAND.indigo, BRAND.teal, BRAND.orange];
+export const SERIES = [BRAND.blue, BRAND.blueLight, BRAND.orange];
 
 export const AMPLIO_VIZ_THEME: PartialTheme = {
   seriesColors: {
-    single: BRAND.indigo,
+    single: BRAND.blue,
     all: SERIES,
   },
   chartContainer: {

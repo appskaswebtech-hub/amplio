@@ -5,10 +5,11 @@ import db from "../db.server";
 import { authenticate } from "../shopify.server";
 import { getSettings, updateSettings } from "../models/settings.server";
 import { parseSupportCosts, type EditTypeKey } from "../lib/support-costs";
-import { BigNumber, Cell, CellGrid, DashedLabel, Hero, KpiCell, formatMoney } from "../components/ui";
+import { BigNumber, Card, DashedLabel, KpiCard, formatMoney } from "../components/ui";
+import { DateRangePicker } from "../components/date-range-picker";
+import { inRange, resolveRange } from "../lib/date-range";
 import { AreaChart, Donut, MultiAreaChart, type Slice } from "../components/charts";
 
-const RANGES = [7, 30, 90] as const;
 /** Shopify only lets apps read the last 60 days of orders without read_all_orders. */
 const ORDER_PAGES = 8;
 
@@ -16,8 +17,8 @@ type Admin = Awaited<ReturnType<typeof authenticate.admin>>["admin"];
 
 /** Orders per day (UTC) for the range, cached for 10 minutes per shop and range. */
 const orderCache = new Map<string, { at: number; perDay: Record<string, number>; capped: boolean }>();
-async function ordersPerDay(admin: Admin, shop: string, since: Date) {
-  const key = `${shop}:${since.toISOString().slice(0, 10)}`;
+async function ordersPerDay(admin: Admin, shop: string, since: Date, until: Date) {
+  const key = `${shop}:${since.toISOString().slice(0, 10)}:${until.toISOString().slice(0, 10)}`;
   const hit = orderCache.get(key);
   if (hit && Date.now() - hit.at < 600_000) return hit;
   const perDay: Record<string, number> = {};
@@ -32,7 +33,7 @@ async function ordersPerDay(admin: Admin, shop: string, since: Date) {
           nodes { createdAt }
         }
       }`,
-      { variables: { after, query: `created_at:>=${since.toISOString()}` } },
+      { variables: { after, query: `created_at:>=${since.toISOString()} created_at:<${until.toISOString()}` } },
     );
     const data: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: { createdAt: string }[] } | undefined = (
       await res.json()
@@ -68,15 +69,14 @@ const EDIT_TYPES = [
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session, admin } = await authenticate.admin(request);
   const shop = session.shop;
-  const url = new URL(request.url);
-  const asked = Number(url.searchParams.get("range"));
-  const days = (RANGES as readonly number[]).includes(asked) ? asked : 30;
-  const since = new Date(Date.now() - days * 86_400_000);
+  const range = resolveRange(new URL(request.url).searchParams);
+  const { since, until, days } = range;
+  const when = { gte: since, lt: until };
 
   const [settings, events, edits, lookups, shopRes, orders] = await Promise.all([
     getSettings(shop),
     db.offerEvent.findMany({
-      where: { shop, createdAt: { gte: since } },
+      where: { shop, createdAt: when },
       select: {
         type: true,
         revenue: true,
@@ -86,24 +86,23 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       },
     }),
     db.orderEditLog.findMany({
-      where: { shop, createdAt: { gte: since } },
+      where: { shop, createdAt: when },
       select: { orderId: true, action: true, details: true, createdAt: true },
     }),
     db.trackingLookup.findMany({
-      where: { shop, createdAt: { gte: since } },
+      where: { shop, createdAt: when },
       select: { found: true, status: true, createdAt: true },
     }),
     admin.graphql(`#graphql
       query AnalyticsShop { shop { currencyCode primaryDomain { host } } }`),
-    ordersPerDay(admin, shop, since).catch((e) => {
+    ordersPerDay(admin, shop, since, until).catch((e) => {
       console.error("analytics orders query failed", e);
       return { perDay: {} as Record<string, number>, capped: false };
     }),
   ]);
   const shopData = (await shopRes.json()).data?.shop;
 
-  const labels: string[] = [];
-  for (let i = days - 1; i >= 0; i--) labels.push(new Date(Date.now() - i * 86_400_000).toISOString().slice(0, 10));
+  const labels = range.labels;
   const blank = () => new Map(labels.map((l) => [l, 0]));
   const day = (d: Date) => d.toISOString().slice(0, 10);
   const round = (n: number) => Math.round(n * 100) / 100;
@@ -207,6 +206,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 
   return {
     days,
+    range: { key: range.key, from: range.from, to: range.to, label: range.label },
     currency: (shopData?.currencyCode as string) || "USD",
     trackingUrl: `https://${shopData?.primaryDomain?.host ?? shop}/apps/track`,
     ordersCapped: orders.capped,
@@ -464,7 +464,8 @@ function EmptyCard({
 
 export default function Analytics() {
   const d = useLoaderData<typeof loader>();
-  const { days, currency, labels, kpis, lines, features } = d;
+  const { currency, labels, kpis, lines, features } = d;
+  const period = inRange(d.range);
   const navigate = useNavigate();
   const navigation = useNavigation();
   const [params] = useSearchParams();
@@ -508,7 +509,7 @@ export default function Analytics() {
   const slices: Slice[] = d.editTypes.map((t) => ({ key: t.key, label: t.label, value: t.value, color: t.color }));
 
   return (
-    <s-page inlineSize="large">
+    <s-page heading="Analytics" inlineSize="large">
       <s-link slot="breadcrumb-actions" href="/app">
         Home
       </s-link>
@@ -516,26 +517,13 @@ export default function Analytics() {
         <s-stack gap="large">
           {/* Header */}
           <s-stack gap="base">
-            <Hero
-              icon="chart-histogram-growth"
-              title="Analytics"
-              subtitle="Last processed Just now"
-              actions={
-                <>
-                  {navigation.state === "loading" ? <s-spinner size="base" accessibilityLabel="Loading" /> : null}
-                  <s-button icon="calendar" commandFor="analytics-range">
-                    Last {days} days
-                  </s-button>
-                  <s-menu id="analytics-range" accessibilityLabel="Date range">
-                    {RANGES.map((r) => (
-                      <s-button key={r} onClick={() => go({ range: String(r) })}>
-                        Last {r} days
-                      </s-button>
-                    ))}
-                  </s-menu>
-                </>
-              }
-            />
+            <s-stack direction="inline" justifyContent="space-between" alignItems="center" gap="small">
+              <s-stack direction="inline" gap="small" alignItems="center">
+                <DateRangePicker id="analytics-range" range={d.range} />
+                {navigation.state === "loading" ? <s-spinner size="base" accessibilityLabel="Loading" /> : null}
+              </s-stack>
+              <s-text color="subdued">Last processed just now</s-text>
+            </s-stack>
             <Tabs
               tabs={[
                 { key: "editing", label: "Order Editing" },
@@ -549,35 +537,23 @@ export default function Analytics() {
           {tab === "editing" ? (
             <>
               {/* KPIs + main chart */}
-              <s-box background="base" border="base" borderRadius="large-100" overflow="hidden">
-                <CellGrid columns={KPIS}>
-                  {kpiTiles.map((t, i) => (
-                    <KpiCell
-                      key={t.label}
-                      first={i === 0}
-                      label={t.label}
-                      value={t.value}
-                      hint={t.hint}
-                      spark={t.data}
-                      range={`Last ${days} days`}
-                    />
-                  ))}
-                </CellGrid>
-                <s-box padding="base">
-                  <s-stack gap="base">
-                    <MultiAreaChart
-                      labels={labels}
-                      series={[
-                        { key: "checkout", label: "Checkout", values: lines.checkout },
-                        { key: "post", label: "Post Purchase", values: lines.revenue },
-                      ]}
-                      format={money}
-                      axisFormat={moneyAxis}
-                      label="Upsell revenue per day: checkout and post purchase"
-                    />
-                  </s-stack>
-                </s-box>
-              </s-box>
+              <s-grid gridTemplateColumns={KPIS} gap="base">
+                {kpiTiles.map((t) => (
+                  <KpiCard key={t.label} label={t.label} value={t.value} spark={t.data} />
+                ))}
+              </s-grid>
+              <Card padding={16}>
+                <MultiAreaChart
+                  labels={labels}
+                  series={[
+                    { key: "checkout", label: "Checkout", values: lines.checkout },
+                    { key: "post", label: "Post Purchase", values: lines.revenue },
+                  ]}
+                  format={money}
+                  axisFormat={moneyAxis}
+                  label="Upsell revenue per day: checkout and post purchase"
+                />
+              </Card>
 
               {/* Sales Channel */}
               <s-stack gap="base">
@@ -617,7 +593,7 @@ export default function Analytics() {
                   <ChartCard
                     title="Revenue"
                     value={money(kpis.revenue)}
-                    sub={`Last ${days} days`}
+                    sub={d.range.label}
                     data={lines.revenue}
                     labels={labels}
                     format={money}
@@ -702,34 +678,12 @@ export default function Analytics() {
                           </s-table-body>
                         </s-table>
                       ) : (
-                        <Empty text={`No upsells paid in the last ${days} days.`} />
+                        <Empty text={`No upsells paid ${period}.`} />
                       )}
                       <s-text color="subdued">Benchmark: revenue per unit compared with the average upsell value.</s-text>
                     </s-stack>
                   </s-section>
                 </s-grid>
-
-                <s-section>
-                  <s-stack gap="base">
-                    <DashedLabel>Checkout Upsell Funnel</DashedLabel>
-                    <CellGrid columns={KPIS}>
-                      {[
-                        { label: "Views", value: "0", hint: "checkouts shown an offer" },
-                        { label: "Add-clicks", value: "0", hint: "checkouts that added one" },
-                        { label: "Conversions", value: "0", hint: "orders that kept the upsell" },
-                        { label: "Revenue", value: money(0), hint: "confirmed upsell revenue" },
-                      ].map((f, i) => (
-                        <Cell key={f.label} first={i === 0} bottom={false}>
-                          <s-stack gap="small-300">
-                            <DashedLabel>{f.label}</DashedLabel>
-                            <BigNumber>{f.value}</BigNumber>
-                            <s-text color="subdued">{f.hint}</s-text>
-                          </s-stack>
-                        </Cell>
-                      ))}
-                    </CellGrid>
-                  </s-stack>
-                </s-section>
               </s-stack>
 
               {/* Customer Service */}
@@ -740,11 +694,7 @@ export default function Analytics() {
                     <s-stack gap="small">
                       <DashedLabel>Edit Types</DashedLabel>
                       <BigNumber>{kpis.edits}</BigNumber>
-                      {kpis.edits ? (
-                        <Donut slices={slices} label="Order edits by type" />
-                      ) : (
-                        <Empty text={`No order edits in the last ${days} days.`} />
-                      )}
+                      {kpis.edits ? <Donut slices={slices} label="Order edits by type" /> : <Empty text={`No order edits ${period}.`} />}
                     </s-stack>
                   </s-section>
                   <ChartCard
@@ -806,7 +756,7 @@ export default function Analytics() {
                       title="Cancellation Reasons"
                       sub="Why customers cancel"
                       heading="No cancellations yet"
-                      text={`No customer cancelled an order in the last ${days} days.`}
+                      text={`No customer cancelled an order ${period}.`}
                     />
                   )}
 
@@ -834,73 +784,63 @@ export default function Analytics() {
           ) : (
             /* Tracking tab */
             <s-stack gap="base">
-              <s-box background="base" border="base" borderRadius="large-100" overflow="hidden">
-                <CellGrid columns={KPIS}>
-                  {[
-                    {
-                      label: "Tracking Lookups",
-                      value: d.tracking.lookups.toLocaleString(),
-                      hint: "Searches on the status page",
-                      data: lines.lookups,
-                    },
-                    {
-                      label: "Orders Found",
-                      value: d.tracking.found.toLocaleString(),
-                      hint: "Order number and email matched",
-                      data: lines.lookups.map((n, i) => (n * lines.foundRate[i]) / 100),
-                    },
-                    {
-                      label: "Not Found",
-                      value: d.tracking.notFound.toLocaleString(),
-                      hint: "Wrong number or email",
-                      data: lines.lookups.map((n, i) => n - (n * lines.foundRate[i]) / 100),
-                    },
-                    {
-                      label: "WISMO Savings",
-                      value: money(d.tracking.wismoSaved),
-                      hint: `Lookups × ${d.tracking.wismoRate}% deflected × cost per ticket`,
-                      data: lines.lookups,
-                    },
-                  ].map((t, i) => (
-                    <KpiCell
-                      key={t.label}
-                      first={i === 0}
-                      label={t.label}
-                      value={t.value}
-                      hint={t.hint}
-                      spark={t.data}
-                      range={`Last ${days} days`}
-                    />
-                  ))}
-                </CellGrid>
-                <s-box padding="base">
-                  {d.tracking.lookups ? (
-                    <AreaChart
-                      data={labels.map((l, i) => ({ label: l, value: lines.lookups[i] }))}
-                      format={(n) => `${n} lookups`}
-                      label="Tracking lookups per day"
-                    />
-                  ) : (
-                    <Empty
-                      heading="No tracking lookups yet"
-                      text={
-                        features.tracking
-                          ? "Link the status page from your store's menu or shipping emails so customers can find it."
-                          : "The tracking page is turned off, so customers can't look up their orders."
-                      }
-                      action={
-                        features.tracking ? (
-                          <s-button href={d.trackingUrl} target="_blank">
-                            Open status page
-                          </s-button>
-                        ) : (
-                          turnOn("trackingEnabled")
-                        )
-                      }
-                    />
-                  )}
-                </s-box>
-              </s-box>
+              <s-grid gridTemplateColumns={KPIS} gap="base">
+                {[
+                  {
+                    label: "Tracking Lookups",
+                    value: d.tracking.lookups.toLocaleString(),
+                    hint: "Searches on the status page",
+                    data: lines.lookups,
+                  },
+                  {
+                    label: "Orders Found",
+                    value: d.tracking.found.toLocaleString(),
+                    hint: "Order number and email matched",
+                    data: lines.lookups.map((n, i) => (n * lines.foundRate[i]) / 100),
+                  },
+                  {
+                    label: "Not Found",
+                    value: d.tracking.notFound.toLocaleString(),
+                    hint: "Wrong number or email",
+                    data: lines.lookups.map((n, i) => n - (n * lines.foundRate[i]) / 100),
+                  },
+                  {
+                    label: "WISMO Savings",
+                    value: money(d.tracking.wismoSaved),
+                    hint: `Lookups × ${d.tracking.wismoRate}% deflected × cost per ticket`,
+                    data: lines.lookups,
+                  },
+                ].map((t) => (
+                  <KpiCard key={t.label} label={t.label} value={t.value} spark={t.data} />
+                ))}
+              </s-grid>
+              <Card padding={16}>
+                {d.tracking.lookups ? (
+                  <AreaChart
+                    data={labels.map((l, i) => ({ label: l, value: lines.lookups[i] }))}
+                    format={(n) => `${n} lookups`}
+                    label="Tracking lookups per day"
+                  />
+                ) : (
+                  <Empty
+                    heading="No tracking lookups yet"
+                    text={
+                      features.tracking
+                        ? "Link the status page from your store's menu or shipping emails so customers can find it."
+                        : "The tracking page is turned off, so customers can't look up their orders."
+                    }
+                    action={
+                      features.tracking ? (
+                        <s-button href={d.trackingUrl} target="_blank">
+                          Open status page
+                        </s-button>
+                      ) : (
+                        turnOn("trackingEnabled")
+                      )
+                    }
+                  />
+                )}
+              </Card>
 
               <s-grid gridTemplateColumns={G2} gap="base">
                 <ChartCard
@@ -931,7 +871,7 @@ export default function Analytics() {
                         total={d.tracking.found}
                       />
                     ) : (
-                      <Empty text={`No orders tracked in the last ${days} days.`} />
+                      <Empty text={`No orders tracked ${period}.`} />
                     )}
                   </s-stack>
                 </s-section>

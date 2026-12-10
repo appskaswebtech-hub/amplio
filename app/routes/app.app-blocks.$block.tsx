@@ -7,7 +7,7 @@ import { authenticate } from "../shopify.server";
 import { form, getSettings, parseJsonArray, updateSettings } from "../models/settings.server";
 import { syncUpsellDiscount } from "../lib/thank-you-upsell.server";
 import { blockByKey } from "../lib/app-blocks";
-import { Hero } from "../components/ui";
+import { Hero, Card } from "../components/ui";
 import { StateSaveBar, useResyncOnLoad } from "../components/state-save-bar";
 
 /** Most products the merchant can pick for the upsell grid. */
@@ -237,9 +237,7 @@ function Annotated({ title, text, children }: { title: string; text: string; chi
           <s-heading>{title}</s-heading>
           <s-text color="subdued">{text}</s-text>
         </s-stack>
-        <s-box background="base" border="base" borderRadius="large-100" padding="base">
-          {children}
-        </s-box>
+        <Card padding={16}>{children}</Card>
       </s-grid>
     </s-query-container>
   );

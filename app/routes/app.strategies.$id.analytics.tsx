@@ -1,13 +1,13 @@
 import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
-import { redirect, useLoaderData, useNavigate, useNavigation } from "react-router";
+import { redirect, useLoaderData, useNavigation } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import db from "../db.server";
 import { authenticate } from "../shopify.server";
 import { STATUSES, STATUS_LABEL, parsePlacements, typeLabel, type Status } from "../lib/strategies";
-import { CellGrid, Hero, KpiCell, formatMoney, timeAgo } from "../components/ui";
+import { KpiCard, formatMoney, timeAgo } from "../components/ui";
+import { DateRangePicker } from "../components/date-range-picker";
+import { inRange, resolveRange } from "../lib/date-range";
 import { AreaChart, shortDate } from "../components/charts";
-
-const RANGES = [7, 30, 90] as const;
 
 /** Performance of one strategy (opened from the chart icon on the Strategies list). */
 export const loader = async ({ request, params }: LoaderFunctionArgs) => {
@@ -16,13 +16,12 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   const offer = await db.offer.findFirst({ where: { id: params.id, shop } });
   if (!offer) throw redirect("/app/strategies");
 
-  const asked = Number(new URL(request.url).searchParams.get("range"));
-  const days = (RANGES as readonly number[]).includes(asked) ? asked : 30;
-  const since = new Date(Date.now() - days * 86_400_000);
+  const range = resolveRange(new URL(request.url).searchParams);
+  const { since, until } = range;
 
   const [events, shopRes] = await Promise.all([
     db.offerEvent.findMany({
-      where: { shop, offerId: offer.id, createdAt: { gte: since } },
+      where: { shop, offerId: offer.id, createdAt: { gte: since, lt: until } },
       select: {
         type: true,
         revenue: true,
@@ -37,8 +36,7 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   ]);
   const currency = ((await shopRes.json()).data?.shop?.currencyCode as string) || "USD";
 
-  const labels: string[] = [];
-  for (let i = days - 1; i >= 0; i--) labels.push(new Date(Date.now() - i * 86_400_000).toISOString().slice(0, 10));
+  const labels = range.labels;
   const revenue = new Map(labels.map((l) => [l, 0]));
   const views = new Map(labels.map((l) => [l, 0]));
   let viewCount = 0;
@@ -63,7 +61,7 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   const aov = withTotal.length ? withTotal.reduce((a, b) => a + b, 0) / withTotal.length : 0;
 
   return {
-    days,
+    range: { key: range.key, from: range.from, to: range.to, label: range.label },
     currency,
     strategy: {
       id: offer.id,
@@ -101,8 +99,8 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
 };
 
 export default function StrategyAnalytics() {
-  const { days, currency, strategy, kpis, revenueSeries, viewSeries, recent } = useLoaderData<typeof loader>();
-  const navigate = useNavigate();
+  const { range, currency, strategy, kpis, revenueSeries, viewSeries, recent } = useLoaderData<typeof loader>();
+  const period = inRange(range);
   const navigation = useNavigation();
   const money = (n: number) => formatMoney(n, currency);
   const moneyAxis = (n: number) =>
@@ -162,48 +160,38 @@ export default function StrategyAnalytics() {
       <s-link slot="breadcrumb-actions" href="/app/strategies">
         Upsell Strategies
       </s-link>
+      <s-button slot="primary-action" variant="primary" href={`/app/strategies/${strategy.id}`}>
+        Edit strategy
+      </s-button>
 
       <s-stack gap="base">
-        <Hero
-          icon="chart-vertical"
-          title={strategy.name}
-          subtitle={strategy.product ? `Offers ${strategy.product}` : "No product chosen yet"}
-          actions={
-            <>
-              {navigation.state === "loading" ? <s-spinner size="base" accessibilityLabel="Loading" /> : null}
-              <s-button icon="calendar" commandFor="analytics-range">
-                Last {days} days
-              </s-button>
-              <s-menu id="analytics-range" accessibilityLabel="Date range">
-                {RANGES.map((r) => (
-                  <s-button key={r} onClick={() => navigate(`?range=${r}`, { replace: true })}>
-                    Last {r} days
-                  </s-button>
-                ))}
-              </s-menu>
-              <s-button variant="primary" icon="edit" href={`/app/strategies/${strategy.id}`}>
-                Edit strategy
-              </s-button>
-            </>
-          }
-        />
+        <s-stack direction="inline" justifyContent="space-between" alignItems="center" gap="small">
+          <s-stack direction="inline" gap="small" alignItems="center">
+            <DateRangePicker id="strategy-analytics-range" range={range} />
+            {navigation.state === "loading" ? <s-spinner size="base" accessibilityLabel="Loading" /> : null}
+          </s-stack>
+          <s-text color="subdued">{strategy.product ? `Offers ${strategy.product}` : "No product chosen yet"}</s-text>
+        </s-stack>
 
-        <s-box background="base" border="base" borderRadius="large-100" overflow="hidden">
-          <s-query-container>
-            <CellGrid columns="@container (inline-size > 900px) 1fr 1fr 1fr 1fr, 1fr 1fr">
-              {tiles.map((t, i) => (
-                <KpiCell
-                  key={t.label}
-                  first={i % 4 === 0}
-                  label={t.label}
-                  value={t.value}
-                  hint={t.hint}
-                  range={t.label !== "Status" ? `Last ${days} days` : undefined}
-                />
-              ))}
-            </CellGrid>
-          </s-query-container>
-        </s-box>
+        <s-query-container>
+          <s-grid gridTemplateColumns="@container (inline-size > 900px) 1fr 1fr 1fr 1fr, 1fr 1fr" gap="base">
+            {tiles.map((t) => (
+              <KpiCard
+                key={t.label}
+                label={t.label}
+                value={t.value}
+                hint={t.hint}
+                spark={
+                  t.label === "Upsell Revenue"
+                    ? revenueSeries.map((p) => p.value)
+                    : t.label === "Views"
+                      ? viewSeries.map((p) => p.value)
+                      : undefined
+                }
+              />
+            ))}
+          </s-grid>
+        </s-query-container>
 
         <s-section heading={`Upsell revenue per day (${currency})`}>
           {revenueSeries.some((p) => p.value > 0) ? (
@@ -211,7 +199,7 @@ export default function StrategyAnalytics() {
           ) : (
             <s-box padding="large-200">
               <s-stack alignItems="center">
-                <s-text color="subdued">No upsell revenue in the last {days} days.</s-text>
+                <s-text color="subdued">No upsell revenue {period}.</s-text>
               </s-stack>
             </s-box>
           )}
@@ -223,7 +211,7 @@ export default function StrategyAnalytics() {
           ) : (
             <s-box padding="large-200">
               <s-stack alignItems="center">
-                <s-text color="subdued">This strategy hasn&apos;t been shown in the last {days} days.</s-text>
+                <s-text color="subdued">This strategy hasn&apos;t been shown {period}.</s-text>
               </s-stack>
             </s-box>
           )}
@@ -254,7 +242,7 @@ export default function StrategyAnalytics() {
           ) : (
             <s-box padding="large-200">
               <s-stack alignItems="center">
-                <s-text color="subdued">No upsells accepted in the last {days} days.</s-text>
+                <s-text color="subdued">No upsells accepted {period}.</s-text>
               </s-stack>
             </s-box>
           )}

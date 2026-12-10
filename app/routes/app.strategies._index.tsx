@@ -8,17 +8,16 @@ import { authenticate } from "../shopify.server";
 import { emptyStats, offerStats } from "../models/offers.server";
 import { endTestsFor, settleTests } from "../models/split-tests.server";
 import { STATUSES, STATUS_LABEL, parsePlacements, typeLabel, type Status } from "../lib/strategies";
-import { CellGrid, EmptyState, Hero, KpiCell, StatusBadge, formatMoney, timeAgo } from "../components/ui";
+import { Card, KpiCard, StatusBadge, formatMoney } from "../components/ui";
 import { MultiAreaChart, shortDate } from "../components/charts";
-
-const RANGES = [7, 30, 90] as const;
+import { DateRangePicker } from "../components/date-range-picker";
+import { inRange, resolveRange } from "../lib/date-range";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session, admin } = await authenticate.admin(request);
   const shop = session.shop;
-  const asked = Number(new URL(request.url).searchParams.get("range"));
-  const days = (RANGES as readonly number[]).includes(asked) ? asked : 30;
-  const since = new Date(Date.now() - days * 86_400_000);
+  const range = resolveRange(new URL(request.url).searchParams);
+  const { since, until, days } = range;
 
   // Scheduled strategies whose start time has passed are live now.
   await db.offer.updateMany({
@@ -42,28 +41,39 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     orderBy: { createdAt: "desc" },
   });
 
-  const [offers, stats, accepts, views, shopRes] = await Promise.all([
+  const [offers, stats, accepts, viewRows, shopRes] = await Promise.all([
     db.offer.findMany({ where: { shop }, orderBy: { updatedAt: "desc" } }),
-    offerStats(shop, since),
+    offerStats(shop, since, until),
     db.offerEvent.findMany({
-      where: { shop, type: "ACCEPT", createdAt: { gte: since } },
+      where: { shop, type: "ACCEPT", createdAt: { gte: since, lt: until } },
       select: { revenue: true, orderTotal: true, createdAt: true },
     }),
-    db.offerEvent.count({
-      where: { shop, type: "VIEW", createdAt: { gte: since } },
+    db.offerEvent.findMany({
+      where: { shop, type: "VIEW", createdAt: { gte: since, lt: until } },
+      select: { createdAt: true },
     }),
     admin.graphql(`#graphql
       query StrategiesShop { shop { currencyCode } }`),
   ]);
   const currency = ((await shopRes.json()).data?.shop?.currencyCode as string) || "USD";
 
-  const labels: string[] = [];
-  for (let i = days - 1; i >= 0; i--) labels.push(new Date(Date.now() - i * 86_400_000).toISOString().slice(0, 10));
+  const labels = range.labels;
   const perDay = new Map(labels.map((l) => [l, 0]));
+  const acceptsPerDay = new Map(labels.map((l) => [l, 0]));
+  const orderSumPerDay = new Map(labels.map((l) => [l, 0]));
+  const viewsPerDay = new Map(labels.map((l) => [l, 0]));
   for (const a of accepts) {
     const k = a.createdAt.toISOString().slice(0, 10);
-    if (perDay.has(k)) perDay.set(k, perDay.get(k)! + a.revenue);
+    if (!perDay.has(k)) continue;
+    perDay.set(k, perDay.get(k)! + a.revenue);
+    acceptsPerDay.set(k, acceptsPerDay.get(k)! + 1);
+    orderSumPerDay.set(k, orderSumPerDay.get(k)! + a.orderTotal);
   }
+  for (const v of viewRows) {
+    const k = v.createdAt.toISOString().slice(0, 10);
+    if (viewsPerDay.has(k)) viewsPerDay.set(k, viewsPerDay.get(k)! + 1);
+  }
+  const views = viewRows.length;
 
   const round = (n: number) => Math.round(n * 100) / 100;
   const revenue = round(accepts.reduce((n, a) => n + a.revenue, 0));
@@ -75,13 +85,20 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     splitTests,
     days,
     currency,
-    processedAt: new Date().toISOString(),
+    range: { key: range.key, from: range.from, to: range.to, label: range.label },
     kpis: {
       revenue,
       avgUpsell,
       upsellVsAov: aov ? (avgUpsell / aov) * 100 : null,
       conversion: views ? (accepts.length / views) * 100 : 0,
       views,
+    },
+    sparks: {
+      revenue: labels.map((l) => round(perDay.get(l)!)),
+      avgUpsell: labels.map((l) => (acceptsPerDay.get(l)! ? round(perDay.get(l)! / acceptsPerDay.get(l)!) : 0)),
+      upsellVsAov: labels.map((l) => (orderSumPerDay.get(l)! ? (perDay.get(l)! / orderSumPerDay.get(l)!) * 100 : 0)),
+      conversion: labels.map((l) => (viewsPerDay.get(l)! ? (acceptsPerDay.get(l)! / viewsPerDay.get(l)!) * 100 : 0)),
+      views: labels.map((l) => viewsPerDay.get(l)!),
     },
     chart: {
       labels,
@@ -95,7 +112,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         id: o.id,
         name: o.title || "Untitled Strategy",
         status: (STATUSES as readonly string[]).includes(o.status) ? (o.status as Status) : "DRAFT",
-        type: typeLabel(parsePlacements(o.placements)),
+        page: typeLabel(parsePlacements(o.placements)),
+        type: o.productSelection === "GRID" ? "Product grid" : "Single product",
         market:
           o.market === "ALL"
             ? "All"
@@ -184,14 +202,14 @@ type Tab = "ALL" | Status;
 type Row = ReturnType<typeof useLoaderData<typeof loader>>["strategies"][number];
 
 export default function Strategies() {
-  const { days, currency, processedAt, kpis, chart, strategies, splitTests } = useLoaderData<typeof loader>();
+  const { range, currency, kpis, sparks, chart, strategies, splitTests } = useLoaderData<typeof loader>();
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const navigation = useNavigation();
   const fetcher = useFetcher<typeof action>();
   const shopify = useAppBridge();
 
-  const tab = ((params.get("tab") || "ALL").toUpperCase() as Tab) || "ALL";
+  const tab = ((params.get("tab") || "ACTIVE").toUpperCase() as Tab) || "ACTIVE";
   const sortAsc = params.get("sort") === "asc";
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
@@ -224,13 +242,7 @@ export default function Strategies() {
     }).format(n);
 
   const counts = useMemo(() => {
-    const c: Record<Tab, number> = {
-      ALL: strategies.length,
-      ACTIVE: 0,
-      DRAFT: 0,
-      SCHEDULED: 0,
-      ARCHIVED: 0,
-    };
+    const c: Record<Tab, number> = { ALL: strategies.length, ACTIVE: 0, DRAFT: 0, SCHEDULED: 0, ARCHIVED: 0 };
     for (const s of strategies) c[s.status]++;
     return c;
   }, [strategies]);
@@ -254,81 +266,92 @@ export default function Strategies() {
   };
 
   const kpiTiles = [
-    { label: "Upsell Revenue", value: money(kpis.revenue) },
-    { label: "Average Upsell Value", value: money(kpis.avgUpsell) },
+    { label: "Upsell Revenue", value: money(kpis.revenue), spark: sparks.revenue },
+    { label: "Average Upsell Value", value: money(kpis.avgUpsell), spark: sparks.avgUpsell },
     {
       label: "Upsell vs. AOV",
       value: kpis.upsellVsAov === null ? "—" : `${kpis.upsellVsAov >= 0 ? "+" : ""}${kpis.upsellVsAov.toFixed(1)}%`,
+      spark: sparks.upsellVsAov,
     },
-    { label: "Conversion Rate", value: `${kpis.conversion.toFixed(1)}%` },
-    { label: "Views", value: kpis.views.toLocaleString() },
+    { label: "Conversion Rate", value: `${kpis.conversion.toFixed(1)}%`, spark: sparks.conversion },
+    { label: "Views", value: kpis.views.toLocaleString(), spark: sparks.views },
   ];
   const totalShown = chart.postPurchase.reduce((n, v) => n + v, 0) + chart.checkout.reduce((n, v) => n + v, 0);
+  const TABS: Array<{ key: Tab; label: string }> = [
+    { key: "ACTIVE", label: "Active" },
+    { key: "DRAFT", label: "Drafts" },
+    { key: "SCHEDULED", label: "Scheduled" },
+    { key: "ARCHIVED", label: "Archived" },
+    { key: "ALL", label: "All" },
+  ];
+  const tabLabel = TABS.find((t) => t.key === tab)?.label ?? "All";
 
   return (
     <s-page heading="Upsell Strategies" inlineSize="large">
-      <s-stack gap="base">
-        {/* Header */}
-        <Hero
-          icon="target"
-          title="Upsell Strategies"
-          subtitle={`Last processed ${timeAgo(processedAt) === "just now" ? "Just now" : timeAgo(processedAt)}`}
-          badge={counts.ACTIVE ? <StatusBadge status="ACTIVE" label={`${counts.ACTIVE} active`} /> : undefined}
-          actions={
-            <>
-              {navigation.state === "loading" ? <s-spinner size="base" accessibilityLabel="Loading" /> : null}
-              <s-button icon="settings" href="/app/settings">
-                Settings
-              </s-button>
-              <s-button icon="calendar" commandFor="strategies-range">
-                Last {days} days
-              </s-button>
-              <s-menu id="strategies-range" accessibilityLabel="Date range">
-                {RANGES.map((r) => (
-                  <s-button key={r} onClick={() => setParam("range", String(r))}>
-                    Last {r} days
-                  </s-button>
-                ))}
-              </s-menu>
-              <s-button onClick={() => navigate("/app/split-tests/new")}>Create split test</s-button>
-              <s-button variant="primary" onClick={() => navigate("/app/strategies/templates")}>
-                Create strategy
-              </s-button>
-            </>
-          }
-        />
+      {/* Top bar, like the reference: Schedule · Split tests · Create strategy · ⋯ */}
+      <s-button slot="secondary-actions" icon="calendar" onClick={() => setParam("tab", "scheduled")}>
+        Schedule
+      </s-button>
+      <s-button slot="secondary-actions" icon="chart-vertical" commandFor="split-tests-menu">
+        Split tests
+      </s-button>
+      <s-button slot="secondary-actions" icon="menu-horizontal" accessibilityLabel="More" commandFor="page-more-menu" />
+      <s-button slot="primary-action" variant="primary" onClick={() => navigate("/app/strategies/templates")}>
+        Create strategy
+      </s-button>
+      <s-menu id="split-tests-menu" accessibilityLabel="Split tests">
+        {splitTests.map((t) => (
+          <s-button key={t.id} onClick={() => navigate(`/app/split-tests/${t.id}`)}>
+            {`${t.name} · ${t.status === "RUNNING" ? "Running" : "Setting up"}`}
+          </s-button>
+        ))}
+        <s-button icon="plus" onClick={() => navigate("/app/split-tests/new")}>
+          Create split test
+        </s-button>
+      </s-menu>
+      <s-menu id="page-more-menu" accessibilityLabel="More actions">
+        <s-button icon="settings" onClick={() => navigate("/app/settings")}>
+          Settings
+        </s-button>
+        <s-button icon="chart-histogram-growth" onClick={() => navigate("/app/analytics")}>
+          Analytics
+        </s-button>
+      </s-menu>
 
-        {/* KPIs + chart */}
-        <s-box background="base" border="base" borderRadius="large-100" overflow="hidden">
-          <s-query-container>
-            <CellGrid columns="@container (inline-size > 760px) 1fr 1fr 1fr 1fr 1fr, 1fr 1fr">
-              {kpiTiles.map((k, i) => (
-                <KpiCell key={k.label} first={i === 0} label={k.label} value={k.value} range={`Last ${days} days`} />
-              ))}
-            </CellGrid>
-          </s-query-container>
-          <s-box padding="base">
+      <s-query-container>
+        <s-stack gap="base">
+          {/* Date range */}
+          <s-stack direction="inline" justifyContent="space-between" alignItems="center" gap="small">
+            <s-stack direction="inline" gap="small" alignItems="center">
+              <DateRangePicker id="strategies-range" range={range} />
+              {navigation.state === "loading" ? <s-spinner size="base" accessibilityLabel="Loading" /> : null}
+            </s-stack>
+            <s-text color="subdued">Last processed just now</s-text>
+          </s-stack>
+
+          {/* KPIs */}
+          <s-grid gridTemplateColumns="@container (inline-size > 900px) 1fr 1fr 1fr 1fr 1fr, 1fr 1fr" gap="base">
+            {kpiTiles.map((k) => (
+              <KpiCard key={k.label} label={k.label} value={k.value} spark={k.spark} />
+            ))}
+          </s-grid>
+
+          {/* Revenue chart */}
+          <Card padding={16}>
             <s-stack gap="small">
-              <s-stack direction="inline" justifyContent="end">
+              <s-stack direction="inline" justifyContent="space-between" alignItems="center">
+                <s-text type="strong">Upsell revenue over time</s-text>
                 <s-text type="strong">{money(totalShown)}</s-text>
               </s-stack>
               <MultiAreaChart
                 labels={chart.labels}
                 series={[
-                  {
-                    key: "checkout",
-                    label: "Checkout",
-                    values: chart.checkout,
-                  },
-                  {
-                    key: "post",
-                    label: "Post Purchase",
-                    values: chart.postPurchase,
-                  },
+                  { key: "checkout", label: "Checkout", values: chart.checkout },
+                  { key: "post", label: "Post Purchase", values: chart.postPurchase },
                 ]}
                 format={money}
                 axisFormat={moneyAxis}
-                label={`Upsell revenue per day by placement, last ${days} days`}
+                label={`Upsell revenue per day by placement, ${inRange(range)}`}
               />
               <s-stack direction="inline" justifyContent="end">
                 <s-button variant="tertiary" onClick={() => setShowTable((v) => !v)}>
@@ -346,11 +369,7 @@ export default function Strategies() {
                   </s-table-header-row>
                   <s-table-body>
                     {chart.labels
-                      .map((l, i) => ({
-                        l,
-                        c: chart.checkout[i],
-                        p: chart.postPurchase[i],
-                      }))
+                      .map((l, i) => ({ l, c: chart.checkout[i], p: chart.postPurchase[i] }))
                       .filter((r) => r.c || r.p)
                       .reverse()
                       .map((r) => (
@@ -364,128 +383,109 @@ export default function Strategies() {
                 </s-table>
               ) : null}
             </s-stack>
-          </s-box>
-        </s-box>
+          </Card>
 
-        {/* Split tests in progress */}
-        {splitTests.length ? (
-          <s-section heading="Split tests">
-            <s-stack gap="small">
-              {splitTests.map((t) => (
-                <s-stack key={t.id} direction="inline" justifyContent="space-between" alignItems="center" gap="small">
-                  <s-stack direction="inline" gap="small" alignItems="center">
-                    <s-link href={`/app/split-tests/${t.id}`}>{t.name}</s-link>
-                    <s-badge tone={t.status === "RUNNING" ? "info" : "neutral"}>
-                      {t.status === "RUNNING" ? "Running" : "Setting up"}
-                    </s-badge>
-                    <s-text color="subdued">{t.type === "HOLDOUT" ? "Holdout" : "A vs B"}</s-text>
-                  </s-stack>
-                  <s-button variant="tertiary" onClick={() => navigate(`/app/split-tests/${t.id}`)}>
-                    {t.status === "RUNNING" ? "View results" : "Continue setup"}
-                  </s-button>
+          {/* Strategy list */}
+          <s-section padding="none">
+            <s-box padding="small">
+              <s-stack direction="inline" justifyContent="space-between" alignItems="center" gap="small">
+                <s-stack direction="inline" gap="small-400" alignItems="center">
+                  {TABS.map((t) => (
+                    <s-button
+                      key={t.key}
+                      variant={tab === t.key ? "secondary" : "tertiary"}
+                      accessibilityLabel={`${t.label}, ${counts[t.key]} strategies${tab === t.key ? ", selected" : ""}`}
+                      onClick={() => {
+                        setSelected([]);
+                        setParam("tab", t.key === "ACTIVE" ? null : t.key.toLowerCase());
+                      }}
+                    >
+                      {`${t.label} (${counts[t.key]})`}
+                    </s-button>
+                  ))}
                 </s-stack>
-              ))}
-            </s-stack>
-          </s-section>
-        ) : null}
-
-        {/* Strategy list */}
-        <s-section padding="none">
-          <s-box padding="small-100">
-            <s-stack direction="inline" justifyContent="space-between" alignItems="center" gap="small">
-              <s-stack direction="inline" gap="small-300">
-                {(["ALL", ...STATUSES] as Tab[]).map((t) => (
+                <s-stack direction="inline" gap="small-200" alignItems="center">
+                  {searching ? (
+                    <s-search-field
+                      label="Search strategies"
+                      labelAccessibilityVisibility="exclusive"
+                      placeholder="Search by name"
+                      value={query}
+                      onInput={(e) => setQuery((e.currentTarget as unknown as { value: string }).value)}
+                    />
+                  ) : null}
+                  <s-button icon="search" accessibilityLabel="Search and filter" onClick={() => setSearching((v) => !v)} />
                   <s-button
-                    key={t}
-                    variant={tab === t ? "secondary" : "tertiary"}
-                    accessibilityLabel={`${t === "ALL" ? "All" : STATUS_LABEL[t]}, ${counts[t]} strategies${tab === t ? ", selected" : ""}`}
-                    onClick={() => setParam("tab", t === "ALL" ? null : t.toLowerCase())}
-                  >
-                    {t === "ALL" ? "All" : STATUS_LABEL[t]} ({counts[t]})
-                  </s-button>
-                ))}
-              </s-stack>
-              <s-stack direction="inline" gap="small" alignItems="center">
-                {searching ? (
-                  <s-search-field
-                    label="Search strategies"
-                    labelAccessibilityVisibility="exclusive"
-                    placeholder="Search by name"
-                    value={query}
-                    onInput={(e) => setQuery((e.currentTarget as unknown as { value: string }).value)}
+                    icon="sort"
+                    accessibilityLabel={sortAsc ? "Sort: oldest updated first" : "Sort: last updated first"}
+                    onClick={() => setParam("sort", sortAsc ? null : "asc")}
                   />
-                ) : null}
-                <s-button icon="search" accessibilityLabel="Search" onClick={() => setSearching((v) => !v)} />
-                <s-button icon={sortAsc ? "arrow-up" : "arrow-down"} onClick={() => setParam("sort", sortAsc ? null : "asc")}>
-                  Last Updated
-                </s-button>
-                <s-button icon="menu-horizontal" accessibilityLabel="Bulk actions" commandFor="bulk-menu" disabled={!selected.length} />
-                <s-menu id="bulk-menu" accessibilityLabel="Bulk actions">
-                  <s-button onClick={() => bulk({ intent: "status", status: "ACTIVE" })}>Activate</s-button>
-                  <s-button onClick={() => bulk({ intent: "status", status: "DRAFT" })}>Move to draft</s-button>
-                  <s-button onClick={() => bulk({ intent: "status", status: "ARCHIVED" })}>Archive</s-button>
-                  <s-button tone="critical" onClick={() => setConfirmDelete(selected)}>
-                    Delete
-                  </s-button>
-                </s-menu>
+                  {selected.length ? (
+                    <>
+                      <s-button icon="menu-horizontal" accessibilityLabel="Bulk actions" commandFor="bulk-menu" />
+                      <s-menu id="bulk-menu" accessibilityLabel="Bulk actions">
+                        <s-button onClick={() => bulk({ intent: "status", status: "ACTIVE" })}>Activate</s-button>
+                        <s-button onClick={() => bulk({ intent: "status", status: "DRAFT" })}>Move to draft</s-button>
+                        <s-button onClick={() => bulk({ intent: "status", status: "ARCHIVED" })}>Archive</s-button>
+                        <s-button tone="critical" onClick={() => setConfirmDelete(selected)}>
+                          Delete
+                        </s-button>
+                      </s-menu>
+                    </>
+                  ) : null}
+                </s-stack>
               </s-stack>
-            </s-stack>
-          </s-box>
+            </s-box>
 
-          <s-table variant="auto">
-            <s-table-header-row>
-              <s-table-header>
-                <s-checkbox
-                  accessibilityLabel="Select all"
-                  checked={allChecked}
-                  onChange={() => setSelected(allChecked ? [] : rows.map((r) => r.id))}
-                />
-              </s-table-header>
-              <s-table-header listSlot="primary">Name</s-table-header>
-              <s-table-header>Type</s-table-header>
-              <s-table-header>Market</s-table-header>
-              <s-table-header format="numeric">Views</s-table-header>
-              <s-table-header format="numeric">Upsells</s-table-header>
-              <s-table-header format="currency" listSlot="secondary">
-                Revenue
-              </s-table-header>
-              <s-table-header format="numeric">CVR</s-table-header>
-              <s-table-header format="currency">RPV</s-table-header>
-              <s-table-header listSlot="inline">Last Updated</s-table-header>
-              <s-table-header>
-                <s-text accessibilityVisibility="exclusive">Actions</s-text>
-              </s-table-header>
-            </s-table-header-row>
-            <s-table-body>
-              {rows.map((r) => (
-                <StrategyRow
-                  key={r.id}
-                  r={r}
-                  money={money}
-                  checked={selected.includes(r.id)}
-                  onCheck={() => setSelected((s) => (s.includes(r.id) ? s.filter((x) => x !== r.id) : [...s, r.id]))}
-                  onEdit={() => navigate(`/app/strategies/${r.id}`)}
-                  onDelete={() => setConfirmDelete([r.id])}
-                />
-              ))}
-            </s-table-body>
-          </s-table>
-          {rows.length === 0 ? (
-            <EmptyState
-              icon={query ? "search" : "target"}
-              heading={query ? "No strategies match your search" : "No strategies here yet"}
-              text={query ? "Try another name." : "Show the right product, at the right moment, after checkout."}
-              action={
-                !query && tab === "ALL" ? (
-                  <s-button variant="primary" onClick={() => navigate("/app/strategies/templates")}>
-                    Create strategy
-                  </s-button>
-                ) : undefined
-              }
-            />
-          ) : null}
-        </s-section>
-      </s-stack>
+            <s-table variant="auto">
+              <s-table-header-row>
+                <s-table-header>
+                  <s-checkbox
+                    accessibilityLabel="Select all"
+                    checked={allChecked}
+                    onChange={() => setSelected(allChecked ? [] : rows.map((r) => r.id))}
+                  />
+                </s-table-header>
+                <s-table-header listSlot="primary">Name</s-table-header>
+                <s-table-header>Type</s-table-header>
+                <s-table-header>Page</s-table-header>
+                <s-table-header listSlot="inline">Status</s-table-header>
+                <s-table-header format="currency" listSlot="secondary">
+                  Revenue
+                </s-table-header>
+                <s-table-header format="numeric">Conversion</s-table-header>
+                <s-table-header format="currency">RPV</s-table-header>
+                <s-table-header>
+                  <s-text accessibilityVisibility="exclusive">Actions</s-text>
+                </s-table-header>
+              </s-table-header-row>
+              <s-table-body>
+                {rows.map((r) => (
+                  <StrategyRow
+                    key={r.id}
+                    r={r}
+                    money={money}
+                    checked={selected.includes(r.id)}
+                    onCheck={() => setSelected((s) => (s.includes(r.id) ? s.filter((x) => x !== r.id) : [...s, r.id]))}
+                    onEdit={() => navigate(`/app/strategies/${r.id}`)}
+                    onDelete={() => setConfirmDelete([r.id])}
+                  />
+                ))}
+              </s-table-body>
+            </s-table>
+            {rows.length === 0 ? (
+              <s-box padding="large">
+                <s-stack alignItems="center" gap="small-300">
+                  <s-text type="strong">{query ? "No strategies match your search" : `No ${tabLabel.toLowerCase()} strategies`}</s-text>
+                  <s-text color="subdued">
+                    {query ? "Try another name." : tab === "ACTIVE" ? "Nothing is live yet." : "Nothing here yet."}
+                  </s-text>
+                </s-stack>
+              </s-box>
+            ) : null}
+          </s-section>
+        </s-stack>
+      </s-query-container>
 
       <s-modal
         id="delete-modal"
@@ -528,45 +528,36 @@ function StrategyRow({
   onEdit: () => void;
   onDelete: () => void;
 }) {
-  const updated = new Date(r.updatedAt);
-  const recent = r.recent;
-  const dash = (v: number | null, f: (n: number) => string) => (v === null || v === 0 ? "-" : f(v));
-
   return (
     <s-table-row clickDelegate={`edit-${r.id}`}>
       <s-table-cell>
         <s-checkbox accessibilityLabel={`Select ${r.name}`} checked={checked} onChange={onCheck} />
       </s-table-cell>
       <s-table-cell>
-        <s-stack direction="inline" gap="small" alignItems="center">
-          <s-text>{r.name}</s-text>
-          <StatusBadge status={r.status} />
-        </s-stack>
+        <s-text>{r.name}</s-text>
       </s-table-cell>
       <s-table-cell>
         <s-text color="subdued">{r.type}</s-text>
       </s-table-cell>
       <s-table-cell>
-        <s-text color="subdued">{r.market}</s-text>
+        <s-text color="subdued">{r.page}</s-text>
       </s-table-cell>
-      <s-table-cell>{dash(r.views, (n) => n.toLocaleString())}</s-table-cell>
-      <s-table-cell>{dash(r.upsells, (n) => n.toLocaleString())}</s-table-cell>
-      <s-table-cell>{dash(r.revenue, money)}</s-table-cell>
+      <s-table-cell>
+        <StatusBadge status={r.status} />
+      </s-table-cell>
+      <s-table-cell>{r.revenue ? money(r.revenue) : "-"}</s-table-cell>
       <s-table-cell>{r.cvr === null ? "-" : `${r.cvr.toFixed(1)}%`}</s-table-cell>
       <s-table-cell>{r.rpv === null ? "-" : money(r.rpv)}</s-table-cell>
       <s-table-cell>
-        {recent
-          ? timeAgo(r.updatedAt)
-          : updated.toLocaleDateString(undefined, {
-              month: "short",
-              day: "numeric",
-            })}
-      </s-table-cell>
-      <s-table-cell>
         <s-stack direction="inline" gap="small-200">
-          <s-button icon="chart-vertical" accessibilityLabel={`Analytics for ${r.name}`} href={`/app/strategies/${r.id}/analytics`} />
-          <s-button id={`edit-${r.id}`} icon="edit" accessibilityLabel={`Edit ${r.name}`} onClick={onEdit} />
-          <s-button icon="delete" accessibilityLabel={`Delete ${r.name}`} onClick={onDelete} />
+          <s-button
+            icon="chart-vertical"
+            variant="tertiary"
+            accessibilityLabel={`Analytics for ${r.name}`}
+            href={`/app/strategies/${r.id}/analytics`}
+          />
+          <s-button id={`edit-${r.id}`} icon="edit" variant="tertiary" accessibilityLabel={`Edit ${r.name}`} onClick={onEdit} />
+          <s-button icon="delete" variant="tertiary" accessibilityLabel={`Delete ${r.name}`} onClick={onDelete} />
         </s-stack>
       </s-table-cell>
     </s-table-row>

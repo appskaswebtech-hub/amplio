@@ -26,10 +26,10 @@ export function emptyStats() {
 }
 
 /** Views / accepts / declines / revenue per offer, optionally since a date. */
-export async function offerStats(shop: string, since?: Date) {
+export async function offerStats(shop: string, since?: Date, until?: Date) {
   const rows = await db.offerEvent.groupBy({
     by: ["offerId", "type"],
-    where: { shop, ...(since ? { createdAt: { gte: since } } : {}) },
+    where: { shop, ...(since || until ? { createdAt: { ...(since ? { gte: since } : {}), ...(until ? { lt: until } : {}) } } : {}) },
     _count: { _all: true },
     _sum: { revenue: true },
   });

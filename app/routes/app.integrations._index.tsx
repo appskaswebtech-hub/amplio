@@ -5,7 +5,7 @@ import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import { connectedIntegrations } from "../lib/integrations.server";
 import { CATEGORIES, INTEGRATIONS, type Integration, type IntegrationCategory } from "../lib/integrations";
-import { EmptyState, PageTitle } from "../components/ui";
+import { Card, EmptyState, PageTitle } from "../components/ui";
 import { IntegrationLogo } from "../components/integration-logo";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
@@ -18,10 +18,10 @@ function StatusOf({ item, connected }: { item: Integration; connected: boolean }
   return connected ? <s-badge tone="success">Connected</s-badge> : <s-badge tone="warning">Not connected</s-badge>;
 }
 
-function Card({ item, connected }: { item: Integration; connected: boolean }) {
+function IntegrationCard({ item, connected }: { item: Integration; connected: boolean }) {
   const soon = item.status === "soon";
   const body = (
-    <s-box padding="large-100" border="base" borderRadius="large-100" background="base" blockSize="100%">
+    <s-box padding="large-100">
       <div style={{ opacity: soon ? 0.5 : 1 }}>
         <s-stack gap="base">
           <s-stack direction="inline" justifyContent="space-between" alignItems="start">
@@ -36,11 +36,16 @@ function Card({ item, connected }: { item: Integration; connected: boolean }) {
       </div>
     </s-box>
   );
-  if (soon) return body;
   return (
-    <s-clickable href={item.href ?? `/app/integrations/${item.key}`} borderRadius="large-100" accessibilityLabel={`Open ${item.name}`}>
-      {body}
-    </s-clickable>
+    <Card style={{ height: "100%" }}>
+      {soon ? (
+        body
+      ) : (
+        <s-clickable href={item.href ?? `/app/integrations/${item.key}`} accessibilityLabel={`Open ${item.name}`}>
+          {body}
+        </s-clickable>
+      )}
+    </Card>
   );
 }
 
@@ -100,7 +105,7 @@ export default function Integrations() {
             {list.length ? (
               <s-grid gridTemplateColumns="@container (inline-size > 560px) 1fr 1fr, 1fr" gap="base">
                 {list.map((i) => (
-                  <Card key={i.key} item={i} connected={connected.includes(i.key)} />
+                  <IntegrationCard key={i.key} item={i} connected={connected.includes(i.key)} />
                 ))}
               </s-grid>
             ) : (
