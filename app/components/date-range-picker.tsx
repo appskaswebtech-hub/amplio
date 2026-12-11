@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import {
   DEFAULT_RANGE,
@@ -128,6 +128,29 @@ export function DateRangePicker({
   const last = parseLast(draft.key) ?? { n: 30, unit: "days" as LastUnit };
   const [lastN, setLastN] = useState(String(last.n));
   const rootRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  // Keep the panel inside the window: open rightwards if it fits, else leftwards, else slide it in.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const place = () => {
+      const root = rootRef.current?.getBoundingClientRect();
+      const panel = panelRef.current;
+      if (!root || !panel) return;
+      const width = panel.offsetWidth;
+      const margin = 16;
+      const max = window.innerWidth - margin;
+      const prefer = align === "end" ? root.right - width : root.left;
+      const fallback = align === "end" ? root.left : root.right - width;
+      const fits = (x: number) => x >= margin && x + width <= max;
+      const x = fits(prefer) ? prefer : fits(fallback) ? fallback : Math.max(margin, Math.min(prefer, max - width));
+      panel.style.left = `${x - root.left}px`;
+      panel.style.visibility = "visible";
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [open, align]);
 
   const bfYears = useMemo(() => holidayYears("black_friday"), []);
   const cmYears = useMemo(() => holidayYears("cyber_monday"), []);
@@ -236,13 +259,7 @@ export function DateRangePicker({
       </button>
 
       {open ? (
-        <div
-          className="dp-panel"
-          id={id}
-          style={align === "end" ? { left: "auto", right: 0 } : undefined}
-          role="dialog"
-          aria-label="Date range"
-        >
+        <div className="dp-panel" id={id} ref={panelRef} style={{ left: 0, visibility: "hidden" }} role="dialog" aria-label="Date range">
           <div className="dp-side">
             {SIDEBAR.map((group, i) => (
               <div className="dp-group" key={i}>
