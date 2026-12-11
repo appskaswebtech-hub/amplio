@@ -303,7 +303,7 @@ export default function Dashboard() {
           actions={
             <>
               {navigation.state === "loading" ? <s-spinner size="base" accessibilityLabel="Loading" /> : null}
-              <DateRangePicker id="home-range" range={range} />
+              <DateRangePicker id="home-range" range={range} align="end" />
             </>
           }
         />

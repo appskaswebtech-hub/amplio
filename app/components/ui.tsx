@@ -190,7 +190,9 @@ export function KpiCard({ label, value, spark, hint }: { label: string; value: s
     <Card padding="12px 16px" style={{ height: "100%", boxSizing: "border-box" }}>
       <s-grid gridTemplateColumns="1fr auto" gap="small" alignItems="end">
         <s-stack gap="small-400">
-          <s-text type="strong">{label}</s-text>
+          <span style={{ display: "block", width: "fit-content", borderBottom: "1px dotted #8a8a8a", paddingBottom: 1 }}>
+            <s-text type="strong">{label}</s-text>
+          </span>
           <s-text type="strong">{value}</s-text>
           {hint ? <s-text color="subdued">{hint}</s-text> : null}
         </s-stack>

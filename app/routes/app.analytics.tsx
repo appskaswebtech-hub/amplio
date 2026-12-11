@@ -1,5 +1,5 @@
 import type { ActionFunctionArgs, HeadersFunction, LoaderFunctionArgs } from "react-router";
-import { useFetcher, useLoaderData, useNavigate, useNavigation, useSearchParams } from "react-router";
+import { useFetcher, useLoaderData, useNavigation } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import db from "../db.server";
 import { authenticate } from "../shopify.server";
@@ -73,7 +73,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { since, until, days } = range;
   const when = { gte: since, lt: until };
 
-  const [settings, events, edits, lookups, shopRes, orders] = await Promise.all([
+  const [settings, events, edits, shopRes, orders] = await Promise.all([
     getSettings(shop),
     db.offerEvent.findMany({
       where: { shop, createdAt: when },
@@ -89,12 +89,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       where: { shop, createdAt: when },
       select: { orderId: true, action: true, details: true, createdAt: true },
     }),
-    db.trackingLookup.findMany({
-      where: { shop, createdAt: when },
-      select: { found: true, status: true, createdAt: true },
-    }),
     admin.graphql(`#graphql
-      query AnalyticsShop { shop { currencyCode primaryDomain { host } } }`),
+      query AnalyticsShop { shop { currencyCode } }`),
     ordersPerDay(admin, shop, since, until).catch((e) => {
       console.error("analytics orders query failed", e);
       return { perDay: {} as Record<string, number>, capped: false };
@@ -190,25 +186,10 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const avgUpsell = acceptTotal ? revenueTotal / acceptTotal : 0;
   const series = (f: (l: string) => number) => labels.map((l) => round(f(l)));
 
-  // Tracking lookups.
-  const lookupsPerDay = blank(),
-    foundPerDay = blank();
-  const statuses = new Map<string, number>();
-  for (const t of lookups) {
-    const k = day(t.createdAt);
-    if (lookupsPerDay.has(k)) {
-      lookupsPerDay.set(k, lookupsPerDay.get(k)! + 1);
-      if (t.found) foundPerDay.set(k, foundPerDay.get(k)! + 1);
-    }
-    if (t.found) statuses.set(t.status || "UNKNOWN", (statuses.get(t.status || "UNKNOWN") ?? 0) + 1);
-  }
-  const found = lookups.filter((t) => t.found).length;
-
   return {
     days,
     range: { key: range.key, from: range.from, to: range.to, label: range.label },
     currency: (shopData?.currencyCode as string) || "USD",
-    trackingUrl: `https://${shopData?.primaryDomain?.host ?? shop}/apps/track`,
     ordersCapped: orders.capped,
     labels,
     kpis: {
@@ -239,8 +220,6 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       avgUpsell: series((l) => (accepts.get(l)! ? revenue.get(l)! / accepts.get(l)! : 0)),
       editRate: series((l) => pct(editedPerDay.get(l)!.size, orders.perDay[l] ?? 0)),
       supportCost: series((l) => costPerDay.get(l)!),
-      lookups: series((l) => lookupsPerDay.get(l)!),
-      foundRate: series((l) => pct(foundPerDay.get(l)!, lookupsPerDay.get(l)!)),
     },
     topProducts: [...products.entries()]
       .map(([id, p]) => ({
@@ -259,21 +238,12 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       giftCard: settings.cancelGiftCardBonus != null && settings.cancelGiftCardBonus > 0,
       cancel: settings.allowCancel,
       discount: settings.allowDiscountCode,
-      tracking: settings.trackingEnabled,
-    },
-    tracking: {
-      wismoRate: costs.wismoRate,
-      wismoSaved: round((lookups.length * costs.wismoRate * costs.wismoCost) / 100),
-      lookups: lookups.length,
-      found,
-      notFound: lookups.length - found,
-      statuses: [...statuses.entries()].map(([status, count]) => ({ status, count })).sort((a, b) => b.count - a.count),
     },
   };
 };
 
 /** "Turn it on" buttons in the Customer Service cards. */
-const TOGGLES = ["allowCancel", "allowDiscountCode", "trackingEnabled"] as const;
+const TOGGLES = ["allowCancel", "allowDiscountCode"] as const;
 
 export const action = async ({ request }: ActionFunctionArgs) => {
   const { session } = await authenticate.admin(request);
@@ -290,19 +260,6 @@ function formatDuration(minutes: number) {
   return m ? `${h}h ${m}m` : `${h}h`;
 }
 
-const STATUS_LABEL: Record<string, string> = {
-  FULFILLED: "Fulfilled",
-  UNFULFILLED: "Unfulfilled",
-  PARTIALLY_FULFILLED: "Partially fulfilled",
-  IN_PROGRESS: "In progress",
-  ON_HOLD: "On hold",
-  SCHEDULED: "Scheduled",
-  RESTOCKED: "Restocked",
-  PENDING_FULFILLMENT: "Pending fulfillment",
-  OPEN: "Open",
-  UNKNOWN: "Unknown",
-};
-
 const G3 = "@container (inline-size > 760px) 1fr 1fr 1fr, 1fr";
 const G2 = "@container (inline-size > 760px) 1fr 1fr, 1fr";
 const KPIS = "@container (inline-size > 900px) 1fr 1fr 1fr 1fr, 1fr 1fr";
@@ -313,39 +270,6 @@ function CardTitle({ id, title, note }: { id: string; title: string; note?: stri
     <DashedLabel id={id} note={note}>
       {title}
     </DashedLabel>
-  );
-}
-
-/** Underlined tabs on a bottom rule. */
-function Tabs({
-  tabs,
-  current,
-  onSelect,
-}: {
-  tabs: Array<{ key: string; label: string }>;
-  current: string;
-  onSelect: (key: string) => void;
-}) {
-  return (
-    <s-box borderStyle="none none solid none" borderWidth="none none base none" borderColor="base">
-      {/* A grid, not an inline stack: s-clickable takes the full width and would wrap. */}
-      <s-grid gridTemplateColumns={`${tabs.map(() => "auto").join(" ")} 1fr`} gap="none" justifyItems="start">
-        {tabs.map((t) => (
-          <s-clickable
-            key={t.key}
-            paddingBlock="small"
-            paddingInline="base"
-            borderStyle="none none solid none"
-            borderWidth={t.key === current ? "none none base none" : "none"}
-            borderColor="strong"
-            accessibilityLabel={`${t.label}${t.key === current ? ", selected" : ""}`}
-            onClick={() => onSelect(t.key)}
-          >
-            <s-text color={t.key === current ? undefined : "subdued"}>{t.label}</s-text>
-          </s-clickable>
-        ))}
-      </s-grid>
-    </s-box>
   );
 }
 
@@ -466,11 +390,8 @@ export default function Analytics() {
   const d = useLoaderData<typeof loader>();
   const { currency, labels, kpis, lines, features } = d;
   const period = inRange(d.range);
-  const navigate = useNavigate();
   const navigation = useNavigation();
-  const [params] = useSearchParams();
   const fetcher = useFetcher<typeof action>();
-  const tab = params.get("tab") === "tracking" ? "tracking" : "editing";
 
   const money = (n: number) => formatMoney(n, currency);
   const moneyAxis = (n: number) =>
@@ -481,11 +402,6 @@ export default function Analytics() {
   const rate = (a: number, b: number) => (b ? (a / b) * 100 : 0);
   const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 
-  const go = (next: Record<string, string>) => {
-    const p = new URLSearchParams(params);
-    for (const [k, v] of Object.entries(next)) p.set(k, v);
-    navigate(`?${p}`, { replace: true });
-  };
   const pending = (field: string) => fetcher.formData?.get("field") === field;
   const turnOn = (field: (typeof TOGGLES)[number]) => (
     <s-button onClick={() => fetcher.submit({ field }, { method: "post" })} loading={pending(field)}>
@@ -524,360 +440,252 @@ export default function Analytics() {
               </s-stack>
               <s-text color="subdued">Last processed just now</s-text>
             </s-stack>
-            <Tabs
-              tabs={[
-                { key: "editing", label: "Order Editing" },
-                { key: "tracking", label: "Tracking" },
-              ]}
-              current={tab}
-              onSelect={(t) => go({ tab: t })}
-            />
           </s-stack>
 
-          {tab === "editing" ? (
-            <>
-              {/* KPIs + main chart */}
-              <s-grid gridTemplateColumns={KPIS} gap="base">
-                {kpiTiles.map((t) => (
-                  <KpiCard key={t.label} label={t.label} value={t.value} spark={t.data} />
-                ))}
-              </s-grid>
-              <Card padding={16}>
-                <MultiAreaChart
-                  labels={labels}
-                  series={[
-                    { key: "checkout", label: "Checkout", values: lines.checkout },
-                    { key: "post", label: "Post Purchase", values: lines.revenue },
-                  ]}
-                  format={money}
-                  axisFormat={moneyAxis}
-                  label="Upsell revenue per day: checkout and post purchase"
+          {/* KPIs + main chart */}
+          <s-grid gridTemplateColumns={KPIS} gap="base">
+            {kpiTiles.map((t) => (
+              <KpiCard key={t.label} label={t.label} value={t.value} spark={t.data} />
+            ))}
+          </s-grid>
+          <Card padding={16}>
+            <MultiAreaChart
+              labels={labels}
+              series={[
+                { key: "checkout", label: "Checkout", values: lines.checkout },
+                { key: "post", label: "Post Purchase", values: lines.revenue },
+              ]}
+              format={money}
+              axisFormat={moneyAxis}
+              label="Upsell revenue per day: checkout and post purchase"
+            />
+          </Card>
+
+          {/* Sales Channel */}
+          <s-stack gap="base">
+            <s-heading>Sales Channel</s-heading>
+            <s-grid gridTemplateColumns={G3} gap="base">
+              <ChartCard
+                title="Upsell Conversion Rate"
+                value={pct2(rate(kpis.upsells, kpis.orders))}
+                sub={`${kpis.upsells} / ${kpis.orders.toLocaleString()} orders`}
+                data={lines.conversion}
+                labels={labels}
+                format={pct2}
+                axis={pct0}
+                note="Paid upsells ÷ all orders in the period."
+              />
+              <ChartCard
+                title="Payment Capture Rate"
+                value={pct1(rate(kpis.upsells, resolved))}
+                sub={`${kpis.upsells} paid / ${resolved} resolved`}
+                data={lines.capture}
+                labels={labels}
+                format={pct1}
+                axis={pct0}
+                tone="green"
+                note="Offers that were paid ÷ offers the customer answered (paid or declined)."
+              />
+              <ChartCard
+                title="Edit to Upsell Rate"
+                value={pct2(rate(kpis.upsells, kpis.editedOrders))}
+                sub={`${kpis.upsells} / ${kpis.editedOrders} edited orders`}
+                data={lines.editToUpsell}
+                labels={labels}
+                format={pct2}
+                axis={pct0}
+                note="Paid upsells ÷ orders customers edited."
+              />
+              <ChartCard
+                title="Revenue"
+                value={money(kpis.revenue)}
+                sub={d.range.label}
+                data={lines.revenue}
+                labels={labels}
+                format={money}
+                axis={moneyAxis}
+                note="Revenue from paid upsells."
+              />
+              <ChartCard
+                title="Upsell vs. AOV"
+                value={kpis.upsellVsAov === null ? "—" : `+${pct1(kpis.upsellVsAov)}`}
+                sub={
+                  kpis.upsellVsAov === null
+                    ? "No orders with a total yet"
+                    : `${money(kpis.avgUpsell)} average upsell on a ${money(kpis.aov)} order`
+                }
+                data={lines.upsellVsAov}
+                labels={labels}
+                format={pct1}
+                axis={pct0}
+                note="How much the average upsell adds to the original order."
+              />
+              <ChartCard
+                title="Average Upsell Value"
+                value={money(kpis.avgUpsell)}
+                sub={`${money(kpis.revenue)} ÷ ${kpis.upsells} orders`}
+                data={lines.avgUpsell}
+                labels={labels}
+                format={money}
+                axis={moneyAxis}
+                note="Upsell revenue ÷ paid upsells."
+              />
+            </s-grid>
+
+            <s-grid gridTemplateColumns={G2} gap="base">
+              <ChartCard
+                title="Self-serve Edit Rate"
+                value={pct2(rate(kpis.editedOrders, kpis.orders))}
+                sub={`${kpis.editedOrders} / ${kpis.orders.toLocaleString()} orders`}
+                data={lines.editRate}
+                labels={labels}
+                format={pct2}
+                axis={pct0}
+                note="Orders customers edited themselves ÷ all orders."
+              />
+              <s-section>
+                <s-stack gap="small">
+                  <s-grid gridTemplateColumns="1fr auto" gap="base" alignItems="center">
+                    <DashedLabel>Top Upsell Products</DashedLabel>
+                    <s-button href="/app/strategies">View all</s-button>
+                  </s-grid>
+                  <s-stack direction="inline" gap="base">
+                    <s-text type="strong">{money(kpis.revenue)}</s-text>
+                    <s-text>{totalUnits} units</s-text>
+                  </s-stack>
+                  {d.topProducts.length ? (
+                    <s-table>
+                      <s-table-header-row>
+                        <s-table-header listSlot="primary">Product</s-table-header>
+                        <s-table-header format="numeric">Units</s-table-header>
+                        <s-table-header format="currency" listSlot="secondary">
+                          Revenue
+                        </s-table-header>
+                        <s-table-header format="numeric">Benchmark</s-table-header>
+                      </s-table-header-row>
+                      <s-table-body>
+                        {d.topProducts.map((p) => (
+                          <s-table-row key={p.id}>
+                            <s-table-cell>
+                              <s-stack direction="inline" gap="small" alignItems="center">
+                                <s-thumbnail src={p.image ?? undefined} alt="" size="small-200" />
+                                <s-text>{p.title}</s-text>
+                              </s-stack>
+                            </s-table-cell>
+                            <s-table-cell>{p.units}</s-table-cell>
+                            <s-table-cell>{money(p.revenue)}</s-table-cell>
+                            <s-table-cell>
+                              <s-badge tone={p.benchmark >= 0 ? "success" : "warning"}>
+                                {`${p.benchmark >= 0 ? "+" : ""}${Math.round(p.benchmark)}%`}
+                              </s-badge>
+                            </s-table-cell>
+                          </s-table-row>
+                        ))}
+                      </s-table-body>
+                    </s-table>
+                  ) : (
+                    <Empty text={`No upsells paid ${period}.`} />
+                  )}
+                  <s-text color="subdued">Benchmark: revenue per unit compared with the average upsell value.</s-text>
+                </s-stack>
+              </s-section>
+            </s-grid>
+          </s-stack>
+
+          {/* Customer Service */}
+          <s-stack gap="base">
+            <s-heading>Customer Service</s-heading>
+            <s-grid gridTemplateColumns={G2} gap="base">
+              <s-section>
+                <s-stack gap="small">
+                  <DashedLabel>Edit Types</DashedLabel>
+                  <BigNumber>{kpis.edits}</BigNumber>
+                  {kpis.edits ? <Donut slices={slices} label="Order edits by type" /> : <Empty text={`No order edits ${period}.`} />}
+                </s-stack>
+              </s-section>
+              <ChartCard
+                title="Support Cost Savings"
+                value={money(kpis.supportCost)}
+                sub={`${kpis.supportEdits} support edits`}
+                data={lines.supportCost}
+                labels={labels}
+                format={money}
+                axis={moneyAxis}
+                note="Cost per edit type is set under Settings → Analytics."
+              />
+            </s-grid>
+
+            <s-grid gridTemplateColumns={G3} gap="base">
+              {features.giftCard ? (
+                <EmptyCard
+                  title="Revenue Saved"
+                  value="–"
+                  sub="via gift card conversions"
+                  heading="No gift card conversions yet"
+                  text="When a customer takes the gift card instead of a refund, the kept revenue shows here."
                 />
-              </Card>
-
-              {/* Sales Channel */}
-              <s-stack gap="base">
-                <s-heading>Sales Channel</s-heading>
-                <s-grid gridTemplateColumns={G3} gap="base">
-                  <ChartCard
-                    title="Upsell Conversion Rate"
-                    value={pct2(rate(kpis.upsells, kpis.orders))}
-                    sub={`${kpis.upsells} / ${kpis.orders.toLocaleString()} orders`}
-                    data={lines.conversion}
-                    labels={labels}
-                    format={pct2}
-                    axis={pct0}
-                    note="Paid upsells ÷ all orders in the period."
-                  />
-                  <ChartCard
-                    title="Payment Capture Rate"
-                    value={pct1(rate(kpis.upsells, resolved))}
-                    sub={`${kpis.upsells} paid / ${resolved} resolved`}
-                    data={lines.capture}
-                    labels={labels}
-                    format={pct1}
-                    axis={pct0}
-                    tone="green"
-                    note="Offers that were paid ÷ offers the customer answered (paid or declined)."
-                  />
-                  <ChartCard
-                    title="Edit to Upsell Rate"
-                    value={pct2(rate(kpis.upsells, kpis.editedOrders))}
-                    sub={`${kpis.upsells} / ${kpis.editedOrders} edited orders`}
-                    data={lines.editToUpsell}
-                    labels={labels}
-                    format={pct2}
-                    axis={pct0}
-                    note="Paid upsells ÷ orders customers edited."
-                  />
-                  <ChartCard
-                    title="Revenue"
-                    value={money(kpis.revenue)}
-                    sub={d.range.label}
-                    data={lines.revenue}
-                    labels={labels}
-                    format={money}
-                    axis={moneyAxis}
-                    note="Revenue from paid upsells."
-                  />
-                  <ChartCard
-                    title="Upsell vs. AOV"
-                    value={kpis.upsellVsAov === null ? "—" : `+${pct1(kpis.upsellVsAov)}`}
-                    sub={
-                      kpis.upsellVsAov === null
-                        ? "No orders with a total yet"
-                        : `${money(kpis.avgUpsell)} average upsell on a ${money(kpis.aov)} order`
-                    }
-                    data={lines.upsellVsAov}
-                    labels={labels}
-                    format={pct1}
-                    axis={pct0}
-                    note="How much the average upsell adds to the original order."
-                  />
-                  <ChartCard
-                    title="Average Upsell Value"
-                    value={money(kpis.avgUpsell)}
-                    sub={`${money(kpis.revenue)} ÷ ${kpis.upsells} orders`}
-                    data={lines.avgUpsell}
-                    labels={labels}
-                    format={money}
-                    axis={moneyAxis}
-                    note="Upsell revenue ÷ paid upsells."
-                  />
-                </s-grid>
-
-                <s-grid gridTemplateColumns={G2} gap="base">
-                  <ChartCard
-                    title="Self-serve Edit Rate"
-                    value={pct2(rate(kpis.editedOrders, kpis.orders))}
-                    sub={`${kpis.editedOrders} / ${kpis.orders.toLocaleString()} orders`}
-                    data={lines.editRate}
-                    labels={labels}
-                    format={pct2}
-                    axis={pct0}
-                    note="Orders customers edited themselves ÷ all orders."
-                  />
-                  <s-section>
-                    <s-stack gap="small">
-                      <s-grid gridTemplateColumns="1fr auto" gap="base" alignItems="center">
-                        <DashedLabel>Top Upsell Products</DashedLabel>
-                        <s-button href="/app/strategies">View all</s-button>
-                      </s-grid>
-                      <s-stack direction="inline" gap="base">
-                        <s-text type="strong">{money(kpis.revenue)}</s-text>
-                        <s-text>{totalUnits} units</s-text>
-                      </s-stack>
-                      {d.topProducts.length ? (
-                        <s-table>
-                          <s-table-header-row>
-                            <s-table-header listSlot="primary">Product</s-table-header>
-                            <s-table-header format="numeric">Units</s-table-header>
-                            <s-table-header format="currency" listSlot="secondary">
-                              Revenue
-                            </s-table-header>
-                            <s-table-header format="numeric">Benchmark</s-table-header>
-                          </s-table-header-row>
-                          <s-table-body>
-                            {d.topProducts.map((p) => (
-                              <s-table-row key={p.id}>
-                                <s-table-cell>
-                                  <s-stack direction="inline" gap="small" alignItems="center">
-                                    <s-thumbnail src={p.image ?? undefined} alt="" size="small-200" />
-                                    <s-text>{p.title}</s-text>
-                                  </s-stack>
-                                </s-table-cell>
-                                <s-table-cell>{p.units}</s-table-cell>
-                                <s-table-cell>{money(p.revenue)}</s-table-cell>
-                                <s-table-cell>
-                                  <s-badge tone={p.benchmark >= 0 ? "success" : "warning"}>
-                                    {`${p.benchmark >= 0 ? "+" : ""}${Math.round(p.benchmark)}%`}
-                                  </s-badge>
-                                </s-table-cell>
-                              </s-table-row>
-                            ))}
-                          </s-table-body>
-                        </s-table>
-                      ) : (
-                        <Empty text={`No upsells paid ${period}.`} />
-                      )}
-                      <s-text color="subdued">Benchmark: revenue per unit compared with the average upsell value.</s-text>
-                    </s-stack>
-                  </s-section>
-                </s-grid>
-              </s-stack>
-
-              {/* Customer Service */}
-              <s-stack gap="base">
-                <s-heading>Customer Service</s-heading>
-                <s-grid gridTemplateColumns={G2} gap="base">
-                  <s-section>
-                    <s-stack gap="small">
-                      <DashedLabel>Edit Types</DashedLabel>
-                      <BigNumber>{kpis.edits}</BigNumber>
-                      {kpis.edits ? <Donut slices={slices} label="Order edits by type" /> : <Empty text={`No order edits ${period}.`} />}
-                    </s-stack>
-                  </s-section>
-                  <ChartCard
-                    title="Support Cost Savings"
-                    value={money(kpis.supportCost)}
-                    sub={`${kpis.supportEdits} support edits`}
-                    data={lines.supportCost}
-                    labels={labels}
-                    format={money}
-                    axis={moneyAxis}
-                    note="Cost per edit type is set under Settings → Analytics."
-                  />
-                </s-grid>
-
-                <s-grid gridTemplateColumns={G3} gap="base">
-                  {features.giftCard ? (
-                    <EmptyCard
-                      title="Revenue Saved"
-                      value="–"
-                      sub="via gift card conversions"
-                      heading="No gift card conversions yet"
-                      text="When a customer takes the gift card instead of a refund, the kept revenue shows here."
-                    />
-                  ) : (
-                    <EmptyCard
-                      title="Revenue Saved"
-                      value="–"
-                      sub="via gift card conversions"
-                      heading="Gift-card conversion is turned off"
-                      text="Offer a gift card instead of a refund when a customer cancels, and keep the revenue."
-                      action={<s-button href="/app/app-blocks/cancel">Turn it on</s-button>}
-                    />
-                  )}
-
-                  {!features.cancel ? (
-                    <EmptyCard
-                      title="Cancellation Reasons"
-                      sub="Why customers cancel"
-                      heading="Self-service cancellation is turned off"
-                      text="Let customers cancel themselves - and tell you why they did."
-                      action={turnOn("allowCancel")}
-                    />
-                  ) : d.reasons.length ? (
-                    <s-section>
-                      <s-stack gap="base">
-                        <s-stack gap="small-300">
-                          <DashedLabel>Cancellation Reasons</DashedLabel>
-                          <s-text color="subdued">Why customers cancel</s-text>
-                        </s-stack>
-                        <CountTable
-                          label="Reason"
-                          rows={d.reasons.map((r) => ({ key: r.reason, label: r.reason, count: r.count }))}
-                          total={sum(d.reasons.map((r) => r.count))}
-                        />
-                      </s-stack>
-                    </s-section>
-                  ) : (
-                    <EmptyCard
-                      title="Cancellation Reasons"
-                      sub="Why customers cancel"
-                      heading="No cancellations yet"
-                      text={`No customer cancelled an order ${period}.`}
-                    />
-                  )}
-
-                  {features.discount ? (
-                    <EmptyCard
-                      title="Discount Codes Applied"
-                      value="–"
-                      sub="codes applied"
-                      heading="No codes applied yet"
-                      text="Codes customers add after checkout show here."
-                    />
-                  ) : (
-                    <EmptyCard
-                      title="Discount Codes Applied"
-                      value="–"
-                      sub="codes applied"
-                      heading="Forgotten discount codes are turned off"
-                      text="Let customers apply a code they forgot at checkout, instead of emailing support."
-                      action={turnOn("allowDiscountCode")}
-                    />
-                  )}
-                </s-grid>
-              </s-stack>
-            </>
-          ) : (
-            /* Tracking tab */
-            <s-stack gap="base">
-              <s-grid gridTemplateColumns={KPIS} gap="base">
-                {[
-                  {
-                    label: "Tracking Lookups",
-                    value: d.tracking.lookups.toLocaleString(),
-                    hint: "Searches on the status page",
-                    data: lines.lookups,
-                  },
-                  {
-                    label: "Orders Found",
-                    value: d.tracking.found.toLocaleString(),
-                    hint: "Order number and email matched",
-                    data: lines.lookups.map((n, i) => (n * lines.foundRate[i]) / 100),
-                  },
-                  {
-                    label: "Not Found",
-                    value: d.tracking.notFound.toLocaleString(),
-                    hint: "Wrong number or email",
-                    data: lines.lookups.map((n, i) => n - (n * lines.foundRate[i]) / 100),
-                  },
-                  {
-                    label: "WISMO Savings",
-                    value: money(d.tracking.wismoSaved),
-                    hint: `Lookups × ${d.tracking.wismoRate}% deflected × cost per ticket`,
-                    data: lines.lookups,
-                  },
-                ].map((t) => (
-                  <KpiCard key={t.label} label={t.label} value={t.value} spark={t.data} />
-                ))}
-              </s-grid>
-              <Card padding={16}>
-                {d.tracking.lookups ? (
-                  <AreaChart
-                    data={labels.map((l, i) => ({ label: l, value: lines.lookups[i] }))}
-                    format={(n) => `${n} lookups`}
-                    label="Tracking lookups per day"
-                  />
-                ) : (
-                  <Empty
-                    heading="No tracking lookups yet"
-                    text={
-                      features.tracking
-                        ? "Link the status page from your store's menu or shipping emails so customers can find it."
-                        : "The tracking page is turned off, so customers can't look up their orders."
-                    }
-                    action={
-                      features.tracking ? (
-                        <s-button href={d.trackingUrl} target="_blank">
-                          Open status page
-                        </s-button>
-                      ) : (
-                        turnOn("trackingEnabled")
-                      )
-                    }
-                  />
-                )}
-              </Card>
-
-              <s-grid gridTemplateColumns={G2} gap="base">
-                <ChartCard
-                  title="Found Rate"
-                  value={pct1(rate(d.tracking.found, d.tracking.lookups))}
-                  sub={`${d.tracking.found} / ${d.tracking.lookups} lookups`}
-                  data={lines.foundRate}
-                  labels={labels}
-                  format={pct1}
-                  axis={pct0}
-                  tone="green"
-                  note="Lookups that found an order ÷ all lookups."
+              ) : (
+                <EmptyCard
+                  title="Revenue Saved"
+                  value="–"
+                  sub="via gift card conversions"
+                  heading="Gift-card conversion is turned off"
+                  text="Offer a gift card instead of a refund when a customer cancels, and keep the revenue."
+                  action={<s-button href="/app/app-blocks/cancel">Turn it on</s-button>}
                 />
+              )}
+
+              {!features.cancel ? (
+                <EmptyCard
+                  title="Cancellation Reasons"
+                  sub="Why customers cancel"
+                  heading="Self-service cancellation is turned off"
+                  text="Let customers cancel themselves - and tell you why they did."
+                  action={turnOn("allowCancel")}
+                />
+              ) : d.reasons.length ? (
                 <s-section>
                   <s-stack gap="base">
                     <s-stack gap="small-300">
-                      <DashedLabel>Order Status When Tracked</DashedLabel>
-                      <s-text color="subdued">Fulfillment status of the orders customers looked up</s-text>
+                      <DashedLabel>Cancellation Reasons</DashedLabel>
+                      <s-text color="subdued">Why customers cancel</s-text>
                     </s-stack>
-                    {d.tracking.statuses.length ? (
-                      <CountTable
-                        label="Status"
-                        rows={d.tracking.statuses.map((x) => ({
-                          key: x.status,
-                          label: STATUS_LABEL[x.status] ?? x.status,
-                          count: x.count,
-                        }))}
-                        total={d.tracking.found}
-                      />
-                    ) : (
-                      <Empty text={`No orders tracked ${period}.`} />
-                    )}
+                    <CountTable
+                      label="Reason"
+                      rows={d.reasons.map((r) => ({ key: r.reason, label: r.reason, count: r.count }))}
+                      total={sum(d.reasons.map((r) => r.count))}
+                    />
                   </s-stack>
                 </s-section>
-              </s-grid>
-            </s-stack>
-          )}
+              ) : (
+                <EmptyCard
+                  title="Cancellation Reasons"
+                  sub="Why customers cancel"
+                  heading="No cancellations yet"
+                  text={`No customer cancelled an order ${period}.`}
+                />
+              )}
+
+              {features.discount ? (
+                <EmptyCard
+                  title="Discount Codes Applied"
+                  value="–"
+                  sub="codes applied"
+                  heading="No codes applied yet"
+                  text="Codes customers add after checkout show here."
+                />
+              ) : (
+                <EmptyCard
+                  title="Discount Codes Applied"
+                  value="–"
+                  sub="codes applied"
+                  heading="Forgotten discount codes are turned off"
+                  text="Let customers apply a code they forgot at checkout, instead of emailing support."
+                  action={turnOn("allowDiscountCode")}
+                />
+              )}
+            </s-grid>
+          </s-stack>
 
           {d.ordersCapped ? <s-text color="subdued">Order counts include the most recent 2,000 orders in this period.</s-text> : null}
 

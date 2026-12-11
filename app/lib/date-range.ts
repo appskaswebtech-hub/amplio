@@ -1,12 +1,33 @@
 /**
- * Date ranges for the analytics pages, like Shopify Analytics' date picker:
- * a preset (?range=last_30_days) or custom days (?from=2026-11-01&to=2026-11-30).
+ * Date ranges for the analytics pages, like Shopify Analytics' date picker.
+ * URL: ?range=<key> or custom days ?from=2026-11-01&to=2026-11-30.
+ * Keys: today, yesterday, last_<n>_<days|weeks|months|years>, week/month/quarter/year_to_date,
+ * black_friday_<yyyy>, cyber_monday_<yyyy>, q<1-4>_<yyyy> (plus older keys like last_month).
  * Days are UTC calendar days (the same keys the charts use). Safe for the browser.
  */
 
-export const PRESETS = [
-  { key: "today", label: "Today" },
-  { key: "yesterday", label: "Yesterday" },
+const DAY = 86_400_000;
+/** Longest range we load (two years). */
+const MAX_DAYS = 731;
+export const DEFAULT_RANGE = "last_30_days";
+
+const iso = (d: Date) => d.toISOString().slice(0, 10);
+const utcDay = (d: Date) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+const addDays = (d: Date, n: number) => new Date(d.getTime() + n * DAY);
+const isDay = (s: string | null): s is string => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`));
+
+export const LAST_UNITS = ["days", "weeks", "months", "years"] as const;
+export type LastUnit = (typeof LAST_UNITS)[number];
+
+export const PERIOD_TO_DATE = [
+  { key: "week_to_date", label: "Week to date" },
+  { key: "month_to_date", label: "Month to date" },
+  { key: "quarter_to_date", label: "Quarter to date" },
+  { key: "year_to_date", label: "Year to date" },
+] as const;
+
+/** Quick picks in the "Last" panel. */
+export const LAST_QUICK = [
   { key: "last_7_days", label: "Last 7 days" },
   { key: "last_30_days", label: "Last 30 days" },
   { key: "last_90_days", label: "Last 90 days" },
@@ -14,61 +35,115 @@ export const PRESETS = [
   { key: "last_month", label: "Last month" },
   { key: "last_12_months", label: "Last 12 months" },
   { key: "last_year", label: "Last year" },
-  { key: "week_to_date", label: "Week to date" },
-  { key: "month_to_date", label: "Month to date" },
-  { key: "quarter_to_date", label: "Quarter to date" },
-  { key: "year_to_date", label: "Year to date" },
 ] as const;
 
-export type PresetKey = (typeof PRESETS)[number]["key"];
+/** Black Friday: the day after the fourth Thursday of November. */
+export function blackFriday(year: number) {
+  const nov1 = new Date(Date.UTC(year, 10, 1)).getUTCDay();
+  const firstThursday = 1 + ((4 - nov1 + 7) % 7);
+  return new Date(Date.UTC(year, 10, firstThursday + 22));
+}
+export const cyberMonday = (year: number) => addDays(blackFriday(year), 3);
 
-const DAY = 86_400_000;
-const MAX_DAYS = 400;
-const iso = (d: Date) => d.toISOString().slice(0, 10);
-const utcDay = (d: Date) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
-const addDays = (d: Date, n: number) => new Date(d.getTime() + n * DAY);
-const isDay = (s: string | null): s is string => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`));
+/** Years whose Black Friday (or Cyber Monday) has started, newest first. */
+export function holidayYears(which: "black_friday" | "cyber_monday", now = new Date(), count = 4) {
+  const today = utcDay(now);
+  const day = which === "black_friday" ? blackFriday : cyberMonday;
+  let y = today.getUTCFullYear();
+  if (day(y) > today) y--;
+  return Array.from({ length: count }, (_, i) => y - i);
+}
 
-/** First and last day (inclusive) of a preset. */
-export function presetDays(key: PresetKey, now = new Date()): { from: Date; to: Date } {
+/** The current quarter (to date) and the ones before it, newest first. */
+export function recentQuarters(now = new Date(), count = 8) {
+  const today = utcDay(now);
+  let y = today.getUTCFullYear();
+  let q = Math.floor(today.getUTCMonth() / 3) + 1;
+  const out: Array<{ key: string; label: string }> = [];
+  for (let i = 0; i < count; i++) {
+    out.push({ key: `q${q}_${y}`, label: `Q${q} ${y}` });
+    q--;
+    if (q === 0) {
+      q = 4;
+      y--;
+    }
+  }
+  return out;
+}
+
+const unitWord = (n: number, unit: LastUnit) => (n === 1 ? unit.slice(0, -1) : unit);
+
+/** First/last day (inclusive) and label of a range key, or null if the key is unknown. */
+export function presetRange(key: string, now = new Date()): { from: Date; to: Date; label: string } | null {
   const today = utcDay(now);
   const y = today.getUTCFullYear();
   const m = today.getUTCMonth();
   switch (key) {
     case "today":
-      return { from: today, to: today };
+      return { from: today, to: today, label: "Today" };
     case "yesterday":
-      return { from: addDays(today, -1), to: addDays(today, -1) };
-    case "last_7_days":
-      return { from: addDays(today, -6), to: today };
-    case "last_90_days":
-      return { from: addDays(today, -89), to: today };
-    case "last_365_days":
-      return { from: addDays(today, -364), to: today };
+      return { from: addDays(today, -1), to: addDays(today, -1), label: "Yesterday" };
     case "last_month":
-      return { from: new Date(Date.UTC(y, m - 1, 1)), to: new Date(Date.UTC(y, m, 0)) };
+      return { from: new Date(Date.UTC(y, m - 1, 1)), to: new Date(Date.UTC(y, m, 0)), label: "Last month" };
     case "last_12_months":
-      return { from: new Date(Date.UTC(y, m - 12, 1)), to: new Date(Date.UTC(y, m, 0)) };
+      return { from: new Date(Date.UTC(y, m - 12, 1)), to: new Date(Date.UTC(y, m, 0)), label: "Last 12 months" };
     case "last_year":
-      return { from: new Date(Date.UTC(y - 1, 0, 1)), to: new Date(Date.UTC(y - 1, 11, 31)) };
+      return { from: new Date(Date.UTC(y - 1, 0, 1)), to: new Date(Date.UTC(y - 1, 11, 31)), label: "Last year" };
     case "week_to_date":
       // Weeks start on Monday.
-      return { from: addDays(today, -((today.getUTCDay() + 6) % 7)), to: today };
+      return { from: addDays(today, -((today.getUTCDay() + 6) % 7)), to: today, label: "Week to date" };
     case "month_to_date":
-      return { from: new Date(Date.UTC(y, m, 1)), to: today };
+      return { from: new Date(Date.UTC(y, m, 1)), to: today, label: "Month to date" };
     case "quarter_to_date":
-      return { from: new Date(Date.UTC(y, m - (m % 3), 1)), to: today };
+      return { from: new Date(Date.UTC(y, m - (m % 3), 1)), to: today, label: "Quarter to date" };
     case "year_to_date":
-      return { from: new Date(Date.UTC(y, 0, 1)), to: today };
-    case "last_30_days":
-    default:
-      return { from: addDays(today, -29), to: today };
+      return { from: new Date(Date.UTC(y, 0, 1)), to: today, label: "Year to date" };
   }
+
+  let match = /^last_(\d{1,3})_(days|weeks|months|years)$/.exec(key);
+  if (match) {
+    const n = Number(match[1]);
+    const unit = match[2] as LastUnit;
+    if (n < 1) return null;
+    let from: Date;
+    if (unit === "days") from = addDays(today, -(n - 1));
+    else if (unit === "weeks") from = addDays(today, -(n * 7 - 1));
+    else {
+      const months = unit === "months" ? n : n * 12;
+      from = addDays(new Date(Date.UTC(y, m - months, today.getUTCDate())), 1);
+    }
+    return { from, to: today, label: `Last ${n} ${unitWord(n, unit)}` };
+  }
+
+  match = /^(black_friday|cyber_monday)_(\d{4})$/.exec(key);
+  if (match) {
+    const year = Number(match[2]);
+    const day = match[1] === "black_friday" ? blackFriday(year) : cyberMonday(year);
+    if (day > today) return null;
+    return { from: day, to: day, label: `${match[1] === "black_friday" ? "Black Friday" : "Cyber Monday"} ${year}` };
+  }
+
+  match = /^q([1-4])_(\d{4})$/.exec(key);
+  if (match) {
+    const q = Number(match[1]);
+    const year = Number(match[2]);
+    const from = new Date(Date.UTC(year, (q - 1) * 3, 1));
+    if (from > today) return null;
+    const end = new Date(Date.UTC(year, q * 3, 0));
+    return { from, to: end > today ? today : end, label: `Q${q} ${year}` };
+  }
+  return null;
+}
+
+/** Splits a last_<n>_<unit> key; null for other keys. */
+export function parseLast(key: string): { n: number; unit: LastUnit } | null {
+  const match = /^last_(\d{1,3})_(days|weeks|months|years)$/.exec(key);
+  return match ? { n: Number(match[1]), unit: match[2] as LastUnit } : null;
 }
 
 export type ResolvedRange = {
-  /** Preset key, or "custom". */
-  key: PresetKey | "custom";
+  /** Range key, or "custom". */
+  key: string;
   from: string; // YYYY-MM-DD, inclusive
   to: string; // YYYY-MM-DD, inclusive
   label: string;
@@ -80,7 +155,7 @@ export type ResolvedRange = {
   days: number;
 };
 
-const LEGACY: Record<string, PresetKey> = { "7": "last_7_days", "30": "last_30_days", "90": "last_90_days" };
+const LEGACY: Record<string, string> = { "7": "last_7_days", "30": "last_30_days", "90": "last_90_days" };
 
 export function formatDay(s: string, withYear = false) {
   return new Date(`${s}T00:00:00Z`).toLocaleDateString("en-US", {
@@ -91,6 +166,11 @@ export function formatDay(s: string, withYear = false) {
   });
 }
 
+/** "11 December 2026", as in Shopify's date fields. */
+export function longDay(s: string) {
+  return new Date(`${s}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+}
+
 export function rangeLabel(from: string, to: string) {
   const sameYear = from.slice(0, 4) === to.slice(0, 4);
   if (from === to) return formatDay(from, true);
@@ -99,34 +179,35 @@ export function rangeLabel(from: string, to: string) {
 
 /** Reads ?range= / ?from=&to= (default: last 30 days). */
 export function resolveRange(params: URLSearchParams, now = new Date()): ResolvedRange {
-  let key: PresetKey | "custom" = "last_30_days";
+  const today = utcDay(now);
+  let key = "custom";
   let from: Date;
   let to: Date;
+  let label = "";
   const f = params.get("from");
   const t = params.get("to");
   if (isDay(f) && isDay(t)) {
-    key = "custom";
     from = new Date(`${f}T00:00:00Z`);
     to = new Date(`${t}T00:00:00Z`);
     if (from > to) [from, to] = [to, from];
-    const today = utcDay(now);
-    if (to > today) to = today;
-    if (from > to) from = to;
-    if ((to.getTime() - from.getTime()) / DAY + 1 > MAX_DAYS) from = addDays(to, -(MAX_DAYS - 1));
   } else {
     const raw = params.get("range") ?? "";
-    const asked = (LEGACY[raw] ?? raw) as PresetKey;
-    key = PRESETS.some((p) => p.key === asked) ? asked : "last_30_days";
-    ({ from, to } = presetDays(key, now));
+    const asked = LEGACY[raw] ?? raw;
+    const preset = presetRange(asked, now) ?? presetRange(DEFAULT_RANGE, now)!;
+    key = presetRange(asked, now) ? asked : DEFAULT_RANGE;
+    ({ from, to, label } = preset);
   }
+  if (to > today) to = today;
+  if (from > to) from = to;
+  if ((to.getTime() - from.getTime()) / DAY + 1 > MAX_DAYS) from = addDays(to, -(MAX_DAYS - 1));
+
   const labels: string[] = [];
   for (let d = from; d <= to; d = addDays(d, 1)) labels.push(iso(d));
-  const preset = PRESETS.find((p) => p.key === key);
   return {
     key,
     from: iso(from),
     to: iso(to),
-    label: preset ? preset.label : rangeLabel(iso(from), iso(to)),
+    label: key === "custom" ? rangeLabel(iso(from), iso(to)) : label,
     since: from,
     until: addDays(to, 1),
     labels,
@@ -134,8 +215,10 @@ export function resolveRange(params: URLSearchParams, now = new Date()): Resolve
   };
 }
 
-/** Ending for sentences like "No upsells …": "in the last 30 days", "yesterday", "between Nov 1 – Nov 30, 2026". */
+/** Ending for sentences like "No upsells …": "in the last 30 days", "yesterday", "on Black Friday 2025". */
 export function inRange(r: { key: string; label: string }) {
+  if (/^(black_friday|cyber_monday)_/.test(r.key)) return `on ${r.label}`;
+  if (/^q[1-4]_/.test(r.key)) return `in ${r.label}`;
   switch (r.key) {
     case "today":
     case "yesterday":

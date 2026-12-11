@@ -198,7 +198,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   return { ok: false, message: "Unknown action" };
 };
 
-type Tab = "ALL" | Status;
+type Tab = Status | "SYSTEM";
 type Row = ReturnType<typeof useLoaderData<typeof loader>>["strategies"][number];
 
 export default function Strategies() {
@@ -209,7 +209,8 @@ export default function Strategies() {
   const fetcher = useFetcher<typeof action>();
   const shopify = useAppBridge();
 
-  const tab = ((params.get("tab") || "ACTIVE").toUpperCase() as Tab) || "ACTIVE";
+  const asked = (params.get("tab") || "active").toUpperCase();
+  const tab: Tab = (["ACTIVE", "DRAFT", "ARCHIVED", "SYSTEM", "SCHEDULED"] as const).find((t) => t === asked) ?? "ACTIVE";
   const sortAsc = params.get("sort") === "asc";
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
@@ -242,14 +243,17 @@ export default function Strategies() {
     }).format(n);
 
   const counts = useMemo(() => {
-    const c: Record<Tab, number> = { ALL: strategies.length, ACTIVE: 0, DRAFT: 0, SCHEDULED: 0, ARCHIVED: 0 };
+    const c: Record<Tab, number> = { ACTIVE: 0, DRAFT: 0, SCHEDULED: 0, ARCHIVED: 0, SYSTEM: 0 };
     for (const s of strategies) c[s.status]++;
+    // Scheduled strategies are listed with the active ones.
+    c.ACTIVE += c.SCHEDULED;
     return c;
   }, [strategies]);
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const list = strategies.filter((s) => tab === "ALL" || s.status === tab).filter((s) => !q || s.name.toLowerCase().includes(q));
+    const inTab = (s: Row) => (tab === "ACTIVE" ? s.status === "ACTIVE" || s.status === "SCHEDULED" : s.status === tab);
+    const list = strategies.filter(inTab).filter((s) => !q || s.name.toLowerCase().includes(q));
     return sortAsc ? [...list].reverse() : list;
   }, [strategies, tab, query, sortAsc]);
 
@@ -277,14 +281,15 @@ export default function Strategies() {
     { label: "Views", value: kpis.views.toLocaleString(), spark: sparks.views },
   ];
   const totalShown = chart.postPurchase.reduce((n, v) => n + v, 0) + chart.checkout.reduce((n, v) => n + v, 0);
-  const TABS: Array<{ key: Tab; label: string }> = [
-    { key: "ACTIVE", label: "Active" },
-    { key: "DRAFT", label: "Drafts" },
-    { key: "SCHEDULED", label: "Scheduled" },
-    { key: "ARCHIVED", label: "Archived" },
-    { key: "ALL", label: "All" },
+  // Like the reference: Active (n) | Drafts (n) · Archived (n) · System. "Scheduled" only appears from the Schedule button.
+  const TABS: Array<{ key: Tab; label: string; count: boolean }> = [
+    { key: "ACTIVE", label: "Active", count: true },
+    { key: "DRAFT", label: "Drafts", count: true },
+    { key: "ARCHIVED", label: "Archived", count: true },
+    { key: "SYSTEM", label: "System", count: false },
+    ...(tab === "SCHEDULED" ? [{ key: "SCHEDULED" as Tab, label: "Scheduled", count: true }] : []),
   ];
-  const tabLabel = TABS.find((t) => t.key === tab)?.label ?? "All";
+  const tabLabel = TABS.find((t) => t.key === tab)?.label ?? "Active";
 
   return (
     <s-page heading="Upsell Strategies" inlineSize="large">
@@ -387,55 +392,70 @@ export default function Strategies() {
 
           {/* Strategy list */}
           <s-section padding="none">
-            <s-box padding="small">
-              <s-stack direction="inline" justifyContent="space-between" alignItems="center" gap="small">
-                <s-stack direction="inline" gap="small-400" alignItems="center">
-                  {TABS.map((t) => (
-                    <s-button
-                      key={t.key}
-                      variant={tab === t.key ? "secondary" : "tertiary"}
-                      accessibilityLabel={`${t.label}, ${counts[t.key]} strategies${tab === t.key ? ", selected" : ""}`}
+            <style>{TOOLBAR_CSS}</style>
+            <div className="st-bar">
+              <div className="st-tabs" role="tablist" aria-label="Strategy status">
+                {TABS.map((t, i) => (
+                  <span key={t.key} style={{ display: "contents" }}>
+                    <button
+                      type="button"
+                      role="tab"
+                      className="st-tab"
+                      aria-selected={tab === t.key}
                       onClick={() => {
                         setSelected([]);
                         setParam("tab", t.key === "ACTIVE" ? null : t.key.toLowerCase());
                       }}
                     >
-                      {`${t.label} (${counts[t.key]})`}
-                    </s-button>
-                  ))}
-                </s-stack>
-                <s-stack direction="inline" gap="small-200" alignItems="center">
-                  {searching ? (
-                    <s-search-field
-                      label="Search strategies"
-                      labelAccessibilityVisibility="exclusive"
-                      placeholder="Search by name"
-                      value={query}
-                      onInput={(e) => setQuery((e.currentTarget as unknown as { value: string }).value)}
-                    />
-                  ) : null}
-                  <s-button icon="search" accessibilityLabel="Search and filter" onClick={() => setSearching((v) => !v)} />
-                  <s-button
-                    icon="sort"
-                    accessibilityLabel={sortAsc ? "Sort: oldest updated first" : "Sort: last updated first"}
-                    onClick={() => setParam("sort", sortAsc ? null : "asc")}
+                      {t.count ? `${t.label} (${counts[t.key]})` : t.label}
+                    </button>
+                    {i === 0 ? <span className="st-sep" aria-hidden="true" /> : null}
+                  </span>
+                ))}
+              </div>
+              <div className="st-tools">
+                {searching ? (
+                  <s-search-field
+                    label="Search strategies"
+                    labelAccessibilityVisibility="exclusive"
+                    placeholder="Search by name"
+                    value={query}
+                    onInput={(e) => setQuery((e.currentTarget as unknown as { value: string }).value)}
                   />
-                  {selected.length ? (
-                    <>
-                      <s-button icon="menu-horizontal" accessibilityLabel="Bulk actions" commandFor="bulk-menu" />
-                      <s-menu id="bulk-menu" accessibilityLabel="Bulk actions">
-                        <s-button onClick={() => bulk({ intent: "status", status: "ACTIVE" })}>Activate</s-button>
-                        <s-button onClick={() => bulk({ intent: "status", status: "DRAFT" })}>Move to draft</s-button>
-                        <s-button onClick={() => bulk({ intent: "status", status: "ARCHIVED" })}>Archive</s-button>
-                        <s-button tone="critical" onClick={() => setConfirmDelete(selected)}>
-                          Delete
-                        </s-button>
-                      </s-menu>
-                    </>
-                  ) : null}
-                </s-stack>
-              </s-stack>
-            </s-box>
+                ) : null}
+                <button
+                  type="button"
+                  className="st-pill"
+                  aria-label="Search and filter"
+                  aria-pressed={searching}
+                  onClick={() => setSearching((v) => !v)}
+                >
+                  <s-icon type="search" />
+                  <s-icon type="filter" />
+                </button>
+                <button
+                  type="button"
+                  className="st-round"
+                  aria-label={sortAsc ? "Sort: oldest updated first" : "Sort: last updated first"}
+                  onClick={() => setParam("sort", sortAsc ? null : "asc")}
+                >
+                  <s-icon type="sort" />
+                </button>
+                {selected.length ? (
+                  <>
+                    <s-button icon="menu-horizontal" accessibilityLabel="Bulk actions" commandFor="bulk-menu" />
+                    <s-menu id="bulk-menu" accessibilityLabel="Bulk actions">
+                      <s-button onClick={() => bulk({ intent: "status", status: "ACTIVE" })}>Activate</s-button>
+                      <s-button onClick={() => bulk({ intent: "status", status: "DRAFT" })}>Move to draft</s-button>
+                      <s-button onClick={() => bulk({ intent: "status", status: "ARCHIVED" })}>Archive</s-button>
+                      <s-button tone="critical" onClick={() => setConfirmDelete(selected)}>
+                        Delete
+                      </s-button>
+                    </s-menu>
+                  </>
+                ) : null}
+              </div>
+            </div>
 
             <s-table variant="auto">
               <s-table-header-row>
@@ -478,7 +498,13 @@ export default function Strategies() {
                 <s-stack alignItems="center" gap="small-300">
                   <s-text type="strong">{query ? "No strategies match your search" : `No ${tabLabel.toLowerCase()} strategies`}</s-text>
                   <s-text color="subdued">
-                    {query ? "Try another name." : tab === "ACTIVE" ? "Nothing is live yet." : "Nothing here yet."}
+                    {query
+                      ? "Try another name."
+                      : tab === "ACTIVE"
+                        ? "Nothing is live yet."
+                        : tab === "SYSTEM"
+                          ? "Strategies Amplio runs automatically show here."
+                          : "Nothing here yet."}
                   </s-text>
                 </s-stack>
               </s-box>
@@ -512,6 +538,20 @@ export default function Strategies() {
     </s-page>
   );
 }
+
+const TOOLBAR_CSS = `
+.st-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px}
+.st-tabs{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.st-tab{all:unset;box-sizing:border-box;height:32px;padding:0 12px;display:inline-flex;align-items:center;border-radius:10px;color:#303030;font-weight:550;cursor:pointer}
+.st-tab:hover{background:#f1f1f1}
+.st-tab[aria-selected="true"]{background:#ebebeb}
+.st-sep{width:1px;height:20px;background:#e3e3e3;margin:0 4px}
+.st-tools{display:flex;align-items:center;gap:8px}
+.st-pill{all:unset;box-sizing:border-box;height:32px;padding:0 10px;display:inline-flex;align-items:center;gap:6px;border-radius:10px;background:#f1f1f1;cursor:pointer}
+.st-round{all:unset;box-sizing:border-box;width:32px;height:32px;display:grid;place-items:center;border-radius:10px;background:#f1f1f1;cursor:pointer}
+.st-pill:hover,.st-round:hover,.st-pill[aria-pressed="true"]{background:#e3e3e3}
+.st-tab:focus-visible,.st-pill:focus-visible,.st-round:focus-visible{outline:2px solid #005bd3;outline-offset:1px}
+`;
 
 function StrategyRow({
   r,
