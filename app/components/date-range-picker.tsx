@@ -64,7 +64,7 @@ function parseTyped(text: string): string | null {
 }
 
 const CSS = `
-.dp-trigger{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 10px 0 8px;border:0;border-radius:10px;background:#ebebeb;color:#303030;font:inherit;font-weight:550;cursor:pointer}
+.dp-trigger{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 10px 0 8px;border:0;border-radius:9999px;background:#ebebeb;color:#303030;font:inherit;font-weight:550;cursor:pointer}
 .dp-trigger:hover{background:#e3e3e3}
 .dp-trigger:focus-visible,.dp-item:focus-visible,.dp-day:focus-visible,.dp-btn:focus-visible,.dp-chip:focus-visible,.dp-nav:focus-visible{outline:2px solid #005bd3;outline-offset:1px}
 .dp-panel{position:absolute;top:calc(100% + 6px);left:0;z-index:520;display:flex;background:#fff;border-radius:16px;box-shadow:0 0 0 1px rgba(26,26,26,.08),0 8px 24px rgba(26,26,26,.16);overflow:hidden;max-width:calc(100vw - 32px)}
@@ -99,7 +99,7 @@ const CSS = `
 .dp-day.in{background:#f1f1f1;border-radius:0}
 .dp-day.end{background:#303030;color:#fff;font-weight:650}
 .dp-foot{display:flex;justify-content:flex-end;gap:8px;padding:12px 16px;border-top:1px solid #ebebeb}
-.dp-btn{all:unset;box-sizing:border-box;height:32px;padding:0 14px;display:inline-flex;align-items:center;border-radius:10px;background:#ebebeb;color:#303030;font-weight:550;cursor:pointer}
+.dp-btn{all:unset;box-sizing:border-box;height:32px;padding:0 14px;display:inline-flex;align-items:center;border-radius:9999px;background:#ebebeb;color:#303030;font-weight:550;cursor:pointer}
 .dp-btn:hover{background:#e3e3e3}
 .dp-btn.primary{background:#303030;color:#fff}
 .dp-btn.primary[disabled]{background:#ebebeb;color:#b5b5b5;cursor:default}

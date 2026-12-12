@@ -12,7 +12,8 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import { APP_URL } from "./config.js";
 import { reportError } from "./debug.jsx";
 
-const PAGE_SIZE = 2;
+/** Card width in the side-scrolling product row (two fit, the next one peeks in). */
+const CARD_WIDTH = "220px";
 const PENDING_RETRIES = 6;
 
 async function api(path, init = {}) {
@@ -303,7 +304,6 @@ function GridSection({ ctx }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState(null);
   const [searching, setSearching] = useState(false);
-  const [page, setPage] = useState(0);
 
   useEffect(() => {
     const term = query.trim();
@@ -335,9 +335,6 @@ function GridSection({ ctx }) {
   const offer = data.offer ?? null;
   const offerProducts = (offer?.products ?? []).map((p) => ({ ...p, offerId: offer.id, buttonText: offer.buttonText }));
   const list = (results ?? [...offerProducts, ...(data.products ?? [])]).filter((p) => !bought.has(p.id));
-  const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
-  const current = Math.min(page, pages - 1);
-  const visible = list.slice(current * PAGE_SIZE, current * PAGE_SIZE + PAGE_SIZE);
   const benefit = setting("upsell_benefit");
 
   return (
@@ -353,45 +350,23 @@ function GridSection({ ctx }) {
         label={danish() ? "Søg efter produkter" : "Search for products"}
         icon="search"
         value={query}
-        onInput={(e) => {
-          setQuery(/** @type {any} */ (e.currentTarget).value);
-          setPage(0);
-        }}
+        onInput={(e) => setQuery(/** @type {any} */ (e.currentTarget).value)}
       />
       {searching ? (
         <s-skeleton-paragraph />
       ) : list.length === 0 ? (
         <s-text color="subdued">{results ? "No products match your search." : "No products to add right now."}</s-text>
       ) : (
-        <s-grid gridTemplateColumns="1fr 1fr" gap="base">
-          {visible.map((p) => (
-            <ProductCard key={p.id} product={p} ctx={ctx} />
-          ))}
-        </s-grid>
+        // One row that scrolls sideways (like the reference), instead of pages.
+        // Shopify's overflow order is "block inline": no vertical scroll, sideways scroll.
+        <s-scroll-box overflow="hidden auto" accessibilityLabel={danish() ? "Anbefalede produkter" : "Recommended products"}>
+          <s-grid gridTemplateColumns={list.map(() => CARD_WIDTH).join(" ")} gap="base" paddingBlockEnd="small">
+            {list.map((p) => (
+              <ProductCard key={p.id} product={p} ctx={ctx} />
+            ))}
+          </s-grid>
+        </s-scroll-box>
       )}
-      {!searching && pages > 1 ? (
-        <s-stack direction="inline" gap="base" alignItems="center" justifyContent="center">
-          <s-button
-            variant="secondary"
-            accessibilityLabel="Previous products"
-            disabled={current === 0}
-            onClick={() => setPage(current - 1)}
-          >
-            <s-icon type="chevron-left" />
-          </s-button>
-          <s-text>
-            {current + 1} / {pages}
-          </s-text>
-          <s-button
-            variant="secondary"
-            accessibilityLabel="More products"
-            disabled={current >= pages - 1}
-            onClick={() => setPage(current + 1)}
-          >
-            <s-icon type="chevron-right" />
-          </s-button>
-        </s-stack>
-      ) : null}
     </s-stack>
   );
 }

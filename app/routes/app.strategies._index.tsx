@@ -9,7 +9,7 @@ import { emptyStats, offerStats } from "../models/offers.server";
 import { endTestsFor, settleTests } from "../models/split-tests.server";
 import { STATUSES, STATUS_LABEL, parsePlacements, typeLabel, type Status } from "../lib/strategies";
 import { Card, KpiCard, StatusBadge, formatMoney } from "../components/ui";
-import { MultiAreaChart, shortDate } from "../components/charts";
+import { MultiAreaChart } from "../components/charts";
 import { DateRangePicker } from "../components/date-range-picker";
 import { inRange, resolveRange } from "../lib/date-range";
 
@@ -102,8 +102,6 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     },
     chart: {
       labels,
-      // No checkout upsell exists yet, so checkout revenue is truly zero.
-      checkout: labels.map(() => 0),
       postPurchase: labels.map((l) => round(perDay.get(l)!)),
     },
     strategies: offers.map((o) => {
@@ -216,7 +214,6 @@ export default function Strategies() {
   const [searching, setSearching] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [confirmDelete, setConfirmDelete] = useState<string[]>([]);
-  const [showTable, setShowTable] = useState(false);
 
   // Open/close the delete confirmation when a delete is requested.
   useEffect(() => {
@@ -280,7 +277,7 @@ export default function Strategies() {
     { label: "Conversion Rate", value: `${kpis.conversion.toFixed(1)}%`, spark: sparks.conversion },
     { label: "Views", value: kpis.views.toLocaleString(), spark: sparks.views },
   ];
-  const totalShown = chart.postPurchase.reduce((n, v) => n + v, 0) + chart.checkout.reduce((n, v) => n + v, 0);
+  const totalShown = chart.postPurchase.reduce((n, v) => n + v, 0);
   // Like the reference: Active (n) | Drafts (n) · Archived (n) · System. "Scheduled" only appears from the Schedule button.
   const TABS: Array<{ key: Tab; label: string; count: boolean }> = [
     { key: "ACTIVE", label: "Active", count: true },
@@ -350,43 +347,11 @@ export default function Strategies() {
               </s-stack>
               <MultiAreaChart
                 labels={chart.labels}
-                series={[
-                  { key: "checkout", label: "Checkout", values: chart.checkout },
-                  { key: "post", label: "Post Purchase", values: chart.postPurchase },
-                ]}
+                series={[{ key: "post", label: "Post Purchase", values: chart.postPurchase }]}
                 format={money}
                 axisFormat={moneyAxis}
-                label={`Upsell revenue per day by placement, ${inRange(range)}`}
+                label={`Post-purchase upsell revenue per day, ${inRange(range)}`}
               />
-              <s-stack direction="inline" justifyContent="end">
-                <s-button variant="tertiary" onClick={() => setShowTable((v) => !v)}>
-                  {showTable ? "Hide table" : "Show as table"}
-                </s-button>
-              </s-stack>
-              {showTable ? (
-                <s-table variant="auto">
-                  <s-table-header-row>
-                    <s-table-header listSlot="primary">Day</s-table-header>
-                    <s-table-header format="currency">Checkout</s-table-header>
-                    <s-table-header format="currency" listSlot="secondary">
-                      Post Purchase
-                    </s-table-header>
-                  </s-table-header-row>
-                  <s-table-body>
-                    {chart.labels
-                      .map((l, i) => ({ l, c: chart.checkout[i], p: chart.postPurchase[i] }))
-                      .filter((r) => r.c || r.p)
-                      .reverse()
-                      .map((r) => (
-                        <s-table-row key={r.l}>
-                          <s-table-cell>{shortDate(r.l)}</s-table-cell>
-                          <s-table-cell>{money(r.c)}</s-table-cell>
-                          <s-table-cell>{money(r.p)}</s-table-cell>
-                        </s-table-row>
-                      ))}
-                  </s-table-body>
-                </s-table>
-              ) : null}
             </s-stack>
           </Card>
 
@@ -542,13 +507,13 @@ export default function Strategies() {
 const TOOLBAR_CSS = `
 .st-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px}
 .st-tabs{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
-.st-tab{all:unset;box-sizing:border-box;height:32px;padding:0 12px;display:inline-flex;align-items:center;border-radius:10px;color:#303030;font-weight:550;cursor:pointer}
+.st-tab{all:unset;box-sizing:border-box;height:32px;padding:0 12px;display:inline-flex;align-items:center;border-radius:9999px;color:#303030;font-weight:550;cursor:pointer}
 .st-tab:hover{background:#f1f1f1}
 .st-tab[aria-selected="true"]{background:#ebebeb}
 .st-sep{width:1px;height:20px;background:#e3e3e3;margin:0 4px}
 .st-tools{display:flex;align-items:center;gap:8px}
-.st-pill{all:unset;box-sizing:border-box;height:32px;padding:0 10px;display:inline-flex;align-items:center;gap:6px;border-radius:10px;background:#f1f1f1;cursor:pointer}
-.st-round{all:unset;box-sizing:border-box;width:32px;height:32px;display:grid;place-items:center;border-radius:10px;background:#f1f1f1;cursor:pointer}
+.st-pill{all:unset;box-sizing:border-box;height:32px;padding:0 10px;display:inline-flex;align-items:center;gap:6px;border-radius:9999px;background:#f1f1f1;cursor:pointer}
+.st-round{all:unset;box-sizing:border-box;width:32px;height:32px;display:grid;place-items:center;border-radius:9999px;background:#f1f1f1;cursor:pointer}
 .st-pill:hover,.st-round:hover,.st-pill[aria-pressed="true"]{background:#e3e3e3}
 .st-tab:focus-visible,.st-pill:focus-visible,.st-round:focus-visible{outline:2px solid #005bd3;outline-offset:1px}
 `;

@@ -7,6 +7,8 @@ import polarisVizStyles from "@shopify/polaris-viz/build/esm/styles.css?url";
 
 import { authenticate } from "../shopify.server";
 import { AMPLIO_VIZ_THEME } from "../components/theme";
+import { BLOCK_CSS } from "../components/ui";
+import { AREA_CSS } from "../components/charts";
 
 export const links = () => [{ rel: "stylesheet", href: polarisVizStyles }];
 
@@ -22,6 +24,7 @@ export default function App() {
 
   return (
     <AppProvider apiKey={apiKey}>
+      <style>{BLOCK_CSS + AREA_CSS}</style>
       <s-app-nav>
         {/* Not shown in the menu: tells Shopify the app home is /app, not / */}
         <s-link href="/app" {...{ rel: "home" }}>

@@ -209,7 +209,6 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     },
     lines: {
       revenue: series((l) => revenue.get(l)!),
-      checkout: labels.map(() => 0),
       minutes: series((l) => minutesPerDay.get(l)!),
       perEdit: series((l) => (editedPerDay.get(l)!.size ? revenue.get(l)! / editedPerDay.get(l)!.size : 0)),
       editedOrders: series((l) => editedPerDay.get(l)!.size),
@@ -451,13 +450,10 @@ export default function Analytics() {
           <Card padding={16}>
             <MultiAreaChart
               labels={labels}
-              series={[
-                { key: "checkout", label: "Checkout", values: lines.checkout },
-                { key: "post", label: "Post Purchase", values: lines.revenue },
-              ]}
+              series={[{ key: "post", label: "Post Purchase", values: lines.revenue }]}
               format={money}
               axisFormat={moneyAxis}
-              label="Upsell revenue per day: checkout and post purchase"
+              label="Post-purchase upsell revenue per day"
             />
           </Card>
 

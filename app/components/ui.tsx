@@ -31,13 +31,13 @@ export function timeAgo(iso: string | Date) {
 /** One KPI tile. Grids of these collapse to 2 columns on phones. */
 export function StatTile({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
-    <s-box padding="base" background="base" borderWidth="base" borderRadius="large-100">
+    <Card padding={16}>
       <s-stack gap="small-200">
         <s-text color="subdued">{label}</s-text>
         <s-heading>{value}</s-heading>
         {hint ? <s-text color="subdued">{hint}</s-text> : null}
       </s-stack>
-    </s-box>
+    </Card>
   );
 }
 
@@ -87,13 +87,11 @@ export function BigNumber({ children }: { children: React.ReactNode }) {
   return <s-heading accessibilityRole="none">{children}</s-heading>;
 }
 
-/** Label with a dashed underline (it has an explanation), like Shopify's analytics. */
+/** Metric label; hovering it shows the explanation (no underline, as the client asked). */
 export function DashedLabel({ id, children, note }: { id?: string; children: React.ReactNode; note?: string }) {
   return (
     <s-stack direction="inline">
-      <s-box borderStyle="none none dashed none" borderWidth="none none base none" borderColor="strong">
-        <s-text interestFor={note ? id : undefined}>{children}</s-text>
-      </s-box>
+      <s-text interestFor={note ? id : undefined}>{children}</s-text>
       {note && id ? <s-tooltip id={id}>{note}</s-tooltip> : null}
     </s-stack>
   );
@@ -122,7 +120,7 @@ export function Cell({ first = false, bottom = true, children }: { first?: boole
   );
 }
 
-/** One KPI: dashed label, period on the right, big value with an optional sparkline, hint below. */
+/** One KPI: label, period on the right, big value with an optional sparkline, hint below. */
 export function KpiCell({
   label,
   value,
@@ -165,8 +163,28 @@ export function KpiCell({
  * Card surface like Shopify Analytics: 12px corners, hairline edge and a soft
  * drop shadow. Used where a page draws its own card instead of <s-section>.
  */
-export const CARD_RADIUS = 12;
-export const CARD_SHADOW = "0 0 0 1px rgba(26, 26, 26, 0.07), 0 1px 0 0 rgba(26, 26, 26, 0.07), 0 1px 3px 0 rgba(26, 26, 26, 0.06)";
+/** Corner radius of every block, measured from Shopify Analytics (16px). */
+export const CARD_RADIUS = 16;
+/**
+ * Shadow all the way around each block, measured from Shopify Analytics screenshots:
+ * a faint 1px edge, then a soft shadow that spreads ~15px and is a little stronger below.
+ */
+export const CARD_SHADOW =
+  "0 0 0 1px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.03), 0 4px 12px rgba(0, 0, 0, 0.04), 0 8px 28px rgba(0, 0, 0, 0.025)";
+
+/**
+ * Applies the same look to Polaris' own components, app-wide (design only):
+ * - s-section blocks get our corners and shadow,
+ * - s-button CTAs are fully rounded (pill), like Shopify's,
+ * - s-text with a tooltip loses Polaris' dotted underline (its only use of --p-color-border).
+ * Polaris reads these variables inside its shadow DOM.
+ */
+export const BLOCK_CSS = [
+  `s-section{--s-section-border-radius-f4125:${CARD_RADIUS}px;--s-section-shadow-f4125:${CARD_SHADOW};--p-border-radius-container-f4125:${CARD_RADIUS}px;--p-shadow-container-f4125:${CARD_SHADOW}}`,
+  `s-button{--p-border-radius-action-f4125:9999px}`,
+  // No dotted line under metric labels that have a hover explanation; the tooltip still shows.
+  `s-text{--p-color-border-f4125:transparent}`,
+].join("");
 
 export function Card({
   children,
@@ -190,9 +208,7 @@ export function KpiCard({ label, value, spark, hint }: { label: string; value: s
     <Card padding="12px 16px" style={{ height: "100%", boxSizing: "border-box" }}>
       <s-grid gridTemplateColumns="1fr auto" gap="small" alignItems="end">
         <s-stack gap="small-400">
-          <span style={{ display: "block", width: "fit-content", borderBottom: "1px dotted #8a8a8a", paddingBottom: 1 }}>
-            <s-text type="strong">{label}</s-text>
-          </span>
+          <s-text type="strong">{label}</s-text>
           <s-text type="strong">{value}</s-text>
           {hint ? <s-text color="subdued">{hint}</s-text> : null}
         </s-stack>

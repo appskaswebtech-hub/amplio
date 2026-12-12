@@ -4,6 +4,7 @@ import { boundary } from "@shopify/shopify-app-react-router/server";
 import db from "../db.server";
 import { authenticate } from "../shopify.server";
 import type { Placement } from "../lib/strategies";
+import { Card } from "../components/ui";
 
 /**
  * Strategies → Create strategy → Templates.
@@ -203,7 +204,7 @@ export default function Templates() {
               gap="base"
             >
               {TEMPLATES.map((t) => (
-                <s-box key={t.key} border="base" borderRadius="base" overflow="hidden">
+                <Card key={t.key}>
                   <s-box background="subdued" padding="base" blockSize="180px" overflow="hidden">
                     <s-stack gap="small">
                       <s-stack direction="inline" justifyContent="end">
@@ -238,7 +239,7 @@ export default function Templates() {
                       </s-button>
                     </s-stack>
                   </s-box>
-                </s-box>
+                </Card>
               ))}
             </s-grid>
           </s-query-container>

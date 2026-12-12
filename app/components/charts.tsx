@@ -56,11 +56,34 @@ const useHydrated = () =>
     () => false,
   );
 
+/**
+ * Filled area like the client's reference: an even, light #1F44D6 fill under the line,
+ * instead of Polaris Viz's faint fading gradient. CSS `fill` overrides the SVG attribute.
+ */
+export const AREA_CSS = `.amplio-area path[mask^="url(#default-area-mask"]{fill:rgba(31,68,214,0.14);mask:none}`;
+
 /** Fixed-size box the chart fills (Polaris Viz takes its parent's size). */
-function Frame({ height, width, label, children }: { height: number; width?: number; label?: string; children: ReactNode }) {
+function Frame({
+  height,
+  width,
+  label,
+  filled = false,
+  children,
+}: {
+  height: number;
+  width?: number;
+  label?: string;
+  filled?: boolean;
+  children: ReactNode;
+}) {
   const ready = useHydrated();
   return (
-    <div style={{ height, width: width ?? "100%" }} role={label ? "img" : undefined} aria-label={label}>
+    <div
+      className={filled ? "amplio-area" : undefined}
+      style={{ height, width: width ?? "100%" }}
+      role={label ? "img" : undefined}
+      aria-label={label}
+    >
       {ready ? children : null}
     </div>
   );
@@ -84,7 +107,7 @@ export function AreaChart({
   peakLabel?: boolean;
 }) {
   return (
-    <Frame height={height}>
+    <Frame height={height} filled>
       <LineChart
         data={[
           {
@@ -140,7 +163,7 @@ export function MultiAreaChart({
   label: string;
 }) {
   return (
-    <Frame height={280}>
+    <Frame height={280} filled>
       <LineChart
         data={series.map((s, i) => ({
           name: s.label,
