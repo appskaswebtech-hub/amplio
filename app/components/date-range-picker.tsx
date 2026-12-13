@@ -3,14 +3,11 @@ import { useSearchParams } from "react-router";
 import {
   DEFAULT_RANGE,
   LAST_QUICK,
-  LAST_UNITS,
   PERIOD_TO_DATE,
   holidayYears,
   longDay,
-  parseLast,
   presetRange,
   recentQuarters,
-  type LastUnit,
 } from "../lib/date-range";
 
 /**
@@ -20,7 +17,15 @@ import {
  * two-month calendar on the right, and Cancel / Apply.
  * Writes ?range=<key> or ?from=&to= (custom).
  */
-type Mode = "today" | "yesterday" | "last" | "ptd" | "black_friday" | "cyber_monday" | "quarters" | "custom";
+type Mode =
+  | "today"
+  | "yesterday"
+  | "last"
+  | "ptd"
+  | "black_friday"
+  | "cyber_monday"
+  | "quarters"
+  | "custom";
 type Draft = { key: string; from: string; to: string };
 
 const SIDEBAR: Array<Array<{ mode: Mode; label: string }>> = [
@@ -40,10 +45,11 @@ const SIDEBAR: Array<Array<{ mode: Mode; label: string }>> = [
   [{ mode: "custom", label: "Custom range" }],
 ];
 
-const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const monthStart = (s: string) => new Date(`${s.slice(0, 7)}-01T00:00:00Z`);
-const addMonths = (d: Date, n: number) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + n, 1));
+const addMonths = (d: Date, n: number) =>
+  new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + n, 1));
 
 function modeOf(key: string): Mode {
   if (key === "today" || key === "yesterday") return key;
@@ -55,10 +61,11 @@ function modeOf(key: string): Mode {
   return "custom";
 }
 
-/** Reads "11 December 2026", "Dec 11 2026" or "2026-12-11". */
+/** Reads "December 11, 2026", "11 December 2026", "Dec 11 2026" or "2026-12-11". */
 function parseTyped(text: string): string | null {
   const t = text.trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return Number.isNaN(Date.parse(`${t}T00:00:00Z`)) ? null : t;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(t))
+    return Number.isNaN(Date.parse(`${t}T00:00:00Z`)) ? null : t;
   const ms = Date.parse(`${t} 12:00 UTC`);
   return Number.isNaN(ms) ? null : iso(new Date(ms));
 }
@@ -66,7 +73,7 @@ function parseTyped(text: string): string | null {
 const CSS = `
 .dp-trigger{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 10px 0 8px;border:0;border-radius:9999px;background:#ebebeb;color:#303030;font:inherit;font-weight:550;cursor:pointer}
 .dp-trigger:hover{background:#e3e3e3}
-.dp-trigger:focus-visible,.dp-item:focus-visible,.dp-day:focus-visible,.dp-btn:focus-visible,.dp-chip:focus-visible,.dp-nav:focus-visible{outline:2px solid #005bd3;outline-offset:1px}
+.dp-trigger:focus-visible,.dp-item:focus-visible,.dp-day:focus-visible,.dp-btn:focus-visible,.dp-nav:focus-visible{outline:2px solid #005bd3;outline-offset:1px}
 .dp-panel{position:absolute;top:calc(100% + 6px);left:0;z-index:520;display:flex;background:#fff;border-radius:16px;box-shadow:0 0 0 1px rgba(26,26,26,.08),0 8px 24px rgba(26,26,26,.16);overflow:hidden;max-width:calc(100vw - 32px)}
 .dp-side{width:200px;flex:none;background:#f7f7f7;padding:8px;border-right:1px solid #ebebeb;display:flex;flex-direction:column}
 .dp-group{display:flex;flex-direction:column;gap:2px;padding:6px 0;border-bottom:1px solid #e3e3e3}
@@ -74,23 +81,22 @@ const CSS = `
 .dp-item{all:unset;box-sizing:border-box;padding:7px 12px;border-radius:8px;color:#303030;cursor:pointer}
 .dp-item:hover{background:#efefef}
 .dp-item[aria-pressed="true"]{background:#e3e3e3;font-weight:650}
+.dp-item{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.dp-chev{display:inline-flex;visibility:hidden;color:#616161}
+.dp-item:hover .dp-chev,.dp-item:focus-visible .dp-chev{visibility:visible}
+.dp-back{justify-content:flex-start;font-weight:650;margin-bottom:2px}
 .dp-main{display:flex;flex-direction:column;min-width:0}
 .dp-body{padding:16px 16px 8px}
 .dp-fields{display:flex;align-items:center;gap:10px}
 .dp-field{flex:1;min-width:0;height:36px;padding:0 12px;border:1px solid #c9c9c9;border-radius:10px;font:inherit;color:#303030;background:#fff}
 .dp-field:focus{outline:2px solid #005bd3;outline-offset:-1px;border-color:transparent}
-.dp-sub{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:12px}
-.dp-chip{all:unset;box-sizing:border-box;padding:5px 10px;border-radius:8px;background:#f1f1f1;color:#303030;cursor:pointer}
-.dp-chip:hover{background:#e3e3e3}
-.dp-chip[aria-pressed="true"]{background:#303030;color:#fff}
-.dp-num{width:64px;height:32px;padding:0 8px;border:1px solid #c9c9c9;border-radius:8px;font:inherit}
-.dp-select{height:32px;padding:0 8px;border:1px solid #c9c9c9;border-radius:8px;font:inherit;background:#fff}
 .dp-cals{display:flex;gap:0;margin-top:12px}
 .dp-cal{padding:0 8px;width:252px}
 .dp-cal+.dp-cal{border-left:1px solid #e3e3e3}
 .dp-head{display:flex;align-items:center;justify-content:space-between;height:32px;margin-bottom:6px;font-weight:650}
 .dp-nav{all:unset;width:28px;height:28px;display:grid;place-items:center;border-radius:8px;cursor:pointer;color:#4a4a4a}
-.dp-nav:hover{background:#f1f1f1}
+.dp-nav:hover:not([disabled]){background:#f1f1f1}
+.dp-nav[disabled]{color:#c9c9c9;cursor:default}
 .dp-grid{display:grid;grid-template-columns:repeat(7,36px);row-gap:2px}
 .dp-wd{height:28px;display:grid;place-items:center;font-size:12px;color:#616161}
 .dp-day{all:unset;box-sizing:border-box;height:36px;display:grid;place-items:center;border-radius:8px;cursor:pointer;color:#303030}
@@ -103,8 +109,72 @@ const CSS = `
 .dp-btn:hover{background:#e3e3e3}
 .dp-btn.primary{background:#303030;color:#fff}
 .dp-btn.primary[disabled]{background:#ebebeb;color:#b5b5b5;cursor:default}
+.df-label{display:block;margin-bottom:4px;color:#303030}
+.df-trigger{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:8px;width:100%;min-height:32px;padding:0 10px;border:1px solid #8a8a8a;border-radius:8px;background:#fdfdfd;color:#303030;cursor:pointer}
+.df-trigger:hover{background:#fafafa;border-color:#616161}
+.df-trigger:focus-visible{outline:2px solid #005bd3;outline-offset:1px}
+.df-trigger .df-empty{color:#8a8a8a}
+.dp-cals.one .dp-cal{width:auto}
 @media (max-width:760px){.dp-panel{flex-direction:column}.dp-side{width:auto;border-right:0;border-bottom:1px solid #ebebeb}.dp-group{flex-direction:row;flex-wrap:wrap}.dp-cal+.dp-cal{display:none}}
 `;
+
+/**
+ * Popover behaviour shared by the pickers: closes on outside click or Escape, and
+ * keeps the panel inside the window (opens rightwards if it fits, else leftwards,
+ * else slides it in).
+ */
+function usePopover(
+  open: boolean,
+  setOpen: (open: boolean) => void,
+  align: "start" | "end",
+) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const place = () => {
+      const root = rootRef.current?.getBoundingClientRect();
+      const panel = panelRef.current;
+      if (!root || !panel) return;
+      const width = panel.offsetWidth;
+      const margin = 16;
+      const max = window.innerWidth - margin;
+      const prefer = align === "end" ? root.right - width : root.left;
+      const fallback = align === "end" ? root.left : root.right - width;
+      const fits = (x: number) => x >= margin && x + width <= max;
+      const x = fits(prefer)
+        ? prefer
+        : fits(fallback)
+          ? fallback
+          : Math.max(margin, Math.min(prefer, max - width));
+      panel.style.left = `${x - root.left}px`;
+      panel.style.visibility = "visible";
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [open, align]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node))
+        setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open, setOpen]);
+
+  return { rootRef, panelRef };
+}
 
 export function DateRangePicker({
   id = "date-range",
@@ -122,35 +192,14 @@ export function DateRangePicker({
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<Draft>(current);
   const [mode, setMode] = useState<Mode>(modeOf(range.key));
+  const [submenu, setSubmenu] = useState<Mode | null>(null);
   const [view, setView] = useState(() => monthStart(range.to));
   const [picking, setPicking] = useState(false);
-  const [typed, setTyped] = useState({ from: longDay(range.from), to: longDay(range.to) });
-  const last = parseLast(draft.key) ?? { n: 30, unit: "days" as LastUnit };
-  const [lastN, setLastN] = useState(String(last.n));
-  const rootRef = useRef<HTMLDivElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
-
-  // Keep the panel inside the window: open rightwards if it fits, else leftwards, else slide it in.
-  useLayoutEffect(() => {
-    if (!open) return;
-    const place = () => {
-      const root = rootRef.current?.getBoundingClientRect();
-      const panel = panelRef.current;
-      if (!root || !panel) return;
-      const width = panel.offsetWidth;
-      const margin = 16;
-      const max = window.innerWidth - margin;
-      const prefer = align === "end" ? root.right - width : root.left;
-      const fallback = align === "end" ? root.left : root.right - width;
-      const fits = (x: number) => x >= margin && x + width <= max;
-      const x = fits(prefer) ? prefer : fits(fallback) ? fallback : Math.max(margin, Math.min(prefer, max - width));
-      panel.style.left = `${x - root.left}px`;
-      panel.style.visibility = "visible";
-    };
-    place();
-    window.addEventListener("resize", place);
-    return () => window.removeEventListener("resize", place);
-  }, [open, align]);
+  const [typed, setTyped] = useState({
+    from: longDay(range.from),
+    to: longDay(range.to),
+  });
+  const { rootRef, panelRef } = usePopover(open, setOpen, align);
 
   const bfYears = useMemo(() => holidayYears("black_friday"), []);
   const cmYears = useMemo(() => holidayYears("cyber_monday"), []);
@@ -161,26 +210,9 @@ export function DateRangePicker({
     setMode(modeOf(range.key));
     setView(monthStart(range.to));
     setTyped({ from: longDay(range.from), to: longDay(range.to) });
-    setLastN(String(parseLast(range.key)?.n ?? 30));
     setPicking(false);
+    setSubmenu(null);
   };
-
-  // Close on outside click or Escape.
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
 
   const show = (d: Draft) => {
     setDraft(d);
@@ -199,15 +231,20 @@ export function DateRangePicker({
     setTyped({ from: longDay(clamp(a)), to: longDay(clamp(b)) });
   };
 
+  // Items with their own options open a submenu; the others apply straight away.
   const chooseMode = (m: Mode) => {
+    setPicking(false);
+    if (subGroups(m).length) {
+      setSubmenu(m);
+      return;
+    }
+    setMode(m);
+    if (m === "today" || m === "yesterday") pickKey(m);
+  };
+  const chooseOption = (m: Mode, key: string) => {
     setMode(m);
     setPicking(false);
-    if (m === "today" || m === "yesterday") pickKey(m);
-    else if (m === "last") pickKey(`last_${Number(lastN) || 30}_${last.unit}`);
-    else if (m === "ptd") pickKey(draft.key.endsWith("_to_date") ? draft.key : "month_to_date");
-    else if (m === "black_friday") pickKey(`black_friday_${bfYears[0]}`);
-    else if (m === "cyber_monday") pickKey(`cyber_monday_${cmYears[0]}`);
-    else if (m === "quarters") pickKey(quarters[0].key);
+    pickKey(key);
   };
 
   const clickDay = (day: string) => {
@@ -220,7 +257,30 @@ export function DateRangePicker({
     }
   };
 
-  const changed = draft.key !== current.key || draft.from !== current.from || draft.to !== current.to;
+  // Submenu options, in groups, for the sidebar items that have them (as in Shopify).
+  const subGroups = (m: Mode): Array<Array<{ key: string; label: string }>> => {
+    const opts = (list: ReadonlyArray<{ key: string; label: string }>) =>
+      list.map((o) => ({ key: o.key, label: o.label }));
+    if (m === "last")
+      return [opts(LAST_QUICK.slice(0, 4)), opts(LAST_QUICK.slice(4))];
+    if (m === "ptd") return [opts(PERIOD_TO_DATE)];
+    if (m === "quarters") return [quarters];
+    if (m === "black_friday" || m === "cyber_monday")
+      return [
+        (m === "black_friday" ? bfYears : cmYears).map((y) => ({
+          key: `${m}_${y}`,
+          label: String(y),
+        })),
+      ];
+    return [];
+  };
+  const submenuLabel =
+    SIDEBAR.flat().find((i) => i.mode === submenu)?.label ?? "";
+
+  const changed =
+    draft.key !== current.key ||
+    draft.from !== current.from ||
+    draft.to !== current.to;
   const apply = () => {
     const p = new URLSearchParams(params);
     p.delete("range");
@@ -240,7 +300,10 @@ export function DateRangePicker({
   const canNext = iso(addMonths(view, 1)) <= today;
 
   return (
-    <div ref={rootRef} style={{ position: "relative", display: "inline-block" }}>
+    <div
+      ref={rootRef}
+      style={{ position: "relative", display: "inline-block" }}
+    >
       <style>{CSS}</style>
       <button
         type="button"
@@ -259,23 +322,67 @@ export function DateRangePicker({
       </button>
 
       {open ? (
-        <div className="dp-panel" id={id} ref={panelRef} style={{ left: 0, visibility: "hidden" }} role="dialog" aria-label="Date range">
+        <div
+          className="dp-panel"
+          id={id}
+          ref={panelRef}
+          style={{ left: 0, visibility: "hidden" }}
+          role="dialog"
+          aria-label="Date range"
+        >
           <div className="dp-side">
-            {SIDEBAR.map((group, i) => (
-              <div className="dp-group" key={i}>
-                {group.map((item) => (
-                  <button
-                    type="button"
-                    key={item.mode}
-                    className="dp-item"
-                    aria-pressed={mode === item.mode}
-                    onClick={() => chooseMode(item.mode)}
-                  >
-                    {item.label}
-                  </button>
+            {submenu ? (
+              <>
+                <button
+                  type="button"
+                  className="dp-item dp-back"
+                  onClick={() => setSubmenu(null)}
+                >
+                  <s-icon type="arrow-left" />
+                  <span>{submenuLabel}</span>
+                </button>
+                {subGroups(submenu).map((group, i) => (
+                  <div className="dp-group" key={i}>
+                    {group.map((o) => (
+                      <button
+                        type="button"
+                        key={o.key}
+                        className="dp-item"
+                        aria-pressed={draft.key === o.key}
+                        onClick={() => chooseOption(submenu, o.key)}
+                      >
+                        {o.label}
+                      </button>
+                    ))}
+                  </div>
                 ))}
-              </div>
-            ))}
+              </>
+            ) : (
+              SIDEBAR.map((group, i) => (
+                <div className="dp-group" key={i}>
+                  {group.map((item) => {
+                    const hasMenu = subGroups(item.mode).length > 0;
+                    return (
+                      <button
+                        type="button"
+                        key={item.mode}
+                        className="dp-item"
+                        aria-pressed={mode === item.mode}
+                        aria-haspopup={hasMenu ? "menu" : undefined}
+                        onClick={() => chooseMode(item.mode)}
+                      >
+                        <span>{item.label}</span>
+                        {hasMenu ? (
+                          <span className="dp-chev">
+                            <s-icon type="chevron-right" size="small" />
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              ))
+            )}
           </div>
 
           <div className="dp-main">
@@ -285,90 +392,36 @@ export function DateRangePicker({
                   className="dp-field"
                   aria-label="Start date"
                   value={typed.from}
-                  onChange={(e) => setTyped((t) => ({ ...t, from: e.target.value }))}
+                  onChange={(e) =>
+                    setTyped((t) => ({ ...t, from: e.target.value }))
+                  }
                   onBlur={() => {
                     const d = parseTyped(typed.from);
                     if (d) setCustom(d, draft.to);
                     else setTyped((t) => ({ ...t, from: longDay(draft.from) }));
                   }}
-                  onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+                  onKeyDown={(e) =>
+                    e.key === "Enter" && (e.target as HTMLInputElement).blur()
+                  }
                 />
                 <s-icon type="arrow-right" />
                 <input
                   className="dp-field"
                   aria-label="End date"
                   value={typed.to}
-                  onChange={(e) => setTyped((t) => ({ ...t, to: e.target.value }))}
+                  onChange={(e) =>
+                    setTyped((t) => ({ ...t, to: e.target.value }))
+                  }
                   onBlur={() => {
                     const d = parseTyped(typed.to);
                     if (d) setCustom(draft.from, d);
                     else setTyped((t) => ({ ...t, to: longDay(draft.to) }));
                   }}
-                  onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+                  onKeyDown={(e) =>
+                    e.key === "Enter" && (e.target as HTMLInputElement).blur()
+                  }
                 />
               </div>
-
-              {mode === "last" ? (
-                <div className="dp-sub">
-                  <span>Last</span>
-                  <input
-                    className="dp-num"
-                    type="number"
-                    min={1}
-                    max={999}
-                    aria-label="Number"
-                    value={lastN}
-                    onChange={(e) => {
-                      setLastN(e.target.value);
-                      const n = Math.floor(Number(e.target.value));
-                      if (n >= 1 && n <= 999) pickKey(`last_${n}_${last.unit}`);
-                    }}
-                  />
-                  <select
-                    className="dp-select"
-                    aria-label="Unit"
-                    value={last.unit}
-                    onChange={(e) => pickKey(`last_${Number(lastN) || 30}_${e.target.value}`)}
-                  >
-                    {LAST_UNITS.map((u) => (
-                      <option key={u} value={u}>
-                        {u}
-                      </option>
-                    ))}
-                  </select>
-                  <span style={{ width: "100%" }} />
-                  {LAST_QUICK.map((q) => (
-                    <button
-                      type="button"
-                      key={q.key}
-                      className="dp-chip"
-                      aria-pressed={draft.key === q.key}
-                      onClick={() => {
-                        pickKey(q.key);
-                        const p = parseLast(q.key);
-                        if (p) setLastN(String(p.n));
-                      }}
-                    >
-                      {q.label}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-
-              {mode === "ptd" || mode === "black_friday" || mode === "cyber_monday" || mode === "quarters" ? (
-                <div className="dp-sub">
-                  {(mode === "ptd"
-                    ? PERIOD_TO_DATE.map((p) => ({ key: p.key as string, label: p.label as string }))
-                    : mode === "quarters"
-                      ? quarters
-                      : (mode === "black_friday" ? bfYears : cmYears).map((y) => ({ key: `${mode}_${y}`, label: String(y) }))
-                  ).map((o) => (
-                    <button type="button" key={o.key} className="dp-chip" aria-pressed={draft.key === o.key} onClick={() => pickKey(o.key)}>
-                      {o.label}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
 
               <div className="dp-cals">
                 {months.map((m, i) => (
@@ -377,9 +430,14 @@ export function DateRangePicker({
                     month={m}
                     from={draft.from}
                     to={draft.to}
-                    today={today}
-                    onPrev={i === 0 ? () => setView(addMonths(view, -1)) : undefined}
-                    onNext={i === 1 && canNext ? () => setView(addMonths(view, 1)) : undefined}
+                    max={today}
+                    onPrev={
+                      i === 0 ? () => setView(addMonths(view, -1)) : undefined
+                    }
+                    onNext={
+                      i === 1 ? () => setView(addMonths(view, 1)) : undefined
+                    }
+                    nextDisabled={!canNext}
                     onPick={clickDay}
                   />
                 ))}
@@ -387,10 +445,150 @@ export function DateRangePicker({
             </div>
 
             <div className="dp-foot">
-              <button type="button" className="dp-btn" onClick={() => setOpen(false)}>
+              <button
+                type="button"
+                className="dp-btn"
+                onClick={() => setOpen(false)}
+              >
                 Cancel
               </button>
-              <button type="button" className="dp-btn primary" disabled={!changed} onClick={apply}>
+              <button
+                type="button"
+                className="dp-btn primary"
+                disabled={!changed}
+                onClick={apply}
+              >
+                Apply
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Single-date field in the same style as the Analytics date picker: a field that
+ * opens a panel with a typed date, a one-month calendar and Cancel / Apply.
+ * Drop-in for <s-date-field>: value and onChange use YYYY-MM-DD ("" when empty).
+ */
+export function DateField({
+  id,
+  label,
+  labelHidden = false,
+  value,
+  onChange,
+  align = "start",
+}: {
+  id: string;
+  label: string;
+  labelHidden?: boolean;
+  value: string;
+  onChange: (value: string) => void;
+  align?: "start" | "end";
+}) {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState(value);
+  const [typed, setTyped] = useState(value ? longDay(value) : "");
+  const [view, setView] = useState(() => monthStart(value || iso(new Date())));
+  const { rootRef, panelRef } = usePopover(open, setOpen, align);
+
+  const pick = (day: string) => {
+    setDraft(day);
+    setTyped(longDay(day));
+  };
+  const apply = () => {
+    onChange(draft);
+    setOpen(false);
+  };
+
+  return (
+    <div ref={rootRef} style={{ position: "relative" }}>
+      <style>{CSS}</style>
+      {labelHidden ? null : (
+        <span className="df-label" id={`${id}-label`}>
+          {label}
+        </span>
+      )}
+      <button
+        type="button"
+        className="df-trigger"
+        aria-label={labelHidden ? label : undefined}
+        aria-labelledby={labelHidden ? undefined : `${id}-label`}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => {
+          if (!open) {
+            setDraft(value);
+            setTyped(value ? longDay(value) : "");
+            setView(monthStart(value || iso(new Date())));
+          }
+          setOpen(!open);
+        }}
+      >
+        <s-icon type="calendar" />
+        <span className={value ? undefined : "df-empty"} style={{ flex: 1 }}>
+          {value ? longDay(value) : "Select date"}
+        </span>
+        <s-icon type="chevron-down" size="small" />
+      </button>
+
+      {open ? (
+        <div
+          className="dp-panel"
+          id={id}
+          ref={panelRef}
+          style={{ left: 0, visibility: "hidden" }}
+          role="dialog"
+          aria-label={label}
+        >
+          <div className="dp-main">
+            <div className="dp-body">
+              <input
+                className="dp-field"
+                style={{ width: "100%" }}
+                aria-label={label}
+                placeholder="Select date"
+                value={typed}
+                onChange={(e) => setTyped(e.target.value)}
+                onBlur={() => {
+                  const d = parseTyped(typed);
+                  if (d) {
+                    pick(d);
+                    setView(monthStart(d));
+                  } else setTyped(draft ? longDay(draft) : "");
+                }}
+                onKeyDown={(e) =>
+                  e.key === "Enter" && (e.target as HTMLInputElement).blur()
+                }
+              />
+              <div className="dp-cals one">
+                <Month
+                  month={view}
+                  from={draft}
+                  to={draft}
+                  onPrev={() => setView(addMonths(view, -1))}
+                  onNext={() => setView(addMonths(view, 1))}
+                  onPick={pick}
+                />
+              </div>
+            </div>
+            <div className="dp-foot">
+              <button
+                type="button"
+                className="dp-btn"
+                onClick={() => setOpen(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="dp-btn primary"
+                disabled={!draft || draft === value}
+                onClick={apply}
+              >
                 Apply
               </button>
             </div>
@@ -405,29 +603,41 @@ function Month({
   month,
   from,
   to,
-  today,
+  max,
   onPrev,
   onNext,
+  nextDisabled = false,
   onPick,
 }: {
   month: Date;
   from: string;
   to: string;
-  today: string;
+  /** Days after this are disabled. */
+  max?: string;
   onPrev?: () => void;
   onNext?: () => void;
+  nextDisabled?: boolean;
   onPick: (day: string) => void;
 }) {
   const y = month.getUTCFullYear();
   const m = month.getUTCMonth();
   const days = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
-  const lead = (new Date(Date.UTC(y, m, 1)).getUTCDay() + 6) % 7; // Monday first
-  const title = month.toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+  const lead = new Date(Date.UTC(y, m, 1)).getUTCDay(); // Sunday first, like Shopify
+  const title = month.toLocaleDateString("en-US", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
   return (
     <div className="dp-cal">
       <div className="dp-head">
         {onPrev ? (
-          <button type="button" className="dp-nav" aria-label="Previous month" onClick={onPrev}>
+          <button
+            type="button"
+            className="dp-nav"
+            aria-label="Previous month"
+            onClick={onPrev}
+          >
             <s-icon type="chevron-left" />
           </button>
         ) : (
@@ -435,7 +645,13 @@ function Month({
         )}
         <span>{title}</span>
         {onNext ? (
-          <button type="button" className="dp-nav" aria-label="Next month" onClick={onNext}>
+          <button
+            type="button"
+            className="dp-nav"
+            aria-label="Next month"
+            disabled={nextDisabled}
+            onClick={onNext}
+          >
             <s-icon type="chevron-right" />
           </button>
         ) : (
@@ -460,7 +676,7 @@ function Month({
               type="button"
               key={day}
               className={`dp-day${end ? " end" : inside ? " in" : ""}`}
-              disabled={day > today}
+              disabled={max ? day > max : false}
               aria-label={longDay(day)}
               aria-pressed={end || inside}
               onClick={() => onPick(day)}

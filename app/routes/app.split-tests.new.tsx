@@ -6,6 +6,7 @@ import db from "../db.server";
 import { authenticate } from "../shopify.server";
 import { copyStrategy } from "../models/split-tests.server";
 import { METRIC_LABEL, MIN_DAYS, MIN_ORDERS_PER_GROUP, expectedDays, type Metric } from "../lib/split-test";
+import { DateField } from "../components/date-range-picker";
 
 /** Strategies → Create split test. */
 
@@ -234,7 +235,7 @@ export default function NewSplitTest() {
             <s-choice value="AUTO_DATE">Auto-apply the current leader on a date</s-choice>
           </s-choice-list>
           {winnerMode === "AUTO_DATE" ? (
-            <s-date-field label="Apply the leader on" value={winnerDate} onChange={(e) => setWinnerDate(e.currentTarget.value)} />
+            <DateField id="winner-date" label="Apply the leader on" value={winnerDate} onChange={setWinnerDate} />
           ) : null}
           <s-text color="subdued">
             {winnerMode === "MANUAL"

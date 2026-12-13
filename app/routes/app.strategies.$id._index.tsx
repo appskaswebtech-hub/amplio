@@ -45,6 +45,7 @@ import {
 } from "../lib/strategy-globals";
 import { parseExcludedProducts, type ExcludedProduct } from "../lib/edit-rules";
 import { formatMoney } from "../components/ui";
+import { DateField } from "../components/date-range-picker";
 
 /* ------------------------------------------------------------------ form */
 
@@ -1853,11 +1854,12 @@ export default function StrategyEditor() {
                         gap="small"
                         alignItems="center"
                       >
-                        <s-date-field
+                        <DateField
+                          id={`schedule-${row.date}`}
                           label={`${row.label} date`}
-                          labelAccessibilityVisibility="exclusive"
+                          labelHidden
                           value={f[row.date]}
-                          onChange={(e) => set(row.date, e.currentTarget.value)}
+                          onChange={(v) => set(row.date, v)}
                         />
                         <s-select
                           label={`${row.label} time`}

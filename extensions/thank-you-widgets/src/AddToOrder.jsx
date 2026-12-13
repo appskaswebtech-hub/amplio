@@ -446,7 +446,8 @@ function VariantSelect({ p, a }) {
 function ProductCard({ product: p, ctx }) {
   const a = useAdd(p, ctx);
   return (
-    <s-box border="base" borderRadius="base" padding="small">
+    // Equal-height cards: details fill the top, the button sits at the bottom.
+    <s-grid gridTemplateRows="1fr auto" gap="small" blockSize="100%" border="base" borderRadius="base" padding="small">
       <s-stack gap="small">
         {a.pct > 0 ? (
           <s-stack direction="inline">
@@ -463,11 +464,11 @@ function ProductCard({ product: p, ctx }) {
         <VariantSelect p={p} a={a} />
         <Stepper label={p.title} value={a.qty} min={1} max={10} onChange={a.setQty} />
         {a.error ? <s-text tone="critical">{a.error}</s-text> : null}
-        <s-button variant="primary" inlineSize="fill" loading={a.busy} onClick={a.add}>
-          {p.buttonText || (danish() ? "Tilføj til min ordre" : "Add to my order")}
-        </s-button>
       </s-stack>
-    </s-box>
+      <s-button variant="primary" inlineSize="fill" loading={a.busy} onClick={a.add}>
+        {p.buttonText || (danish() ? "Tilføj til min ordre" : "Add to my order")}
+      </s-button>
+    </s-grid>
   );
 }
 
