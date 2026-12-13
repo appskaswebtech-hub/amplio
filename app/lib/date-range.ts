@@ -205,12 +205,20 @@ export function parseLast(key: string): { n: number; unit: LastUnit } | null {
   return match ? { n: Number(match[1]), unit: match[2] as LastUnit } : null;
 }
 
+const isTime = (s: string | null): s is string =>
+  !!s && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
+const minutes = (s: string) =>
+  Number(s.slice(0, 2)) * 60 + Number(s.slice(3, 5));
+
 export type ResolvedRange = {
   /** Range key, or "custom". */
   key: string;
   from: string; // YYYY-MM-DD, inclusive
   to: string; // YYYY-MM-DD, inclusive
   label: string;
+  /** Optional start/end time of day (HH:MM, UTC); "" when the whole days count. */
+  fromTime: string;
+  toTime: string;
   /** Query filter: createdAt >= since && createdAt < until. */
   since: Date;
   until: Date;
@@ -280,13 +288,30 @@ export function resolveRange(
 
   const labels: string[] = [];
   for (let d = from; d <= to; d = addDays(d, 1)) labels.push(iso(d));
+
+  // Optional times (?ft=&tt=): start at ft on the first day, end after the tt minute on the last.
+  let since = from;
+  let until = addDays(to, 1);
+  let fromTime = "";
+  let toTime = "";
+  const ft = params.get("ft");
+  const tt = params.get("tt");
+  if (isTime(ft) && isTime(tt)) {
+    const s = new Date(from.getTime() + minutes(ft) * 60_000);
+    const u = new Date(to.getTime() + (minutes(tt) + 1) * 60_000);
+    if (s < u) {
+      [since, until, fromTime, toTime] = [s, u, ft, tt];
+    }
+  }
   return {
     key,
     from: iso(from),
     to: iso(to),
     label: key === "custom" ? rangeLabel(iso(from), iso(to)) : label,
-    since: from,
-    until: addDays(to, 1),
+    fromTime,
+    toTime,
+    since,
+    until,
     labels,
     days: labels.length,
   };

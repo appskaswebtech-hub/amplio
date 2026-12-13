@@ -85,7 +85,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     splitTests,
     days,
     currency,
-    range: { key: range.key, from: range.from, to: range.to, label: range.label },
+    range: { key: range.key, from: range.from, to: range.to, label: range.label, fromTime: range.fromTime, toTime: range.toTime },
     kpis: {
       revenue,
       avgUpsell,

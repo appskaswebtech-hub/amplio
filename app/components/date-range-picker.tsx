@@ -45,6 +45,8 @@ const SIDEBAR: Array<Array<{ mode: Mode; label: string }>> = [
   [{ mode: "custom", label: "Custom range" }],
 ];
 
+const DAY_START = "00:00";
+const DAY_END = "23:59";
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const monthStart = (s: string) => new Date(`${s.slice(0, 7)}-01T00:00:00Z`);
@@ -89,6 +91,15 @@ const CSS = `
 .dp-body{padding:16px 16px 8px}
 .dp-fields{display:flex;align-items:center;gap:10px}
 .dp-field{flex:1;min-width:0;height:36px;padding:0 12px;border:1px solid #c9c9c9;border-radius:10px;font:inherit;color:#303030;background:#fff}
+.dp-clock{all:unset;box-sizing:border-box;flex:none;width:32px;height:32px;display:grid;place-items:center;border-radius:9999px;background:#ebebeb;color:#303030;cursor:pointer}
+.dp-clock:hover{background:#e3e3e3}
+.dp-clock[aria-pressed="true"]{background:#d4d4d4}
+.dp-clock:focus-visible{outline:2px solid #005bd3;outline-offset:1px}
+.dp-clock-gap{width:32px;flex:none}
+.dp-times{margin-top:8px}
+.dp-time{display:flex;align-items:center;gap:8px;background:#f7f7f7}
+.dp-time input{all:unset;flex:1;min-width:0;font:inherit;color:#303030}
+.dp-time:focus-within{outline:2px solid #005bd3;outline-offset:-1px;border-color:transparent}
 .dp-field:focus{outline:2px solid #005bd3;outline-offset:-1px;border-color:transparent}
 .dp-cals{display:flex;gap:0;margin-top:12px}
 .dp-cal{padding:0 8px;width:252px}
@@ -182,7 +193,15 @@ export function DateRangePicker({
   align = "start",
 }: {
   id?: string;
-  range: { key: string; from: string; to: string; label: string };
+  range: {
+    key: string;
+    from: string;
+    to: string;
+    label: string;
+    /** HH:MM, or "" for whole days. */
+    fromTime?: string;
+    toTime?: string;
+  };
   /** "end" opens the panel leftwards, for a picker on the right edge. */
   align?: "start" | "end";
 }) {
@@ -199,6 +218,14 @@ export function DateRangePicker({
     from: longDay(range.from),
     to: longDay(range.to),
   });
+  // Optional times (clock button), as in Shopify: 12:00 AM → 11:59 PM by default.
+  const hasTime = !!(range.fromTime && range.toTime);
+  const currentTime = {
+    on: hasTime,
+    from: range.fromTime || DAY_START,
+    to: range.toTime || DAY_END,
+  };
+  const [time, setTime] = useState(currentTime);
   const { rootRef, panelRef } = usePopover(open, setOpen, align);
 
   const bfYears = useMemo(() => holidayYears("black_friday"), []);
@@ -212,6 +239,7 @@ export function DateRangePicker({
     setTyped({ from: longDay(range.from), to: longDay(range.to) });
     setPicking(false);
     setSubmenu(null);
+    setTime(currentTime);
   };
 
   const show = (d: Draft) => {
@@ -277,15 +305,24 @@ export function DateRangePicker({
   const submenuLabel =
     SIDEBAR.flat().find((i) => i.mode === submenu)?.label ?? "";
 
+  const timeOn = time.on && (time.from !== DAY_START || time.to !== DAY_END);
   const changed =
     draft.key !== current.key ||
     draft.from !== current.from ||
-    draft.to !== current.to;
+    draft.to !== current.to ||
+    timeOn !== hasTime ||
+    (timeOn && (time.from !== currentTime.from || time.to !== currentTime.to));
   const apply = () => {
     const p = new URLSearchParams(params);
     p.delete("range");
     p.delete("from");
     p.delete("to");
+    p.delete("ft");
+    p.delete("tt");
+    if (timeOn) {
+      p.set("ft", time.from);
+      p.set("tt", time.to);
+    }
     if (draft.key === "custom") {
       p.set("from", draft.from);
       p.set("to", draft.to);
@@ -421,7 +458,56 @@ export function DateRangePicker({
                     e.key === "Enter" && (e.target as HTMLInputElement).blur()
                   }
                 />
+                <button
+                  type="button"
+                  className="dp-clock"
+                  aria-label={time.on ? "Hide times" : "Set times"}
+                  aria-pressed={time.on}
+                  onClick={() =>
+                    setTime((t) =>
+                      t.on
+                        ? { on: false, from: DAY_START, to: DAY_END }
+                        : { ...t, on: true },
+                    )
+                  }
+                >
+                  <s-icon type="clock" />
+                </button>
               </div>
+              {time.on ? (
+                <div className="dp-fields dp-times">
+                  <label className="dp-field dp-time">
+                    <s-icon type="clock" />
+                    <input
+                      type="time"
+                      aria-label="Start time"
+                      value={time.from}
+                      onChange={(e) =>
+                        setTime((t) => ({
+                          ...t,
+                          from: e.target.value || DAY_START,
+                        }))
+                      }
+                    />
+                  </label>
+                  <s-icon type="arrow-right" />
+                  <label className="dp-field dp-time">
+                    <s-icon type="clock" />
+                    <input
+                      type="time"
+                      aria-label="End time"
+                      value={time.to}
+                      onChange={(e) =>
+                        setTime((t) => ({
+                          ...t,
+                          to: e.target.value || DAY_END,
+                        }))
+                      }
+                    />
+                  </label>
+                  <span className="dp-clock-gap" />
+                </div>
+              ) : null}
 
               <div className="dp-cals">
                 {months.map((m, i) => (

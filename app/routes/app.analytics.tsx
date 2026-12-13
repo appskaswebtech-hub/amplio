@@ -188,7 +188,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 
   return {
     days,
-    range: { key: range.key, from: range.from, to: range.to, label: range.label },
+    range: { key: range.key, from: range.from, to: range.to, label: range.label, fromTime: range.fromTime, toTime: range.toTime },
     currency: (shopData?.currencyCode as string) || "USD",
     ordersCapped: orders.capped,
     labels,

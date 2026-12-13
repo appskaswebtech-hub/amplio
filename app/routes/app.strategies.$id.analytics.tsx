@@ -61,7 +61,7 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   const aov = withTotal.length ? withTotal.reduce((a, b) => a + b, 0) / withTotal.length : 0;
 
   return {
-    range: { key: range.key, from: range.from, to: range.to, label: range.label },
+    range: { key: range.key, from: range.from, to: range.to, label: range.label, fromTime: range.fromTime, toTime: range.toTime },
     currency,
     strategy: {
       id: offer.id,
