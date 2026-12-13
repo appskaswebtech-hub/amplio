@@ -290,14 +290,13 @@ export default function Strategies() {
 
   return (
     <s-page heading="Upsell Strategies" inlineSize="large">
-      {/* Top bar, like the reference: Schedule · Split tests · Create strategy · ⋯ */}
+      {/* Top bar, like the reference: Schedule · Split tests · Create strategy */}
       <s-button slot="secondary-actions" icon="calendar" onClick={() => setParam("tab", "scheduled")}>
         Schedule
       </s-button>
       <s-button slot="secondary-actions" icon="chart-vertical" commandFor="split-tests-menu">
         Split tests
       </s-button>
-      <s-button slot="secondary-actions" icon="menu-horizontal" accessibilityLabel="More" commandFor="page-more-menu" />
       <s-button slot="primary-action" variant="primary" onClick={() => navigate("/app/strategies/templates")}>
         Create strategy
       </s-button>
@@ -309,14 +308,6 @@ export default function Strategies() {
         ))}
         <s-button icon="plus" onClick={() => navigate("/app/split-tests/new")}>
           Create split test
-        </s-button>
-      </s-menu>
-      <s-menu id="page-more-menu" accessibilityLabel="More actions">
-        <s-button icon="settings" onClick={() => navigate("/app/settings")}>
-          Settings
-        </s-button>
-        <s-button icon="chart-histogram-growth" onClick={() => navigate("/app/analytics")}>
-          Analytics
         </s-button>
       </s-menu>
 

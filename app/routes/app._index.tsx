@@ -469,14 +469,27 @@ export default function Dashboard() {
                     onClick={() => setMetric(m.key)}
                   >
                     <s-stack gap="small-200">
-                      <s-stack
-                        direction="inline"
-                        justifyContent="space-between"
+                      {/* One line in every tab (label cut with … if needed), so all four line up. */}
+                      <s-grid
+                        gridTemplateColumns="minmax(0, 1fr) auto"
                         gap="small"
+                        alignItems="center"
                       >
-                        <s-text type="strong">{m.label}</s-text>
-                        <s-text color="subdued">{range.label}</s-text>
-                      </s-stack>
+                        <span
+                          title={m.label}
+                          style={{
+                            display: "block",
+                            whiteSpace: "nowrap",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                          }}
+                        >
+                          <s-text type="strong">{m.label}</s-text>
+                        </span>
+                        <span style={{ whiteSpace: "nowrap" }}>
+                          <s-text color="subdued">{range.label}</s-text>
+                        </span>
+                      </s-grid>
                       <s-grid
                         gridTemplateColumns="auto minmax(0, 1fr)"
                         gap="base"
