@@ -507,12 +507,12 @@ export default function Strategies() {
 const TOOLBAR_CSS = `
 .st-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:8px}
 .st-tabs{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
-.st-tab{all:unset;box-sizing:border-box;height:32px;padding:0 12px;display:inline-flex;align-items:center;border-radius:9999px;color:#303030;font-weight:550;white-space:nowrap;cursor:pointer}
+.st-tab{all:unset;box-sizing:border-box;height:32px;padding:0 12px;display:inline-flex;align-items:center;border-radius:12px;color:#303030;font-weight:550;white-space:nowrap;cursor:pointer}
 .st-tab:hover{background:#f1f1f1}
 .st-tab[aria-selected="true"]{background:#ebebeb}
 .st-sep{width:1px;height:20px;background:#e3e3e3;margin:0 4px}
 .st-tools{display:flex;align-items:center;gap:8px;margin-left:auto}
-.st-pill{all:unset;box-sizing:border-box;height:32px;padding:0 10px;display:inline-flex;align-items:center;gap:6px;border-radius:9999px;background:#f1f1f1;cursor:pointer}
+.st-pill{all:unset;box-sizing:border-box;height:32px;padding:0 10px;display:inline-flex;align-items:center;gap:6px;border-radius:12px;background:#f1f1f1;cursor:pointer}
 .st-round{all:unset;box-sizing:border-box;width:32px;height:32px;display:grid;place-items:center;border-radius:9999px;background:#f1f1f1;cursor:pointer}
 .st-pill:hover,.st-round:hover,.st-pill[aria-pressed="true"]{background:#e3e3e3}
 .st-tab:focus-visible,.st-pill:focus-visible,.st-round:focus-visible{outline:2px solid #005bd3;outline-offset:1px}

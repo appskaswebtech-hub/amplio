@@ -15,7 +15,8 @@ export function formatMoney(amount: number, currency = "USD") {
   }
 }
 
-export const formatPercent = (n: number) => `${n.toFixed(n >= 10 || n === 0 ? 0 : 1)}%`;
+export const formatPercent = (n: number) =>
+  `${n.toFixed(n >= 10 || n === 0 ? 0 : 1)}%`;
 
 export function timeAgo(iso: string | Date) {
   const seconds = Math.round((Date.now() - new Date(iso).getTime()) / 1000);
@@ -29,7 +30,15 @@ export function timeAgo(iso: string | Date) {
 }
 
 /** One KPI tile. Grids of these collapse to 2 columns on phones. */
-export function StatTile({ label, value, hint }: { label: string; value: string; hint?: string }) {
+export function StatTile({
+  label,
+  value,
+  hint,
+}: {
+  label: string;
+  value: string;
+  hint?: string;
+}) {
   return (
     <Card padding={16}>
       <s-stack gap="small-200">
@@ -42,13 +51,22 @@ export function StatTile({ label, value, hint }: { label: string; value: string;
 }
 
 /** Four columns on desktop, two on tablets/phones. */
-export const KPI_COLUMNS = "@container (inline-size > 720px) 1fr 1fr 1fr 1fr, 1fr 1fr";
+export const KPI_COLUMNS =
+  "@container (inline-size > 720px) 1fr 1fr 1fr 1fr, 1fr 1fr";
 
 /** Two columns on desktop, one on phones. */
 export const TWO_COLUMNS = "@container (inline-size > 560px) 1fr 1fr, 1fr";
 
 /** Placeholder for a page that is planned but not built yet. */
-export function ComingSoon({ heading, intro, items }: { heading: string; intro: string; items: string[] }) {
+export function ComingSoon({
+  heading,
+  intro,
+  items,
+}: {
+  heading: string;
+  intro: string;
+  items: string[];
+}) {
   return (
     <s-page heading={heading}>
       <s-section>
@@ -70,13 +88,23 @@ export function ComingSoon({ heading, intro, items }: { heading: string; intro: 
 }
 
 /** Large in-page title with subtitle (and optional badge), like the reference pages. */
-export function PageTitle({ title, subtitle, badge }: { title: string; subtitle?: string; badge?: React.ReactNode }) {
+export function PageTitle({
+  title,
+  subtitle,
+  badge,
+}: {
+  title: string;
+  subtitle?: string;
+  badge?: React.ReactNode;
+}) {
   return (
     <s-stack gap="small-300">
       <s-stack direction="inline" gap="small" alignItems="center">
         {/* Shopify page-title size (20px, semibold), as in the reference. */}
         <s-heading>
-          <span style={{ fontSize: 20, lineHeight: "24px", fontWeight: 650 }}>{title}</span>
+          <span style={{ fontSize: 20, lineHeight: "24px", fontWeight: 650 }}>
+            {title}
+          </span>
         </s-heading>
         {badge}
       </s-stack>
@@ -91,7 +119,15 @@ export function BigNumber({ children }: { children: React.ReactNode }) {
 }
 
 /** Metric label; hovering it shows the explanation (no underline, as the client asked). */
-export function DashedLabel({ id, children, note }: { id?: string; children: React.ReactNode; note?: string }) {
+export function DashedLabel({
+  id,
+  children,
+  note,
+}: {
+  id?: string;
+  children: React.ReactNode;
+  note?: string;
+}) {
   return (
     <s-stack direction="inline">
       <s-text interestFor={note ? id : undefined}>{children}</s-text>
@@ -101,7 +137,13 @@ export function DashedLabel({ id, children, note }: { id?: string; children: Rea
 }
 
 /** Cells in one card, separated by thin lines (KPI strip, funnel). Columns without repeat(): the responsive syntax splits on commas. */
-export function CellGrid({ columns, children }: { columns: string; children: React.ReactNode }) {
+export function CellGrid({
+  columns,
+  children,
+}: {
+  columns: string;
+  children: React.ReactNode;
+}) {
   return (
     <s-grid gridTemplateColumns={columns} gap="none">
       {children}
@@ -110,7 +152,15 @@ export function CellGrid({ columns, children }: { columns: string; children: Rea
 }
 
 /** A cell with a line on its left (not the first one) and optionally below. */
-export function Cell({ first = false, bottom = true, children }: { first?: boolean; bottom?: boolean; children: React.ReactNode }) {
+export function Cell({
+  first = false,
+  bottom = true,
+  children,
+}: {
+  first?: boolean;
+  bottom?: boolean;
+  children: React.ReactNode;
+}) {
   return (
     <s-box
       padding="base"
@@ -142,12 +192,20 @@ export function KpiCell({
   return (
     <Cell first={first}>
       <s-stack gap="small-300">
-        <s-grid gridTemplateColumns="minmax(0, 1fr) auto" gap="small" alignItems="center">
+        <s-grid
+          gridTemplateColumns="minmax(0, 1fr) auto"
+          gap="small"
+          alignItems="center"
+        >
           <DashedLabel>{label}</DashedLabel>
           {range ? <s-text color="subdued">{range}</s-text> : null}
         </s-grid>
         {spark ? (
-          <s-grid gridTemplateColumns="auto minmax(0, 1fr)" gap="base" alignItems="center">
+          <s-grid
+            gridTemplateColumns="auto minmax(0, 1fr)"
+            gap="base"
+            alignItems="center"
+          >
             <BigNumber>{value}</BigNumber>
             <Sparkline data={spark} />
           </s-grid>
@@ -163,28 +221,29 @@ export function KpiCell({
 /* ------------------------------------------------------------ premium bits */
 
 /**
- * Card surface like Shopify Analytics: 12px corners, hairline edge and a soft
+ * Card surface like Shopify Analytics: 20px corners, hairline edge and a soft
  * drop shadow. Used where a page draws its own card instead of <s-section>.
  */
-/** Corner radius of every block, measured from Shopify Analytics (16px). */
-export const CARD_RADIUS = 16;
+/** Corner radius of every block, measured from Shopify Analytics at the same scale as ours (20px). */
+export const CARD_RADIUS = 20;
 /**
- * Shadow all the way around each block, measured from Shopify Analytics screenshots:
- * a faint 1px edge, then a soft shadow that spreads ~15px and is a little stronger below.
+ * Shadow all the way around each block, fitted to pixels of Shopify Analytics cards:
+ * a 1px edge (9% black), a tight 1px glow, and a soft shadow shifted down 3px
+ * (~7px above, ~12px at the sides, ~17px below).
  */
 export const CARD_SHADOW =
-  "0 0 0 1px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.03), 0 4px 12px rgba(0, 0, 0, 0.04), 0 8px 28px rgba(0, 0, 0, 0.025)";
+  "0 0 0 1px rgba(0, 0, 0, 0.09), 0 0 1px rgba(0, 0, 0, 0.07), 0 3px 14px rgba(0, 0, 0, 0.05)";
 
 /**
  * Applies the same look to Polaris' own components, app-wide (design only):
  * - s-section blocks get our corners and shadow,
- * - s-button CTAs are fully rounded (pill), like Shopify's,
+ * - s-button CTAs get Shopify's 12px corners (measured on its 28px buttons),
  * - s-text with a tooltip loses Polaris' dotted underline (its only use of --p-color-border).
  * Polaris reads these variables inside its shadow DOM.
  */
 export const BLOCK_CSS = [
   `s-section{--s-section-border-radius-f4125:${CARD_RADIUS}px;--s-section-shadow-f4125:${CARD_SHADOW};--p-border-radius-container-f4125:${CARD_RADIUS}px;--p-shadow-container-f4125:${CARD_SHADOW}}`,
-  `s-button{--p-border-radius-action-f4125:9999px}`,
+  `s-button{--p-border-radius-action-f4125:12px}`,
   // No dotted line under metric labels that have a hover explanation; the tooltip still shows.
   `s-text{--p-color-border-f4125:transparent}`,
 ].join("");
@@ -199,30 +258,67 @@ export function Card({
   style?: React.CSSProperties;
 }) {
   return (
-    <div style={{ background: "#fff", borderRadius: CARD_RADIUS, boxShadow: CARD_SHADOW, overflow: "hidden", padding, ...style }}>
+    <div
+      style={{
+        background: "#fff",
+        borderRadius: CARD_RADIUS,
+        boxShadow: CARD_SHADOW,
+        overflow: "hidden",
+        padding,
+        ...style,
+      }}
+    >
       {children}
     </div>
   );
 }
 
 /** Small KPI card like Shopify Analytics: label, value, sparkline on the right. */
-export function KpiCard({ label, value, spark, hint }: { label: string; value: string; spark?: number[]; hint?: string }) {
+export function KpiCard({
+  label,
+  value,
+  spark,
+  hint,
+}: {
+  label: string;
+  value: string;
+  spark?: number[];
+  hint?: string;
+}) {
   return (
-    <Card padding="12px 16px" style={{ height: "100%", boxSizing: "border-box" }}>
-      <s-grid gridTemplateColumns="minmax(0, 1fr) auto" gap="small" alignItems="end">
+    <Card
+      padding="12px 16px"
+      style={{ height: "100%", boxSizing: "border-box" }}
+    >
+      {/* Text on the left, trend centred vertically on the right. The label stays on one
+          line (full text on hover) so every card in a row lines up. */}
+      <s-grid gridTemplateColumns="minmax(0, 1fr) auto" gap="small" alignItems="center">
         <s-stack gap="small-400">
-          <s-text type="strong">{label}</s-text>
+          <span
+            title={label}
+            style={{ display: "block", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
+          >
+            <s-text type="strong">{label}</s-text>
+          </span>
           <s-text type="strong">{value}</s-text>
           {hint ? <s-text color="subdued">{hint}</s-text> : null}
         </s-stack>
-        {spark ? <Sparkline data={spark} width={90} height={28} /> : null}
+        {spark ? <Sparkline data={spark} width={90} height={36} /> : null}
       </s-grid>
     </Card>
   );
 }
 
 /** Polaris icon on a soft tinted square: the coloured anchor of a row or card. */
-export function IconTile({ icon, tone = "accent", size = "base" }: { icon: string; tone?: TileTone; size?: "base" | "large" }) {
+export function IconTile({
+  icon,
+  tone = "accent",
+  size = "base",
+}: {
+  icon: string;
+  tone?: TileTone;
+  size?: "base" | "large";
+}) {
   const box = size === "large" ? 44 : 36;
   return (
     <div
@@ -238,7 +334,10 @@ export function IconTile({ icon, tone = "accent", size = "base" }: { icon: strin
       }}
     >
       {/* Icons have no "accent" tone: the tint carries the brand, the glyph stays ink. */}
-      <s-icon type={icon as "apps"} tone={tone === "accent" ? undefined : tone} />
+      <s-icon
+        type={icon as "apps"}
+        tone={tone === "accent" ? undefined : tone}
+      />
     </div>
   );
 }
@@ -253,7 +352,13 @@ const STATUS_STYLE = {
 } as const;
 
 /** Status with tone + icon (never colour alone). */
-export function StatusBadge({ status, label }: { status: keyof typeof STATUS_STYLE; label?: string }) {
+export function StatusBadge({
+  status,
+  label,
+}: {
+  status: keyof typeof STATUS_STYLE;
+  label?: string;
+}) {
   const s = STATUS_STYLE[status] ?? STATUS_STYLE.DRAFT;
   return (
     <s-badge tone={s.tone} icon={s.icon}>
@@ -263,7 +368,17 @@ export function StatusBadge({ status, label }: { status: keyof typeof STATUS_STY
 }
 
 /** Friendly empty state: tinted icon, a line of context and an optional action. */
-export function EmptyState({ icon, heading, text, action }: { icon: string; heading: string; text?: string; action?: React.ReactNode }) {
+export function EmptyState({
+  icon,
+  heading,
+  text,
+  action,
+}: {
+  icon: string;
+  heading: string;
+  text?: string;
+  action?: React.ReactNode;
+}) {
   return (
     <s-box padding="large-200">
       <s-stack alignItems="center" gap="small">
@@ -304,8 +419,16 @@ export function Hero({
     >
       {/* Icon + text, with the actions beside them on wide screens and below on phones. */}
       <s-query-container>
-        <s-grid gridTemplateColumns="@container (inline-size > 640px) 1fr auto, 1fr" gap="base" alignItems="center">
-          <s-grid gridTemplateColumns="auto minmax(0, 1fr)" gap="base" alignItems="center">
+        <s-grid
+          gridTemplateColumns="@container (inline-size > 640px) 1fr auto, 1fr"
+          gap="base"
+          alignItems="center"
+        >
+          <s-grid
+            gridTemplateColumns="auto minmax(0, 1fr)"
+            gap="base"
+            alignItems="center"
+          >
             <div
               aria-hidden="true"
               style={{
@@ -318,7 +441,9 @@ export function Hero({
                 boxShadow: "0 6px 16px rgba(91, 75, 230, 0.25)",
               }}
             >
-              <span style={{ filter: "brightness(0) invert(1)", display: "grid" }}>
+              <span
+                style={{ filter: "brightness(0) invert(1)", display: "grid" }}
+              >
                 <s-icon type={icon as "apps"} />
               </span>
             </div>
@@ -331,7 +456,12 @@ export function Hero({
             </s-stack>
           </s-grid>
           {actions ? (
-            <s-stack direction="inline" gap="small" alignItems="center" justifyContent="end">
+            <s-stack
+              direction="inline"
+              gap="small"
+              alignItems="center"
+              justifyContent="end"
+            >
               {actions}
             </s-stack>
           ) : null}

@@ -1,12 +1,23 @@
 import { useState } from "react";
-import type { ActionFunctionArgs, HeadersFunction, LoaderFunctionArgs } from "react-router";
+import type {
+  ActionFunctionArgs,
+  HeadersFunction,
+  LoaderFunctionArgs,
+} from "react-router";
 import { useFetcher, useLoaderData, useNavigation } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import db from "../db.server";
 import { authenticate } from "../shopify.server";
 import { getSettings, updateSettings } from "../models/settings.server";
 import { parseSupportCosts, type EditTypeKey } from "../lib/support-costs";
-import { BigNumber, Card, EmptyState, Hero, IconTile, formatMoney } from "../components/ui";
+import {
+  BigNumber,
+  Card,
+  EmptyState,
+  IconTile,
+  PageTitle,
+  formatMoney,
+} from "../components/ui";
 import { DateRangePicker } from "../components/date-range-picker";
 import { inRange, resolveRange } from "../lib/date-range";
 import { AreaChart, Sparkline, shortDate } from "../components/charts";
@@ -18,7 +29,16 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const range = resolveRange(new URL(request.url).searchParams);
   const { since, until } = range;
 
-  const [settings, accepts, edits, activeOffers, offerCount, editCount, viewCount, shopRes] = await Promise.all([
+  const [
+    settings,
+    accepts,
+    edits,
+    activeOffers,
+    offerCount,
+    editCount,
+    viewCount,
+    shopRes,
+  ] = await Promise.all([
     getSettings(shop),
     db.offerEvent.findMany({
       where: { shop, type: "ACCEPT", createdAt: { gte: since, lt: until } },
@@ -43,7 +63,10 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const revenue = new Map(dayKeys.map((k) => [k, 0]));
   const editsPerDay = new Map(dayKeys.map((k) => [k, 0]));
   // Minutes saved per edit type (Settings → Analytics); types switched off count 0.
-  const costs = parseSupportCosts(settings.supportCosts, settings.supportCostPerEdit);
+  const costs = parseSupportCosts(
+    settings.supportCosts,
+    settings.supportCostPerEdit,
+  );
   const minutesFor = (action: string) => {
     const t = costs.types[action as EditTypeKey];
     return t?.on ? t.minutes : 0;
@@ -69,7 +92,9 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     label: k,
     revenue: round(revenue.get(k)!),
     minutes: minutesPerDay.get(k)!,
-    perEdit: ordersPerDay.get(k)!.size ? round(revenue.get(k)! / ordersPerDay.get(k)!.size) : 0,
+    perEdit: ordersPerDay.get(k)!.size
+      ? round(revenue.get(k)! / ordersPerDay.get(k)!.size)
+      : 0,
     edits: editsPerDay.get(k)!,
   }));
 
@@ -145,7 +170,14 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     });
 
   return {
-    range: { key: range.key, from: range.from, to: range.to, label: range.label, fromTime: range.fromTime, toTime: range.toTime },
+    range: {
+      key: range.key,
+      from: range.from,
+      to: range.to,
+      label: range.label,
+      fromTime: range.fromTime,
+      toTime: range.toTime,
+    },
     currency: (shopData?.currencyCode as string) || "USD",
     trackingUrl: `https://${host}/apps/track`,
     totals: {
@@ -212,7 +244,16 @@ function formatDuration(minutes: number) {
 type MetricKey = "revenue" | "minutes" | "perEdit" | "edits";
 
 export default function Dashboard() {
-  const { range, currency, trackingUrl, totals, series, steps, alerts, welcomeDismissed } = useLoaderData<typeof loader>();
+  const {
+    range,
+    currency,
+    trackingUrl,
+    totals,
+    series,
+    steps,
+    alerts,
+    welcomeDismissed,
+  } = useLoaderData<typeof loader>();
   const navigation = useNavigation();
   const fetcher = useFetcher<typeof action>();
   const [metric, setMetric] = useState<MetricKey>("revenue");
@@ -275,7 +316,9 @@ export default function Dashboard() {
   const points = series.map((s) => ({ label: s.label, value: s[metric] }));
   const hasData = points.some((p) => p.value > 0);
 
-  const dismissed = fetcher.formData ? fetcher.formData.get("intent") === "dismiss" : welcomeDismissed;
+  const dismissed = fetcher.formData
+    ? fetcher.formData.get("intent") === "dismiss"
+    : welcomeDismissed;
   const done = steps.filter((s) => s.done).length;
   const warnings = alerts.filter((a) => a.tone === "warning").length;
   const infos = alerts.length - warnings;
@@ -289,34 +332,49 @@ export default function Dashboard() {
     href.startsWith("/")
       ? {}
       : {
-          target: href.startsWith("shopify:") ? ("_top" as const) : ("_blank" as const),
+          target: href.startsWith("shopify:")
+            ? ("_top" as const)
+            : ("_blank" as const),
         };
 
   return (
     <s-page inlineSize="base">
       <s-stack gap="large">
-        {/* Header */}
-        <Hero
-          icon="chart-line"
-          title="Welcome to Amplio"
-          subtitle="Earn revenue as customers edit their order self-service."
-          actions={
-            <>
-              {navigation.state === "loading" ? <s-spinner size="base" accessibilityLabel="Loading" /> : null}
-              <DateRangePicker id="home-range" range={range} align="end" />
-            </>
-          }
-        />
+        {/* Header: plain title + subtitle, date button on the right (as in the reference) */}
+        <s-stack
+          direction="inline"
+          justifyContent="space-between"
+          alignItems="center"
+          gap="base"
+        >
+          <PageTitle
+            title="Welcome to Amplio"
+            subtitle="Earn revenue as customers edit their order self-service."
+          />
+          <s-stack direction="inline" gap="small" alignItems="center">
+            {navigation.state === "loading" ? (
+              <s-spinner size="base" accessibilityLabel="Loading" />
+            ) : null}
+            <DateRangePicker id="home-range" range={range} align="end" />
+          </s-stack>
+        </s-stack>
 
         {/* Awaiting action */}
         <s-stack gap="small">
-          <s-stack direction="inline" justifyContent="space-between" alignItems="center">
+          <s-stack
+            direction="inline"
+            justifyContent="space-between"
+            alignItems="center"
+          >
             <s-stack direction="inline" gap="small" alignItems="center">
               <s-icon type="archive" />
               <s-text>Awaiting Action</s-text>
             </s-stack>
             {alerts.length ? (
-              <s-button variant="tertiary" onClick={() => setShowAlerts((v) => !v)}>
+              <s-button
+                variant="tertiary"
+                onClick={() => setShowAlerts((v) => !v)}
+              >
                 {showAlerts ? "Hide alerts" : "All alerts"}
               </s-button>
             ) : null}
@@ -324,10 +382,21 @@ export default function Dashboard() {
           <Card>
             {alerts.length ? (
               <s-stack gap="none">
-                <s-clickable padding="base" onClick={() => setShowAlerts((v) => !v)} accessibilityLabel={alertSummary}>
-                  <s-stack direction="inline" justifyContent="space-between" alignItems="center">
+                <s-clickable
+                  padding="base"
+                  onClick={() => setShowAlerts((v) => !v)}
+                  accessibilityLabel={alertSummary}
+                >
+                  <s-stack
+                    direction="inline"
+                    justifyContent="space-between"
+                    alignItems="center"
+                  >
                     <s-stack direction="inline" gap="base" alignItems="center">
-                      <IconTile icon={warnings ? "alert-triangle" : "info"} tone={warnings ? "warning" : "info"} />
+                      <IconTile
+                        icon={warnings ? "alert-triangle" : "info"}
+                        tone={warnings ? "warning" : "info"}
+                      />
                       <s-text type="strong">{alertSummary}</s-text>
                     </s-stack>
                     <s-icon type={showAlerts ? "chevron-up" : "arrow-right"} />
@@ -337,14 +406,30 @@ export default function Dashboard() {
                   ? alerts.map((a) => (
                       <s-stack key={a.title} gap="none">
                         <s-divider />
-                        <s-clickable href={a.href} {...external(a.href)} padding="base" accessibilityLabel={a.title}>
-                          <s-grid gridTemplateColumns="auto minmax(0, 1fr) auto" gap="base" alignItems="center">
-                            <IconTile icon={a.tone === "warning" ? "alert-triangle" : "info"} tone={a.tone} />
+                        <s-clickable
+                          href={a.href}
+                          {...external(a.href)}
+                          padding="base"
+                          accessibilityLabel={a.title}
+                        >
+                          <s-grid
+                            gridTemplateColumns="auto minmax(0, 1fr) auto"
+                            gap="base"
+                            alignItems="center"
+                          >
+                            <IconTile
+                              icon={
+                                a.tone === "warning" ? "alert-triangle" : "info"
+                              }
+                              tone={a.tone}
+                            />
                             <s-stack gap="none">
                               <s-text type="strong">{a.title}</s-text>
                               <s-text color="subdued">{a.text}</s-text>
                             </s-stack>
-                            <s-badge tone={a.tone}>{a.tone === "warning" ? "Warning" : "Info"}</s-badge>
+                            <s-badge tone={a.tone}>
+                              {a.tone === "warning" ? "Warning" : "Info"}
+                            </s-badge>
                           </s-grid>
                         </s-clickable>
                       </s-stack>
@@ -356,8 +441,8 @@ export default function Dashboard() {
                 <s-stack direction="inline" gap="base" alignItems="center">
                   <IconTile icon="check-circle" tone="success" />
                   <s-stack gap="none">
-                    <s-text type="strong">You&apos;re all set</s-text>
-                    <s-text color="subdued">Nothing needs your attention.</s-text>
+                    <s-text type="strong">You&apos;re all caught up</s-text>
+                    <s-text color="subdued">No orders need attention.</s-text>
                   </s-stack>
                 </s-stack>
               </s-box>
@@ -369,7 +454,10 @@ export default function Dashboard() {
         <Card>
           <s-query-container>
             <s-box padding="small">
-              <s-grid gridTemplateColumns="@container (inline-size > 760px) 1fr 1fr 1fr 1fr, 1fr 1fr" gap="small">
+              <s-grid
+                gridTemplateColumns="@container (inline-size > 760px) 1fr 1fr 1fr 1fr, 1fr 1fr"
+                gap="small"
+              >
                 {metrics.map((m) => (
                   <s-clickable
                     key={m.key}
@@ -381,11 +469,19 @@ export default function Dashboard() {
                     onClick={() => setMetric(m.key)}
                   >
                     <s-stack gap="small-200">
-                      <s-stack direction="inline" justifyContent="space-between" gap="small">
+                      <s-stack
+                        direction="inline"
+                        justifyContent="space-between"
+                        gap="small"
+                      >
                         <s-text type="strong">{m.label}</s-text>
                         <s-text color="subdued">{range.label}</s-text>
                       </s-stack>
-                      <s-grid gridTemplateColumns="auto minmax(0, 1fr)" gap="base" alignItems="center">
+                      <s-grid
+                        gridTemplateColumns="auto minmax(0, 1fr)"
+                        gap="base"
+                        alignItems="center"
+                      >
                         <BigNumber>{m.value}</BigNumber>
                         <Sparkline data={series.map((s) => s[m.key])} />
                       </s-grid>
@@ -399,10 +495,23 @@ export default function Dashboard() {
           <s-box padding="base">
             {hasData ? (
               <s-stack gap="small">
-                <AreaChart data={points} format={current.format} axisFormat={current.axis} label={`${current.label}, ${inRange(range)}`} />
-                <s-stack direction="inline" justifyContent="space-between" alignItems="center" gap="base">
+                <AreaChart
+                  data={points}
+                  format={current.format}
+                  axisFormat={current.axis}
+                  label={`${current.label}, ${inRange(range)}`}
+                />
+                <s-stack
+                  direction="inline"
+                  justifyContent="space-between"
+                  alignItems="center"
+                  gap="base"
+                >
                   <s-text color="subdued">{current.note}</s-text>
-                  <s-button variant="tertiary" onClick={() => setShowTable((v) => !v)}>
+                  <s-button
+                    variant="tertiary"
+                    onClick={() => setShowTable((v) => !v)}
+                  >
                     {showTable ? "Hide table" : "Show as table"}
                   </s-button>
                 </s-stack>
@@ -421,7 +530,9 @@ export default function Dashboard() {
                         .map((p) => (
                           <s-table-row key={p.label}>
                             <s-table-cell>{shortDate(p.label)}</s-table-cell>
-                            <s-table-cell>{current.format(p.value)}</s-table-cell>
+                            <s-table-cell>
+                              {current.format(p.value)}
+                            </s-table-cell>
                           </s-table-row>
                         ))}
                     </s-table-body>
@@ -440,96 +551,170 @@ export default function Dashboard() {
 
         {/* Welcome / setup guide */}
         {dismissed ? null : (
-          <s-section>
-            <s-stack gap="base">
-              <s-stack direction="inline" justifyContent="space-between" alignItems="start" gap="base">
-                <s-heading>Eliminate support tickets and upsell product with the Amplio app.</s-heading>
-                <s-stack direction="inline" gap="none">
-                  <s-button variant="tertiary" icon="menu-horizontal" accessibilityLabel="More actions" commandFor="guide-menu" />
-                  <s-menu id="guide-menu" accessibilityLabel="Setup guide actions">
-                    <s-button onClick={() => setShowSteps((v) => !v)}>{showSteps ? "Hide steps" : "Show steps"}</s-button>
-                    <s-button onClick={() => fetcher.submit({ intent: "dismiss" }, { method: "post" })}>Dismiss guide</s-button>
-                  </s-menu>
+          <Card>
+            <s-box padding="base">
+              <s-stack gap="base">
+                <s-stack
+                  direction="inline"
+                  justifyContent="space-between"
+                  alignItems="start"
+                  gap="base"
+                >
+                  <s-heading>
+                    Eliminate support tickets and upsell product with the Amplio
+                    app.
+                  </s-heading>
+                  <s-stack direction="inline" gap="none">
+                    <s-button
+                      variant="tertiary"
+                      icon="menu-horizontal"
+                      accessibilityLabel="More actions"
+                      commandFor="guide-menu"
+                    />
+                    <s-menu
+                      id="guide-menu"
+                      accessibilityLabel="Setup guide actions"
+                    >
+                      <s-button onClick={() => setShowSteps((v) => !v)}>
+                        {showSteps ? "Hide steps" : "Show steps"}
+                      </s-button>
+                      <s-button
+                        onClick={() =>
+                          fetcher.submit(
+                            { intent: "dismiss" },
+                            { method: "post" },
+                          )
+                        }
+                      >
+                        Dismiss guide
+                      </s-button>
+                    </s-menu>
+                    <s-button
+                      variant="tertiary"
+                      icon="x"
+                      accessibilityLabel="Dismiss guide"
+                      onClick={() =>
+                        fetcher.submit(
+                          { intent: "dismiss" },
+                          { method: "post" },
+                        )
+                      }
+                    />
+                  </s-stack>
+                </s-stack>
+                <s-paragraph>
+                  Amplio lets your customers edit their orders after checkout -
+                  update shipping addresses, change contact info, add products
+                  via upsells, and apply discount codes. Every self-service edit
+                  means fewer support tickets and more revenue for your store.
+                </s-paragraph>
+
+                <s-stack gap="small">
+                  <s-text type="strong">Quick links</s-text>
+                  <s-stack direction="inline" gap="small">
+                    <s-button icon="settings" href="/app/settings">
+                      Settings
+                    </s-button>
+                    <s-button icon="apps" href="/app/app-blocks">
+                      Editing modules
+                    </s-button>
+                    <s-button href="/app/strategies">Create an upsell</s-button>
+                  </s-stack>
+                </s-stack>
+
+                <s-stack
+                  direction="inline"
+                  justifyContent="space-between"
+                  alignItems="center"
+                  gap="base"
+                >
+                  <s-stack direction="inline" alignItems="center" gap="small">
+                    <ProgressBar value={done} max={steps.length} />
+                    <s-badge
+                      tone={done === steps.length ? "success" : undefined}
+                      icon={done === steps.length ? "check" : undefined}
+                    >
+                      {done} of {steps.length} completed
+                    </s-badge>
+                  </s-stack>
                   <s-button
                     variant="tertiary"
-                    icon="x"
-                    accessibilityLabel="Dismiss guide"
-                    onClick={() => fetcher.submit({ intent: "dismiss" }, { method: "post" })}
-                  />
-                </s-stack>
-              </s-stack>
-              <s-paragraph>
-                Amplio lets your customers edit their orders after checkout - update shipping addresses, change contact info, add products
-                via upsells, and apply discount codes. Every self-service edit means fewer support tickets and more revenue for your store.
-              </s-paragraph>
-
-              <s-stack gap="small">
-                <s-text type="strong">Quick links</s-text>
-                <s-stack direction="inline" gap="small">
-                  <s-button icon="settings" href="/app/settings">
-                    Settings
+                    icon={showSteps ? "chevron-up" : "chevron-down"}
+                    onClick={() => setShowSteps((v) => !v)}
+                  >
+                    {showSteps ? "Hide steps" : "Show steps"}
                   </s-button>
-                  <s-button icon="apps" href="/app/app-blocks">
-                    Editing modules
-                  </s-button>
-                  <s-button href="/app/strategies">Create an upsell</s-button>
                 </s-stack>
-              </s-stack>
 
-              <s-stack direction="inline" justifyContent="space-between" alignItems="center" gap="base">
-                <s-stack direction="inline" alignItems="center" gap="small">
-                  <ProgressBar value={done} max={steps.length} />
-                  <s-badge tone={done === steps.length ? "success" : undefined} icon={done === steps.length ? "check" : undefined}>
-                    {done} of {steps.length} completed
-                  </s-badge>
-                </s-stack>
-                <s-button variant="tertiary" icon={showSteps ? "chevron-up" : "chevron-down"} onClick={() => setShowSteps((v) => !v)}>
-                  {showSteps ? "Hide steps" : "Show steps"}
-                </s-button>
+                {showSteps ? (
+                  <s-stack gap="small-300">
+                    {steps.map((s) => (
+                      <s-clickable
+                        key={s.title}
+                        href={s.href}
+                        {...external(s.href)}
+                        padding="small"
+                        borderRadius="base"
+                        background="subdued"
+                        accessibilityLabel={s.title}
+                      >
+                        <s-grid
+                          gridTemplateColumns="auto minmax(0, 1fr) auto"
+                          gap="base"
+                          alignItems="center"
+                        >
+                          <s-icon
+                            type={
+                              s.done ? "check-circle-filled" : "circle-dashed"
+                            }
+                            tone={s.done ? "success" : "neutral"}
+                          />
+                          <s-text color={s.done ? "subdued" : undefined}>
+                            {s.title}
+                          </s-text>
+                          {s.done ? (
+                            <s-badge tone="success">Done</s-badge>
+                          ) : (
+                            <s-icon type="chevron-right" tone="neutral" />
+                          )}
+                        </s-grid>
+                      </s-clickable>
+                    ))}
+                  </s-stack>
+                ) : null}
               </s-stack>
-
-              {showSteps ? (
-                <s-stack gap="small-300">
-                  {steps.map((s) => (
-                    <s-clickable
-                      key={s.title}
-                      href={s.href}
-                      {...external(s.href)}
-                      padding="small"
-                      borderRadius="base"
-                      background="subdued"
-                      accessibilityLabel={s.title}
-                    >
-                      <s-grid gridTemplateColumns="auto minmax(0, 1fr) auto" gap="base" alignItems="center">
-                        <s-icon type={s.done ? "check-circle-filled" : "circle-dashed"} tone={s.done ? "success" : "neutral"} />
-                        <s-text color={s.done ? "subdued" : undefined}>{s.title}</s-text>
-                        {s.done ? <s-badge tone="success">Done</s-badge> : <s-icon type="chevron-right" tone="neutral" />}
-                      </s-grid>
-                    </s-clickable>
-                  ))}
-                </s-stack>
-              ) : null}
-            </s-stack>
-          </s-section>
+            </s-box>
+          </Card>
         )}
 
         {/* Tracking page */}
         <Card>
           <s-clickable href={trackingUrl} target="_blank" padding="base">
-            <s-grid gridTemplateColumns="auto minmax(0, 1fr) auto" gap="base" alignItems="center">
+            <s-grid
+              gridTemplateColumns="auto minmax(0, 1fr) auto"
+              gap="base"
+              alignItems="center"
+            >
               <IconTile icon="delivery" tone="info" />
               <s-stack gap="none">
                 <s-text type="strong">Status Page</s-text>
-                <s-text color="subdued">Your public order tracking page.</s-text>
+                <s-text color="subdued">
+                  Your public order tracking page.
+                </s-text>
               </s-stack>
-              <s-icon type="external" />
+              <s-icon type="arrow-right" />
             </s-grid>
           </s-clickable>
         </Card>
 
         {dismissed ? (
           <s-stack alignItems="center">
-            <s-button variant="tertiary" onClick={() => fetcher.submit({ intent: "show" }, { method: "post" })}>
+            <s-button
+              variant="tertiary"
+              onClick={() =>
+                fetcher.submit({ intent: "show" }, { method: "post" })
+              }
+            >
               Show setup guide
             </s-button>
           </s-stack>
