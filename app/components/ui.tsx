@@ -74,7 +74,10 @@ export function PageTitle({ title, subtitle, badge }: { title: string; subtitle?
   return (
     <s-stack gap="small-300">
       <s-stack direction="inline" gap="small" alignItems="center">
-        <s-heading>{title}</s-heading>
+        {/* Shopify page-title size (20px, semibold), as in the reference. */}
+        <s-heading>
+          <span style={{ fontSize: 20, lineHeight: "24px", fontWeight: 650 }}>{title}</span>
+        </s-heading>
         {badge}
       </s-stack>
       {subtitle ? <s-text color="subdued">{subtitle}</s-text> : null}
