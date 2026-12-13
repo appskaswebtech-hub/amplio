@@ -335,7 +335,7 @@ function ChartCard({
   return (
     <s-section>
       <s-stack gap="small">
-        <s-grid gridTemplateColumns="1fr auto" gap="base" alignItems="start">
+        <s-grid gridTemplateColumns="minmax(0, 1fr) auto" gap="base" alignItems="start">
           <CardTitle id={id} title={title} note={note} />
           <s-stack gap="none" alignItems="end">
             <BigNumber>{value}</BigNumber>
@@ -374,7 +374,7 @@ function EmptyCard({
   return (
     <s-section>
       <s-stack gap="small-300">
-        <s-grid gridTemplateColumns="1fr auto" gap="base">
+        <s-grid gridTemplateColumns="minmax(0, 1fr) auto" gap="base">
           <DashedLabel>{title}</DashedLabel>
           {value !== undefined ? <s-text color="subdued">{value}</s-text> : null}
         </s-grid>
@@ -541,7 +541,7 @@ export default function Analytics() {
               />
               <s-section>
                 <s-stack gap="small">
-                  <s-grid gridTemplateColumns="1fr auto" gap="base" alignItems="center">
+                  <s-grid gridTemplateColumns="minmax(0, 1fr) auto" gap="base" alignItems="center">
                     <DashedLabel>Top Upsell Products</DashedLabel>
                     <s-button href="/app/strategies">View all</s-button>
                   </s-grid>

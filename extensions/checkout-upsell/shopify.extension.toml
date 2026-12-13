@@ -14,6 +14,16 @@ type = "ui_extension"
 module = "./src/Checkout.jsx"
 target = "purchase.checkout.block.render"
 
+# Checkbox Upsell: under the cart lines in the order summary.
+[[extensions.targeting]]
+module = "./src/Checkbox.jsx"
+target = "purchase.checkout.cart-line-list.render-after"
+
+# Free Shipping Upsell: in the order summary, above the discount field.
+[[extensions.targeting]]
+module = "./src/FreeShipping.jsx"
+target = "purchase.checkout.reductions.render-before"
+
 [extensions.capabilities]
 api_access = true
 # Needed to call the Amplio backend (Partner Dashboard → API access → Allow network access).

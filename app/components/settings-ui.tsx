@@ -73,7 +73,7 @@ export function SettingsRow({
   kind?: "link" | "edit" | "static";
 }) {
   const body = (
-    <s-grid gridTemplateColumns="auto 1fr auto" gap="base" alignItems="center">
+    <s-grid gridTemplateColumns="auto minmax(0, 1fr) auto" gap="base" alignItems="center">
       <IconTile icon={icon} />
       <s-stack gap="none">
         <s-text type="strong">{title}</s-text>

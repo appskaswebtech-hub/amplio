@@ -1,19 +1,41 @@
 import db from "../db.server";
-import { isLive, matchStrategy, resolveDiscount, type PurchaseContext } from "../models/offers.server";
+import {
+  isLive,
+  matchStrategy,
+  resolveDiscount,
+  type PurchaseContext,
+} from "../models/offers.server";
 import { parseModules } from "./strategy-config";
+import { placementFilter, type Placement } from "./strategies";
+import { parseFreeShipping, thresholdFor } from "./free-shipping";
 import { loadUpsellProducts } from "./thank-you-upsell.server";
 import type { CustomerOrder } from "./order-edit.server";
 
-export type StrategyPlacement = "THANK_YOU" | "ORDER_STATUS" | "CHECKOUT";
+export type StrategyPlacement = Exclude<Placement, "POST_PURCHASE">;
 
 /**
  * The upsell strategy for a placement (Strategies → Placement): its texts and
  * products, each with the discount it gets. Null when no strategy applies.
  */
-export async function strategyOfferFor(shop: string, ctx: PurchaseContext, placement: StrategyPlacement) {
+export async function strategyOfferFor(
+  shop: string,
+  ctx: PurchaseContext,
+  placement: StrategyPlacement,
+) {
   const found = await matchStrategy(shop, ctx, placement);
   if (!found) return null;
   const { strategy, picks, settings } = found;
+  // Amount still missing for free shipping (Settings → Checkout); null if there's no threshold or it's reached.
+  const threshold =
+    ctx.countryCode && ctx.currencyCode
+      ? thresholdFor(
+          parseFreeShipping(settings.freeShipping),
+          ctx.countryCode,
+          ctx.currencyCode,
+        )
+      : null;
+  const freeShippingGap =
+    threshold !== null && ctx.total < threshold ? threshold - ctx.total : null;
   const products = await loadUpsellProducts(
     shop,
     picks.map((p) => p.productId),
@@ -23,11 +45,19 @@ export async function strategyOfferFor(shop: string, ctx: PurchaseContext, place
   if (!products.length) return null;
   return {
     strategy,
+    freeShippingGap,
     products: products.map((p) => {
       // Products found only to reach free shipping get no strategy discount.
-      if (picks.find((x) => x.productId === p.id)?.freeShipping) return { ...p, discountPercent: 0 };
+      if (picks.find((x) => x.productId === p.id)?.freeShipping)
+        return { ...p, discountPercent: 0 };
       const rule = resolveDiscount(strategy, p.id, settings);
-      return { ...p, discountPercent: rule.discountType === "PERCENTAGE" ? Math.max(0, Math.min(100, rule.discountValue)) : 0 };
+      return {
+        ...p,
+        discountPercent:
+          rule.discountType === "PERCENTAGE"
+            ? Math.max(0, Math.min(100, rule.discountValue))
+            : 0,
+      };
     }),
   };
 }
@@ -38,10 +68,23 @@ export async function strategyOfferFor(shop: string, ctx: PurchaseContext, place
  * recently-viewed fill-ins - else a strategy's "Order total ≥ 700" would seem
  * to be ignored.
  */
-export async function strategyProductIds(shop: string, placement: StrategyPlacement) {
+export async function strategyProductIds(
+  shop: string,
+  placement: StrategyPlacement,
+) {
   const offers = await db.offer.findMany({
-    where: { shop, placements: { contains: placement }, status: { in: ["ACTIVE", "SCHEDULED"] } },
-    select: { modules: true, productId: true, status: true, startsAt: true, endsAt: true },
+    where: {
+      shop,
+      placements: placementFilter(placement),
+      status: { in: ["ACTIVE", "SCHEDULED"] },
+    },
+    select: {
+      modules: true,
+      productId: true,
+      status: true,
+      startsAt: true,
+      endsAt: true,
+    },
   });
   const ids = new Set<string>();
   for (const o of offers) {
@@ -54,16 +97,23 @@ export async function strategyProductIds(shop: string, placement: StrategyPlacem
 
 /** Purchase context of an existing order. */
 export const orderContext = (order: CustomerOrder): PurchaseContext => ({
-  productIds: order.lineItems.map((l) => l.productId).filter((id): id is string => !!id),
+  productIds: order.lineItems
+    .map((l) => l.productId)
+    .filter((id): id is string => !!id),
   total: order.total,
   countryCode: order.countryCode,
   referenceId: order.id,
-  customerRef: order.customerId ? (order.customerId.split("/").pop() ?? null) : null,
+  customerRef: order.customerId
+    ? (order.customerId.split("/").pop() ?? null)
+    : null,
   currencyCode: order.currency,
 });
 
-export const strategyOffer = (shop: string, order: CustomerOrder, placement: "THANK_YOU" | "ORDER_STATUS") =>
-  strategyOfferFor(shop, orderContext(order), placement);
+export const strategyOffer = (
+  shop: string,
+  order: CustomerOrder,
+  placement: "THANK_YOU" | "ORDER_STATUS",
+) => strategyOfferFor(shop, orderContext(order), placement);
 
 /** One VIEW per order and strategy, however often the page reloads. */
 export async function recordView(
@@ -73,7 +123,9 @@ export async function recordView(
   orderTotal: number,
   customerRef: string | null,
 ) {
-  const seen = await db.offerEvent.findFirst({ where: { offerId: offer.strategy.id, type: "VIEW", orderRef } });
+  const seen = await db.offerEvent.findFirst({
+    where: { offerId: offer.strategy.id, type: "VIEW", orderRef },
+  });
   if (seen) return;
   await db.offerEvent
     .create({
@@ -91,8 +143,16 @@ export async function recordView(
 }
 
 /** Logs an accepted strategy product with its revenue. */
-export async function recordAccept(shop: string, offerId: string, orderRef: string, revenue: number, orderTotal: number) {
+export async function recordAccept(
+  shop: string,
+  offerId: string,
+  orderRef: string,
+  revenue: number,
+  orderTotal: number,
+) {
   await db.offerEvent
-    .create({ data: { shop, offerId, type: "ACCEPT", orderRef, revenue, orderTotal } })
+    .create({
+      data: { shop, offerId, type: "ACCEPT", orderRef, revenue, orderTotal },
+    })
     .catch((e) => console.error("strategy accept event", e));
 }

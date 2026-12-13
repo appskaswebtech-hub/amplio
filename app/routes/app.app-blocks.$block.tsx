@@ -263,7 +263,7 @@ function SettingRow({
     );
   }
   return (
-    <s-grid gridTemplateColumns="1fr auto" gap="large" alignItems="center">
+    <s-grid gridTemplateColumns="minmax(0, 1fr) auto" gap="large" alignItems="center">
       <s-stack gap="small-200">
         <s-text type="strong">{label}</s-text>
         <s-text color="subdued">{help}</s-text>
@@ -343,7 +343,7 @@ function ProductPicks({ saved }: { saved: PickedProduct[] }) {
       {picks.length ? (
         <s-stack gap="small">
           {picks.map((p, i) => (
-            <s-grid key={p.id} gridTemplateColumns="auto 1fr auto" gap="base" alignItems="center">
+            <s-grid key={p.id} gridTemplateColumns="auto minmax(0, 1fr) auto" gap="base" alignItems="center">
               <s-thumbnail src={p.image ?? undefined} alt={p.title} size="small" />
               <s-text>{p.title}</s-text>
               <s-button-group>

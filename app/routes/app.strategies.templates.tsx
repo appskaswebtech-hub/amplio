@@ -222,7 +222,7 @@ export default function Templates() {
                       </s-stack>
                       <s-stack gap="small-200">
                         {t.points.map((pt) => (
-                          <s-grid key={pt} gridTemplateColumns="auto 1fr" gap="small-200" alignItems="start">
+                          <s-grid key={pt} gridTemplateColumns="auto minmax(0, 1fr)" gap="small-200" alignItems="start">
                             <s-icon type="check" tone="success" />
                             <s-text>{pt}</s-text>
                           </s-grid>
@@ -252,7 +252,7 @@ export default function Templates() {
 /** A small product line used in the previews. */
 function MockProduct({ name, price, action }: { name: string; price: string; action?: string }) {
   return (
-    <s-grid gridTemplateColumns={action ? "auto 1fr auto" : "auto 1fr"} gap="small-200" alignItems="center">
+    <s-grid gridTemplateColumns={action ? "auto minmax(0, 1fr) auto" : "auto minmax(0, 1fr)"} gap="small-200" alignItems="center">
       <s-thumbnail alt="" size="small-200" />
       <s-stack gap="none">
         <s-text>{name}</s-text>

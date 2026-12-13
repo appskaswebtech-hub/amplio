@@ -338,7 +338,7 @@ export default function Dashboard() {
                       <s-stack key={a.title} gap="none">
                         <s-divider />
                         <s-clickable href={a.href} {...external(a.href)} padding="base" accessibilityLabel={a.title}>
-                          <s-grid gridTemplateColumns="auto 1fr auto" gap="base" alignItems="center">
+                          <s-grid gridTemplateColumns="auto minmax(0, 1fr) auto" gap="base" alignItems="center">
                             <IconTile icon={a.tone === "warning" ? "alert-triangle" : "info"} tone={a.tone} />
                             <s-stack gap="none">
                               <s-text type="strong">{a.title}</s-text>
@@ -385,7 +385,7 @@ export default function Dashboard() {
                         <s-text type="strong">{m.label}</s-text>
                         <s-text color="subdued">{range.label}</s-text>
                       </s-stack>
-                      <s-grid gridTemplateColumns="auto 1fr" gap="base" alignItems="center">
+                      <s-grid gridTemplateColumns="auto minmax(0, 1fr)" gap="base" alignItems="center">
                         <BigNumber>{m.value}</BigNumber>
                         <Sparkline data={series.map((s) => s[m.key])} />
                       </s-grid>
@@ -500,7 +500,7 @@ export default function Dashboard() {
                       background="subdued"
                       accessibilityLabel={s.title}
                     >
-                      <s-grid gridTemplateColumns="auto 1fr auto" gap="base" alignItems="center">
+                      <s-grid gridTemplateColumns="auto minmax(0, 1fr) auto" gap="base" alignItems="center">
                         <s-icon type={s.done ? "check-circle-filled" : "circle-dashed"} tone={s.done ? "success" : "neutral"} />
                         <s-text color={s.done ? "subdued" : undefined}>{s.title}</s-text>
                         {s.done ? <s-badge tone="success">Done</s-badge> : <s-icon type="chevron-right" tone="neutral" />}
@@ -516,7 +516,7 @@ export default function Dashboard() {
         {/* Tracking page */}
         <Card>
           <s-clickable href={trackingUrl} target="_blank" padding="base">
-            <s-grid gridTemplateColumns="auto 1fr auto" gap="base" alignItems="center">
+            <s-grid gridTemplateColumns="auto minmax(0, 1fr) auto" gap="base" alignItems="center">
               <IconTile icon="delivery" tone="info" />
               <s-stack gap="none">
                 <s-text type="strong">Status Page</s-text>

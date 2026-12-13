@@ -3,6 +3,9 @@ import { authenticate, unauthenticated } from "../shopify.server";
 import { getSettings } from "../models/settings.server";
 import { withDebug } from "../lib/debug-log.server";
 import db from "../db.server";
+import type { PurchaseContext } from "../models/offers.server";
+import { recordView, strategyOfferFor } from "../lib/strategy-offer.server";
+import { checkoutDiscountCode } from "../lib/checkout-discount.server";
 
 /**
  * Storefront order tracking page, served through the app proxy:
@@ -10,43 +13,70 @@ import db from "../db.server";
  * The response is Liquid, so it renders inside the store's own theme
  * (header, footer, fonts) on mobile and desktop.
  */
-export const loader = withDebug("proxy:loader", async ({ request }: LoaderFunctionArgs) => {
-  const { liquid, session } = await authenticate.public.appProxy(request);
-  if (!session) return liquid(page(errorBlock("This app is not installed."), "#2563eb"));
+export const loader = withDebug(
+  "proxy:loader",
+  async ({ request }: LoaderFunctionArgs) => {
+    const { liquid, session } = await authenticate.public.appProxy(request);
+    if (!session)
+      return liquid(page(errorBlock("This app is not installed."), "#2563eb"));
 
-  const shop = session.shop;
-  const settings = await getSettings(shop);
-  const color = safeColor(settings.brandColor);
-  if (!settings.trackingEnabled) {
-    return liquid(page(errorBlock("Order tracking is not available right now."), color));
-  }
+    const shop = session.shop;
+    const settings = await getSettings(shop);
+    const color = safeColor(settings.brandColor);
+    if (!settings.trackingEnabled) {
+      return liquid(
+        page(errorBlock("Order tracking is not available right now."), color),
+      );
+    }
 
-  const url = new URL(request.url);
-  const orderInput = (url.searchParams.get("order") || "").trim().slice(0, 40);
-  const email = (url.searchParams.get("email") || "").trim().toLowerCase().slice(0, 120);
+    const url = new URL(request.url);
+    const orderInput = (url.searchParams.get("order") || "")
+      .trim()
+      .slice(0, 40);
+    const email = (url.searchParams.get("email") || "")
+      .trim()
+      .toLowerCase()
+      .slice(0, 120);
 
-  const formHtml = searchForm(settings.trackingHeading, orderInput, email);
-  if (!orderInput || !email) return liquid(page(formHtml, color));
+    const formHtml = searchForm(settings.trackingHeading, orderInput, email);
+    if (!orderInput || !email) return liquid(page(formHtml, color));
 
-  const order = await findOrder(shop, orderInput, email);
-  // Count the lookup for Analytics → Tracking (no order or customer data stored).
-  await db.trackingLookup
-    .create({ data: { shop, found: !!order, status: order?.fulfillmentStatus ?? "" } })
-    .catch((e) => console.error("tracking lookup log failed", e));
-  if (!order) {
+    const order = await findOrder(shop, orderInput, email);
+    // Count the lookup for Analytics → Tracking (no order or customer data stored).
+    await db.trackingLookup
+      .create({
+        data: { shop, found: !!order, status: order?.fulfillmentStatus ?? "" },
+      })
+      .catch((e) => console.error("tracking lookup log failed", e));
+    if (!order) {
+      return liquid(
+        page(
+          formHtml +
+            errorBlock(
+              "We couldn't find an order with that number and email. Please check both and try again.",
+            ),
+          color,
+        ),
+      );
+    }
+
+    // Strategies with the "Tracking Page" placement.
+    const recommended = order.cancelledAt
+      ? ""
+      : await recommendationsBlock(shop, order).catch((e) => {
+          console.error("tracking recommendations failed", e);
+          return "";
+        });
     return liquid(
       page(
-        formHtml +
-          errorBlock(
-            "We couldn't find an order with that number and email. Please check both and try again.",
-          ),
+        orderBlock(order) +
+          recommended +
+          `<p class="pp-again"><a href="?">Track another order</a></p>`,
         color,
       ),
     );
-  }
-
-  return liquid(page(orderBlock(order) + `<p class="pp-again"><a href="?">Track another order</a></p>`, color));
-});
+  },
+);
 
 /* ------------------------------------------------------------------ data */
 
@@ -58,7 +88,14 @@ interface TrackedOrder {
   fulfillmentStatus: string;
   total: string;
   city: string | null;
-  items: Array<{ title: string; variant: string | null; quantity: number; image: string | null }>;
+  /** For picking the "Tracking Page" strategy. */
+  ctx: PurchaseContext;
+  items: Array<{
+    title: string;
+    variant: string | null;
+    quantity: number;
+    image: string | null;
+  }>;
   shipments: Array<{
     status: string | null;
     company: string | null;
@@ -70,7 +107,11 @@ interface TrackedOrder {
   }>;
 }
 
-async function findOrder(shop: string, orderInput: string, email: string): Promise<TrackedOrder | null> {
+async function findOrder(
+  shop: string,
+  orderInput: string,
+  email: string,
+): Promise<TrackedOrder | null> {
   const name = orderInput.startsWith("#") ? orderInput : `#${orderInput}`;
   const { admin } = await unauthenticated.admin(shop);
   const res = await admin.graphql(
@@ -78,19 +119,22 @@ async function findOrder(shop: string, orderInput: string, email: string): Promi
     query TrackOrder($query: String!) {
       orders(first: 5, query: $query) {
         nodes {
+          id
           name
           email
+          customer { id }
           createdAt
           cancelledAt
           displayFinancialStatus
           displayFulfillmentStatus
           totalPriceSet { presentmentMoney { amount currencyCode } }
-          shippingAddress { city }
+          shippingAddress { city countryCodeV2 }
           lineItems(first: 20) {
             nodes {
               title
               variantTitle
               currentQuantity
+              product { id }
               image { url(transform: { maxWidth: 120, maxHeight: 120 }) }
             }
           }
@@ -122,27 +166,55 @@ async function findOrder(shop: string, orderInput: string, email: string): Promi
     fulfillmentStatus: o.displayFulfillmentStatus,
     total: formatMoney(Number(money.amount), money.currencyCode),
     city: o.shippingAddress?.city ?? null,
+    ctx: {
+      productIds: o.lineItems.nodes
+        .map((l: { product?: { id: string } | null }) => l.product?.id)
+        .filter((id: string | undefined): id is string => !!id),
+      total: Number(money.amount),
+      countryCode: o.shippingAddress?.countryCodeV2 ?? null,
+      currencyCode: money.currencyCode,
+      referenceId: o.id,
+      customerRef: o.customer?.id
+        ? (o.customer.id.split("/").pop() ?? null)
+        : null,
+    },
     items: o.lineItems.nodes
       .filter((l: { currentQuantity: number }) => l.currentQuantity > 0)
-      .map((l: { title: string; variantTitle?: string | null; currentQuantity: number; image?: { url: string } | null }) => ({
-        title: l.title,
-        variant: l.variantTitle && l.variantTitle !== "Default Title" ? l.variantTitle : null,
-        quantity: l.currentQuantity,
-        image: l.image?.url ?? null,
-      })),
+      .map(
+        (l: {
+          title: string;
+          variantTitle?: string | null;
+          currentQuantity: number;
+          image?: { url: string } | null;
+        }) => ({
+          title: l.title,
+          variant:
+            l.variantTitle && l.variantTitle !== "Default Title"
+              ? l.variantTitle
+              : null,
+          quantity: l.currentQuantity,
+          image: l.image?.url ?? null,
+        }),
+      ),
     shipments: o.fulfillments.map(
       (f: {
         displayStatus?: string | null;
         estimatedDeliveryAt?: string | null;
         deliveredAt?: string | null;
         inTransitAt?: string | null;
-        trackingInfo: Array<{ company?: string | null; number?: string | null; url?: string | null }>;
+        trackingInfo: Array<{
+          company?: string | null;
+          number?: string | null;
+          url?: string | null;
+        }>;
       }) => ({
         status: f.displayStatus ?? null,
         company: f.trackingInfo[0]?.company ?? null,
         number: f.trackingInfo[0]?.number ?? null,
         // Carrier links only (no javascript: or other schemes).
-        url: /^https?:\/\//i.test(f.trackingInfo[0]?.url ?? "") ? (f.trackingInfo[0]?.url ?? null) : null,
+        url: /^https?:\/\//i.test(f.trackingInfo[0]?.url ?? "")
+          ? (f.trackingInfo[0]?.url ?? null)
+          : null,
         eta: f.estimatedDeliveryAt ?? null,
         deliveredAt: f.deliveredAt ?? null,
         inTransitAt: f.inTransitAt ?? null,
@@ -153,7 +225,13 @@ async function findOrder(shop: string, orderInput: string, email: string): Promi
 
 /* ------------------------------------------------------------------ view */
 
-const STEPS = ["Order placed", "Confirmed", "Shipped", "Out for delivery", "Delivered"];
+const STEPS = [
+  "Order placed",
+  "Confirmed",
+  "Shipped",
+  "Out for delivery",
+  "Delivered",
+];
 
 function currentStep(order: TrackedOrder) {
   const statuses = order.shipments.map((s) => s.status);
@@ -161,7 +239,16 @@ function currentStep(order: TrackedOrder) {
   if (statuses.includes("OUT_FOR_DELIVERY")) return 3;
   if (
     order.shipments.length &&
-    (statuses.some((s) => s && ["IN_TRANSIT", "ATTEMPTED_DELIVERY", "READY_FOR_PICKUP", "PICKED_UP"].includes(s)) ||
+    (statuses.some(
+      (s) =>
+        s &&
+        [
+          "IN_TRANSIT",
+          "ATTEMPTED_DELIVERY",
+          "READY_FOR_PICKUP",
+          "PICKED_UP",
+        ].includes(s),
+    ) ||
       order.fulfillmentStatus === "FULFILLED" ||
       order.fulfillmentStatus === "PARTIALLY_FULFILLED")
   )
@@ -223,6 +310,73 @@ function orderBlock(o: TrackedOrder) {
       <ol class="pp-timeline">${timeline}</ol>
       ${shipments ? `<div class="pp-ships">${shipments}</div>` : ""}
     </section>${itemsBlock(o)}`;
+}
+
+/**
+ * Products of the "Tracking Page" strategy for this order. "Add to cart" posts to the
+ * store's /cart/add and applies the strategy's discount code on the way to the cart.
+ * (An attribute after `action` keeps the proxy's liquid() from adding a trailing slash.)
+ */
+async function recommendationsBlock(shop: string, order: TrackedOrder) {
+  const found = await strategyOfferFor(shop, order.ctx, "TRACKING");
+  if (!found) return "";
+  const { admin } = await unauthenticated.admin(shop);
+  const strategy = await db.offer.findUnique({
+    where: { id: found.strategy.id },
+  });
+  const code = strategy
+    ? await checkoutDiscountCode(admin, strategy).catch(() => "")
+    : "";
+  if (order.ctx.referenceId) {
+    await recordView(
+      shop,
+      found,
+      order.ctx.referenceId,
+      order.ctx.total,
+      order.ctx.customerRef ?? null,
+    );
+  }
+  const returnTo = code
+    ? `/discount/${encodeURIComponent(code)}?redirect=%2Fcart`
+    : "/cart";
+  const cards = found.products
+    .slice(0, 4)
+    .map((p) => {
+      const pct = code ? p.discountPercent : 0;
+      const v = p.variants[0];
+      if (!v) return "";
+      const price = formatMoney(v.price * (1 - pct / 100), p.currency);
+      const was =
+        pct > 0
+          ? ` <s class="pp-muted">${esc(formatMoney(v.price, p.currency))}</s>`
+          : "";
+      const options =
+        p.variants.length > 1
+          ? `<select name="id" aria-label="Option">${p.variants
+              .map(
+                (x) => `<option value="${esc(x.id)}">${esc(x.title)}</option>`,
+              )
+              .join("")}</select>`
+          : `<input type="hidden" name="id" value="${esc(v.id)}">`;
+      return `
+      <form class="pp-rec" method="post" action="/cart/add" accept-charset="UTF-8">
+        ${p.image ? `<img src="${esc(p.image)}" alt="" loading="lazy">` : `<span class="pp-img-ph"></span>`}
+        <span class="pp-strong">${esc(p.title)}</span>
+        <span>${esc(price)}${was}</span>
+        ${options}
+        <input type="hidden" name="quantity" value="1">
+        <input type="hidden" name="return_to" value="${esc(returnTo)}">
+        <button class="pp-btn" type="submit">${esc(found.strategy.buttonText && found.strategy.buttonText !== "Pay now" ? found.strategy.buttonText : "Add to cart")}</button>
+      </form>`;
+    })
+    .join("");
+  if (!cards.trim()) return "";
+  return `
+    <section class="pp-card">
+      <h3>${esc(found.strategy.headline || "You may also like")}</h3>
+      ${found.strategy.description ? `<p class="pp-muted">${esc(found.strategy.description)}</p>` : ""}
+      <div class="pp-recs">${cards}</div>
+    </section>`;
 }
 
 function itemsBlock(o: TrackedOrder) {
@@ -292,6 +446,11 @@ function page(content: string, color: string) {
   .pp-form input:focus{outline:2px solid var(--pp-accent);outline-offset:1px;border-color:var(--pp-accent)}
   .pp-btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 20px;border-radius:10px;border:0;background:var(--pp-accent);color:#fff;font:inherit;font-weight:600;text-decoration:none;cursor:pointer;white-space:nowrap}
   .pp-btn--ghost{background:transparent;color:var(--pp-accent);border:1px solid currentColor;min-height:42px}
+  .pp-recs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+  .pp-rec{display:flex;flex-direction:column;gap:6px;margin:0}
+  .pp-rec img,.pp-rec .pp-img-ph{width:100%;aspect-ratio:1;object-fit:contain;border-radius:10px;background:#f9fafb}
+  .pp-rec select{font:inherit;padding:8px;border:1px solid #d1d5db;border-radius:8px;background:#fff}
+  .pp-rec .pp-btn{min-height:42px;margin-top:auto}
   .pp-alert{background:#fef2f2;color:#991b1b;border:1px solid #fecaca;border-radius:10px;padding:12px 14px;margin-bottom:16px}
   .pp-timeline{list-style:none;margin:8px 0 0;padding:0;display:grid;grid-template-columns:repeat(5,1fr);position:relative}
   .pp-step{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;position:relative;font-size:13px;color:var(--pp-muted)}
@@ -342,12 +501,19 @@ function safeColor(c: string) {
 }
 
 function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric" });
+  return new Date(iso).toLocaleDateString("en-US", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
 }
 
 function formatMoney(amount: number, currency: string) {
   try {
-    return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(amount);
+    return new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency,
+    }).format(amount);
   } catch {
     return `${amount.toFixed(2)} ${currency}`;
   }

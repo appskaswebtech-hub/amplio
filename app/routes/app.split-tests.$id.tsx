@@ -83,7 +83,7 @@ const STATUS_TEXT = { DRAFT: "Setting up", RUNNING: "Running", ENDED: "Ended" } 
 /** Label on the left, value on the right. */
 function SummaryRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <s-grid gridTemplateColumns="1fr auto" gap="small" alignItems="center">
+    <s-grid gridTemplateColumns="minmax(0, 1fr) auto" gap="small" alignItems="center">
       <s-text color="subdued">{label}</s-text>
       <s-text type="strong">{children}</s-text>
     </s-grid>

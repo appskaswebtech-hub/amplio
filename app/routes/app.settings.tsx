@@ -55,7 +55,7 @@ export default function SettingsLayout() {
                     background={current(n.href) ? "subdued" : undefined}
                     accessibilityLabel={n.label}
                   >
-                    <s-grid gridTemplateColumns="auto 1fr auto" gap="small" alignItems="center">
+                    <s-grid gridTemplateColumns="auto minmax(0, 1fr) auto" gap="small" alignItems="center">
                       <IconTile icon={n.icon} tone={current(n.href) ? "accent" : "neutral"} />
                       <s-text type={current(n.href) ? "strong" : undefined}>{n.label}</s-text>
                       <s-icon type="chevron-right" tone="neutral" />

@@ -90,7 +90,7 @@ const SPLITS = [10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 
 /** Label on the left, value on the right. */
 function SummaryRow({ label, value }: { label: string; value: string }) {
   return (
-    <s-grid gridTemplateColumns="1fr auto" gap="small">
+    <s-grid gridTemplateColumns="minmax(0, 1fr) auto" gap="small">
       <s-text color="subdued">{label}</s-text>
       <s-text type="strong">{value}</s-text>
     </s-grid>

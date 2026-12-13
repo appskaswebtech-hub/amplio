@@ -142,12 +142,12 @@ export function KpiCell({
   return (
     <Cell first={first}>
       <s-stack gap="small-300">
-        <s-grid gridTemplateColumns="1fr auto" gap="small" alignItems="center">
+        <s-grid gridTemplateColumns="minmax(0, 1fr) auto" gap="small" alignItems="center">
           <DashedLabel>{label}</DashedLabel>
           {range ? <s-text color="subdued">{range}</s-text> : null}
         </s-grid>
         {spark ? (
-          <s-grid gridTemplateColumns="auto 1fr" gap="base" alignItems="center">
+          <s-grid gridTemplateColumns="auto minmax(0, 1fr)" gap="base" alignItems="center">
             <BigNumber>{value}</BigNumber>
             <Sparkline data={spark} />
           </s-grid>
@@ -209,7 +209,7 @@ export function Card({
 export function KpiCard({ label, value, spark, hint }: { label: string; value: string; spark?: number[]; hint?: string }) {
   return (
     <Card padding="12px 16px" style={{ height: "100%", boxSizing: "border-box" }}>
-      <s-grid gridTemplateColumns="1fr auto" gap="small" alignItems="end">
+      <s-grid gridTemplateColumns="minmax(0, 1fr) auto" gap="small" alignItems="end">
         <s-stack gap="small-400">
           <s-text type="strong">{label}</s-text>
           <s-text type="strong">{value}</s-text>
@@ -302,36 +302,41 @@ export function Hero({
         background: `linear-gradient(120deg, ${TONE_TINT.accent} 0%, #f6f9ff 55%, #f2fbf8 100%)`,
       }}
     >
-      <s-grid gridTemplateColumns="@container (inline-size > 640px) auto 1fr auto, auto 1fr" gap="base" alignItems="center">
-        <div
-          aria-hidden="true"
-          style={{
-            inlineSize: 48,
-            blockSize: 48,
-            borderRadius: 14,
-            background: `linear-gradient(135deg, ${BRAND.indigo}, #8a7df0)`,
-            display: "grid",
-            placeItems: "center",
-            boxShadow: "0 6px 16px rgba(91, 75, 230, 0.25)",
-          }}
-        >
-          <span style={{ filter: "brightness(0) invert(1)", display: "grid" }}>
-            <s-icon type={icon as "apps"} />
-          </span>
-        </div>
-        <s-stack gap="small-300">
-          <s-stack direction="inline" gap="small" alignItems="center">
-            <s-heading>{title}</s-heading>
-            {badge}
-          </s-stack>
-          {subtitle ? <s-text color="subdued">{subtitle}</s-text> : null}
-        </s-stack>
-        {actions ? (
-          <s-stack direction="inline" gap="small" alignItems="center" justifyContent="end">
-            {actions}
-          </s-stack>
-        ) : null}
-      </s-grid>
+      {/* Icon + text, with the actions beside them on wide screens and below on phones. */}
+      <s-query-container>
+        <s-grid gridTemplateColumns="@container (inline-size > 640px) 1fr auto, 1fr" gap="base" alignItems="center">
+          <s-grid gridTemplateColumns="auto minmax(0, 1fr)" gap="base" alignItems="center">
+            <div
+              aria-hidden="true"
+              style={{
+                inlineSize: 48,
+                blockSize: 48,
+                borderRadius: 14,
+                background: `linear-gradient(135deg, ${BRAND.indigo}, #8a7df0)`,
+                display: "grid",
+                placeItems: "center",
+                boxShadow: "0 6px 16px rgba(91, 75, 230, 0.25)",
+              }}
+            >
+              <span style={{ filter: "brightness(0) invert(1)", display: "grid" }}>
+                <s-icon type={icon as "apps"} />
+              </span>
+            </div>
+            <s-stack gap="small-300">
+              <s-stack direction="inline" gap="small" alignItems="center">
+                <s-heading>{title}</s-heading>
+                {badge}
+              </s-stack>
+              {subtitle ? <s-text color="subdued">{subtitle}</s-text> : null}
+            </s-stack>
+          </s-grid>
+          {actions ? (
+            <s-stack direction="inline" gap="small" alignItems="center" justifyContent="end">
+              {actions}
+            </s-stack>
+          ) : null}
+        </s-grid>
+      </s-query-container>
     </div>
   );
 }

@@ -79,7 +79,7 @@ function ThresholdRows({
   withThreshold?: boolean;
 }) {
   const used = new Set(rows.map((r) => r.code));
-  const columns = withThreshold ? "1fr 120px auto" : "1fr auto";
+  const columns = withThreshold ? "minmax(0, 1fr) 120px auto" : "minmax(0, 1fr) auto";
   return (
     <s-stack gap="small">
       {rows.length ? null : <s-text color="subdued">None yet.</s-text>}

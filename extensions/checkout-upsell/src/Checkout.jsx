@@ -6,45 +6,21 @@
 import "@shopify/ui-extensions/preact";
 import { render } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import { APP_URL } from "./config.js";
+import { addOfferLine, api, checkoutContext, formatMoney, offerRequest } from "./shared.js";
 
 export default async () => {
   render(<CheckoutUpsell />, document.body);
 };
 
-async function api(body) {
-  const token = await shopify.sessionToken.get();
-  const res = await fetch(`${APP_URL}/api/checkout-offer`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) throw new Error(`Request failed: ${res.status}`);
-  return res.json();
-}
-
-const safe = (fn, fallback = null) => {
-  try {
-    return fn() ?? fallback;
-  } catch {
-    return fallback;
-  }
-};
-
 function CheckoutUpsell() {
-  const lines = shopify.lines.value ?? [];
-  const inCart = new Set(lines.map((l) => l.merchandise?.product?.id).filter(Boolean));
-  const total = Number(shopify.cost.subtotalAmount?.value?.amount ?? shopify.cost.totalAmount?.value?.amount ?? 0);
-  const currency = shopify.cost.totalAmount?.value?.currencyCode ?? "";
-  const country = safe(() => shopify.shippingAddress?.value?.countryCode) || safe(() => shopify.localization.country.value?.isoCode) || null;
-  const customerId = safe(() => shopify.buyerIdentity?.customer?.value?.id);
-  const token = safe(() => shopify.checkoutToken.value);
+  const ctx = checkoutContext();
+  const { inCart, country } = ctx;
   const [offer, setOffer] = useState(undefined);
 
   // Ask once per checkout (and again if the country changes).
   useEffect(() => {
     let off = false;
-    api({ type: "offer", productIds: [...inCart], total, countryCode: country, currencyCode: currency, customerId, checkoutToken: token })
+    api(offerRequest(ctx, "CHECKOUT"))
       .then((d) => !off && setOffer(d.offer ?? null))
       .catch((e) => {
         console.error("[Amplio] checkout offer", e);
@@ -70,38 +46,27 @@ function CheckoutUpsell() {
       <s-stack gap="base">
         {offer.description ? <s-text color="subdued">{offer.description}</s-text> : null}
         {products.slice(0, 3).map((p) => (
-          <Row key={p.id} product={p} offer={offer} total={total} token={token} />
+          <Row key={p.id} product={p} offer={offer} ctx={ctx} />
         ))}
       </s-stack>
     </s-section>
   );
 }
 
-function Row({ product: p, offer, total, token }) {
+export function Row({ product: p, offer, ctx }) {
   const [variantId, setVariantId] = useState(p.variants[0]?.id ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const variant = p.variants.find((v) => v.id === variantId) ?? p.variants[0];
   if (!variant) return null;
   const pct = p.discountPercent || 0;
-  const money = (n) => safe(() => shopify.i18n.formatCurrency(n, { currency: p.currency }), `${n.toFixed(2)} ${p.currency}`);
+  const money = (n) => formatMoney(n, p.currency);
 
   async function add() {
     setBusy(true);
     setError("");
     try {
-      const r = await shopify.applyCartLinesChange({
-        type: "addCartLine",
-        merchandiseId: `gid://shopify/ProductVariant/${variant.id}`,
-        quantity: 1,
-      });
-      if (r.type === "error") throw new Error(r.message);
-      const codes = (shopify.discountCodes.value ?? []).map((c) => c.code.toUpperCase());
-      if (offer.discountCode && !codes.includes(offer.discountCode.toUpperCase())) {
-        const d = await shopify.applyDiscountCodeChange({ type: "addDiscountCode", code: offer.discountCode });
-        if (d.type === "error") console.warn("[Amplio] discount code", d.message);
-      }
-      api({ type: "accept", offerId: offer.id, revenue: (variant.shopPrice ?? variant.price) * (1 - pct / 100), checkoutToken: token, total }).catch(() => {});
+      await addOfferLine(offer, variant, pct, ctx);
     } catch (e) {
       console.error("[Amplio] add to cart", e);
       setError("We couldn't add this item. Please try again.");

@@ -113,7 +113,7 @@ function BlockRow({
         borderColor="base"
         background={dragging ? "subdued" : undefined}
       >
-        <s-grid gridTemplateColumns={arranging ? "auto auto 1fr auto" : "auto 1fr auto"} gap="base" alignItems="center">
+        <s-grid gridTemplateColumns={arranging ? "auto auto minmax(0, 1fr) auto" : "auto minmax(0, 1fr) auto"} gap="base" alignItems="center">
           {arranging ? <s-icon type="drag-handle" tone="neutral" /> : null}
           <IconTile icon={block.icon} tone={on ? "accent" : "neutral"} />
           <s-stack gap="small-500">

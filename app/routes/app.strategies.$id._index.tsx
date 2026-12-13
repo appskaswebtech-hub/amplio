@@ -108,24 +108,55 @@ function discountSummary(
 /** Placement groups as shown in the editor (thank-you + order status go together). */
 const PLACEMENT_GROUPS: {
   key: string;
+  section: "Post-purchase" | "Checkout" | "Tracking";
   label: string;
   values: Placement[];
-  live: boolean;
+  text: string;
 }[] = [
   {
     key: "pp",
+    section: "Post-purchase",
     label: "One-Click Upsell",
     values: ["POST_PURCHASE"],
-    live: true,
+    text: "A one-click add-on offer shown right after checkout, before the thank-you page.",
   },
   {
     key: "ty",
+    section: "Post-purchase",
     label: "Thank You Page + Order Status Page",
     values: ["THANK_YOU", "ORDER_STATUS"],
-    live: false,
+    text: "A recommended-products card on the thank-you page and on the order-status page customers return to.",
   },
-  { key: "co", label: "Checkout", values: ["CHECKOUT"], live: false },
+  {
+    key: "co",
+    section: "Checkout",
+    label: "Checkout Upsell",
+    values: ["CHECKOUT"],
+    text: "Recommended products in the checkout order summary.",
+  },
+  {
+    key: "cb",
+    section: "Checkout",
+    label: "Checkbox Upsell",
+    values: ["CHECKBOX"],
+    text: "A single tick-to-add offer inside checkout - shoppers tick a checkbox to add the product and untick to remove it, with no page reload. Shows the strategy's first product, so give it its own strategy.",
+  },
+  {
+    key: "fs",
+    section: "Checkout",
+    label: "Free Shipping Upsell",
+    values: ["FREE_SHIPPING"],
+    text: "A one-click add-on that helps customers reach the free-shipping threshold at checkout.",
+  },
+  {
+    key: "tr",
+    section: "Tracking",
+    label: "Tracking Page",
+    values: ["TRACKING"],
+    text: "Recommended products on your branded shipment-tracking page.",
+  },
 ];
+const PLACEMENT_SECTIONS = ["Post-purchase", "Checkout", "Tracking"] as const;
 
 /** The store's active Shopify Markets: name, currency and countries. Empty if Markets can't be read. */
 async function shopMarketCountries(
@@ -684,7 +715,7 @@ function Preview({
             </s-stack>
           ) : null}
           {items.length > 1 ? (
-            <s-grid gridTemplateColumns="1fr 1fr" gap="small-200">
+            <s-grid gridTemplateColumns="minmax(0, 1fr) minmax(0, 1fr)" gap="small-200">
               {items.map((m) => card(m, true))}
             </s-grid>
           ) : (
@@ -720,6 +751,10 @@ export default function StrategyEditor() {
   const [marketDraft, setMarketDraft] = useState<string[]>([]);
   const [placementDraft, setPlacementDraft] = useState<Placement[]>([]);
   const [marketSearch, setMarketSearch] = useState("");
+  // Markets "chosen" yet ([] means all markets once chosen). Existing setups count as chosen.
+  const [marketsChosen, setMarketsChosen] = useState(
+    () => d.form.markets.length > 0 || d.form.placements.length > 0,
+  );
   const [audienceDraft, setAudienceDraft] = useState<"ALL" | "SPEND">("ALL");
   const [spendDraft, setSpendDraft] = useState("");
   const formRef = useRef<HTMLFormElement>(null);
@@ -749,6 +784,7 @@ export default function StrategyEditor() {
     )?.hideOverlay?.();
   const groupOn = (g: (typeof PLACEMENT_GROUPS)[number], list: Placement[]) =>
     g.values.every((v) => list.includes(v));
+  const ready = marketsChosen && f.placements.length > 0;
 
   async function pickProducts(replaceIndex?: number) {
     const selected = (await shopify.resourcePicker({
@@ -835,7 +871,9 @@ export default function StrategyEditor() {
   if (f.status === "SCHEDULED" && !f.startDate)
     issues.push("Set when the strategy goes live.");
   // Checkout needs its block placed in the checkout editor.
-  const onCheckout = f.placements.includes("CHECKOUT");
+  const onCheckout = f.placements.some(
+    (p) => p === "CHECKOUT" || p === "CHECKBOX" || p === "FREE_SHIPPING",
+  );
 
   const pct = f.discountType === "PERCENTAGE" ? f.discountValue : 0;
   const placementWords: Record<Placement, string> = {
@@ -843,6 +881,9 @@ export default function StrategyEditor() {
     THANK_YOU: "the thank-you page",
     ORDER_STATUS: "the order-status page",
     CHECKOUT: "the checkout",
+    CHECKBOX: "a checkout checkbox",
+    FREE_SHIPPING: "the free-shipping upsell",
+    TRACKING: "the tracking page",
   };
   const placementList = PLACEMENTS.filter((p) => f.placements.includes(p)).map(
     (p) => placementWords[p],
@@ -1017,16 +1058,26 @@ export default function StrategyEditor() {
               >
                 <s-stack direction="inline" gap="small" alignItems="center">
                   <s-button
-                    icon="edit"
+                    icon={marketsChosen ? "edit" : "plus"}
+                    variant={marketsChosen ? "secondary" : "primary"}
                     onClick={() => {
                       setMarketDraft(f.markets);
                       setMarketSearch("");
                       open("markets-modal");
                     }}
                   >
-                    Edit markets
+                    {marketsChosen ? "Edit markets" : "Add markets"}
                   </s-button>
-                  {f.markets.length ? (
+                  {!marketsChosen ? (
+                    <s-button
+                      onClick={() => {
+                        set("markets", []);
+                        setMarketsChosen(true);
+                      }}
+                    >
+                      All markets
+                    </s-button>
+                  ) : f.markets.length ? (
                     <>
                       {marketChips(f.markets, d.markets).map((c) => (
                         <s-chip key={c}>{c}</s-chip>
@@ -1050,963 +1101,1023 @@ export default function StrategyEditor() {
               >
                 <s-stack direction="inline" gap="small" alignItems="center">
                   <s-button
-                    icon="edit"
+                    icon={f.placements.length ? "edit" : "plus"}
+                    variant={f.placements.length ? "secondary" : "primary"}
                     onClick={() => {
                       setPlacementDraft(f.placements);
                       open("placements-modal");
                     }}
                   >
-                    Edit placements
+                    {f.placements.length ? "Edit placements" : "Add placements"}
                   </s-button>
                   {PLACEMENT_GROUPS.filter((g) => groupOn(g, f.placements)).map(
                     (g) => (
                       <s-chip key={g.key}>{g.label}</s-chip>
                     ),
                   )}
-                  {!f.placements.length ? (
-                    <s-text color="subdued">None yet</s-text>
-                  ) : null}
                 </s-stack>
               </Card>
 
-              <Card
-                heading="How do you want to build this?"
-                description="Switch anytime - your setup is kept."
-                aside={
-                  <s-stack direction="inline" gap="small-200">
-                    <s-button
-                      variant={
-                        f.buildMode === "ADVANCED" ? "primary" : "secondary"
-                      }
-                      onClick={() => set("buildMode", "ADVANCED")}
-                    >
-                      Advanced builder
-                    </s-button>
-                    <s-button
-                      variant={
-                        f.buildMode === "GUIDED" ? "primary" : "secondary"
-                      }
-                      onClick={() => set("buildMode", "GUIDED")}
-                    >
-                      Guided sentence
-                    </s-button>
-                  </s-stack>
-                }
-              />
-
-              <Card
-                heading="Upsell Strategy Name"
-                description="Not shown to customers. Use a descriptive name to identify this strategy."
-                aside={<s-badge>Internal use only</s-badge>}
-              >
-                <s-grid
-                  gridTemplateColumns="1fr 150px"
-                  gap="small"
-                  alignItems="end"
-                >
-                  <s-text-field
-                    label="Internal Name"
-                    value={f.title}
-                    onInput={(e) => set("title", e.currentTarget.value)}
-                  />
-                  <s-select
-                    label="Status"
-                    labelAccessibilityVisibility="exclusive"
-                    value={f.status}
-                    onChange={(e) =>
-                      set("status", e.currentTarget.value as Status)
-                    }
-                  >
-                    {STATUSES.map((s) => (
-                      <s-option key={s} value={s}>
-                        {STATUS_LABEL[s]}
-                      </s-option>
-                    ))}
-                  </s-select>
-                </s-grid>
-              </Card>
-
-              {f.buildMode === "GUIDED" ? (
-                <s-section>
-                  <s-stack gap="base">
-                    <s-grid
-                      gridTemplateColumns="auto minmax(0, 1fr)"
-                      gap="small large"
-                      alignItems="center"
-                    >
-                      <s-text>On</s-text>
-                      <SentenceChip
-                        text={sentencePlacements}
-                        empty={!f.placements.length}
-                        onClick={() => {
-                          setPlacementDraft(f.placements);
-                          open("placements-modal");
-                        }}
-                      />
-                      <s-text>offer</s-text>
-                      <SentenceChip
-                        text={f.modules[0]?.title ?? "choose a product"}
-                        empty={!f.modules.length}
-                        onClick={() =>
-                          f.modules.length ? pickProducts(0) : pickProducts()
-                        }
-                      />
-                      <s-text>to</s-text>
-                      <SentenceChip
-                        text={audienceText}
-                        onClick={() => {
-                          setSpendDraft(
-                            simpleSpend ? String(simpleSpend.amount) : "",
-                          );
-                          setAudienceDraft(
-                            f.audience === "FILTER" && f.conditions.length
-                              ? "SPEND"
-                              : "ALL",
-                          );
-                          open("audience-modal");
-                        }}
-                      />
-                      <s-text>at</s-text>
-                      <SentenceChip
-                        text={discountSummary(f, money)}
-                        empty={
-                          f.discountType !== "BUY_X_GET_Y" &&
-                          !(f.discountValue > 0)
-                        }
-                        onClick={() => open("strategy-discount-modal")}
-                      />
-                    </s-grid>
-                    <s-text color="subdued">
-                      Click any highlighted field to set it up - the sentence
-                      updates as you build.
-                    </s-text>
-                  </s-stack>
-                </s-section>
-              ) : (
+              {/* The rest of the setup opens once markets and a placement are chosen. */}
+              {ready ? (
                 <>
-                  {/* Who should see this upsell */}
-                  <s-section>
-                    <s-stack gap="base">
-                      <s-stack
-                        direction="inline"
-                        justifyContent="space-between"
-                        alignItems="center"
-                      >
-                        <s-stack
-                          direction="inline"
-                          gap="small-200"
-                          alignItems="center"
-                        >
-                          <s-heading>Who should see this upsell?</s-heading>
-                          <s-tooltip id="who-tip">
-                            Filters use the order the customer just placed.
-                          </s-tooltip>
-                          <s-icon type="info" interestFor="who-tip" />
-                        </s-stack>
+                  <Card
+                    heading="How do you want to build this?"
+                    description="Switch anytime - your setup is kept."
+                    aside={
+                      <s-stack direction="inline" gap="small-200">
                         <s-button
-                          variant="tertiary"
-                          icon={whoOpen ? "chevron-up" : "chevron-down"}
-                          accessibilityLabel={whoOpen ? "Collapse" : "Expand"}
-                          onClick={() => setWhoOpen((v) => !v)}
-                        />
-                      </s-stack>
-                      {whoOpen ? (
-                        <>
-                          <s-text color="subdued">
-                            Set conditions to control which customers are
-                            eligible for this upsell.
-                          </s-text>
-                          <s-choice-list
-                            label="Audience"
-                            labelAccessibilityVisibility="exclusive"
-                            values={[f.audience]}
-                            onChange={(e) =>
-                              set(
-                                "audience",
-                                ((
-                                  e.currentTarget as unknown as {
-                                    values: string[];
-                                  }
-                                ).values[0] ?? "ALL") as "ALL" | "FILTER",
-                              )
-                            }
-                          >
-                            <s-choice value="ALL">
-                              Show to all customers{" "}
-                              <s-badge>Recommended</s-badge>
-                              <s-text slot="details">
-                                Every customer who reaches this surface will see
-                                the offer.
-                              </s-text>
-                            </s-choice>
-                            <s-choice value="FILTER">
-                              Filter to specific customers
-                              <s-text slot="details">
-                                Only customers who match the filters below will
-                                see this offer.
-                              </s-text>
-                            </s-choice>
-                          </s-choice-list>
-                          {f.audience === "FILTER" ? (
-                            <s-stack gap="small">
-                              <s-stack direction="inline">
-                                <s-button
-                                  variant="primary"
-                                  icon="plus"
-                                  commandFor="filter-menu"
-                                >
-                                  Add filter
-                                </s-button>
-                                <s-menu
-                                  id="filter-menu"
-                                  accessibilityLabel="Filters"
-                                >
-                                  <s-button
-                                    onClick={() => addCondition("ORDER_TOTAL")}
-                                  >
-                                    Order Total
-                                  </s-button>
-                                  <s-button
-                                    onClick={() => addCondition("PRODUCTS")}
-                                  >
-                                    Products in order
-                                  </s-button>
-                                </s-menu>
-                              </s-stack>
-                              {f.conditions.map((c, i) => {
-                                const isOpen = !collapsed.includes(i);
-                                return (
-                                  <s-box
-                                    key={i}
-                                    border="base"
-                                    borderRadius="base"
-                                    padding="small base"
-                                  >
-                                    <s-stack gap="small">
-                                      <s-grid
-                                        gridTemplateColumns="auto 1fr auto auto"
-                                        gap="small"
-                                        alignItems="center"
-                                      >
-                                        <s-button
-                                          variant="tertiary"
-                                          icon={
-                                            isOpen
-                                              ? "chevron-up"
-                                              : "chevron-down"
-                                          }
-                                          accessibilityLabel={
-                                            isOpen
-                                              ? "Collapse filter"
-                                              : "Expand filter"
-                                          }
-                                          onClick={() =>
-                                            setCollapsed((x) =>
-                                              isOpen
-                                                ? [...x, i]
-                                                : x.filter((y) => y !== i),
-                                            )
-                                          }
-                                        />
-                                        <s-text type="strong">
-                                          {c.type === "ORDER_TOTAL"
-                                            ? "Order Total"
-                                            : "Products in order"}
-                                        </s-text>
-                                        <s-select
-                                          label="Group"
-                                          labelAccessibilityVisibility="exclusive"
-                                          value={String(c.group)}
-                                          onChange={(e) =>
-                                            setCondition(i, {
-                                              ...c,
-                                              group: Number(
-                                                e.currentTarget.value,
-                                              ),
-                                            })
-                                          }
-                                        >
-                                          {[1, 2, 3].map((g) => (
-                                            <s-option key={g} value={String(g)}>
-                                              Group {g}
-                                            </s-option>
-                                          ))}
-                                        </s-select>
-                                        <s-button
-                                          variant="tertiary"
-                                          icon="delete"
-                                          accessibilityLabel="Remove filter"
-                                          onClick={() =>
-                                            set(
-                                              "conditions",
-                                              f.conditions.filter(
-                                                (_, j) => j !== i,
-                                              ),
-                                            )
-                                          }
-                                        />
-                                      </s-grid>
-                                      {isOpen && c.type === "ORDER_TOTAL" ? (
-                                        <>
-                                          <s-text color="subdued">
-                                            Rule is met when the order total
-                                            matches the condition.
-                                          </s-text>
-                                          <s-select
-                                            label="Condition"
-                                            labelAccessibilityVisibility="exclusive"
-                                            value={c.op}
-                                            onChange={(e) =>
-                                              setCondition(i, {
-                                                ...c,
-                                                op:
-                                                  e.currentTarget.value ===
-                                                  "LTE"
-                                                    ? "LTE"
-                                                    : "GTE",
-                                              })
-                                            }
-                                          >
-                                            <s-option value="GTE">
-                                              at least (≥)
-                                            </s-option>
-                                            <s-option value="LTE">
-                                              at most (≤)
-                                            </s-option>
-                                          </s-select>
-                                          <s-number-field
-                                            label="Amount (shop currency)"
-                                            min={0}
-                                            value={String(c.amount)}
-                                            onInput={(e) =>
-                                              setCondition(i, {
-                                                ...c,
-                                                amount: Math.max(
-                                                  0,
-                                                  Number(
-                                                    e.currentTarget.value,
-                                                  ) || 0,
-                                                ),
-                                              })
-                                            }
-                                          />
-                                        </>
-                                      ) : null}
-                                      {isOpen && c.type === "PRODUCTS" ? (
-                                        <>
-                                          <s-text color="subdued">
-                                            Rule is met when the order contains
-                                            at least one of these products.
-                                          </s-text>
-                                          {c.titles.length ? (
-                                            <s-stack
-                                              direction="inline"
-                                              gap="small-200"
-                                            >
-                                              {c.titles.map((t, j) => (
-                                                <s-chip key={c.ids[j] ?? t}>
-                                                  {t}
-                                                </s-chip>
-                                              ))}
-                                            </s-stack>
-                                          ) : null}
-                                          <s-stack direction="inline">
-                                            <s-button
-                                              onClick={() =>
-                                                pickConditionProducts(i)
-                                              }
-                                            >
-                                              {c.ids.length
-                                                ? "Edit products"
-                                                : "Choose products"}
-                                            </s-button>
-                                          </s-stack>
-                                        </>
-                                      ) : null}
-                                    </s-stack>
-                                  </s-box>
-                                );
-                              })}
-                              {f.conditions.length > 1 ? (
-                                <s-text color="subdued">
-                                  Filters in the same group must all match; any
-                                  one group matching is enough.
-                                </s-text>
-                              ) : null}
-                            </s-stack>
-                          ) : null}
-                        </>
-                      ) : null}
-                    </s-stack>
-                  </s-section>
-
-                  {/* What to offer */}
-                  <s-section>
-                    <s-stack gap="base">
-                      <s-stack gap="small-300">
-                        <s-stack
-                          direction="inline"
-                          gap="small-200"
-                          alignItems="center"
+                          variant={
+                            f.buildMode === "ADVANCED" ? "primary" : "secondary"
+                          }
+                          onClick={() => set("buildMode", "ADVANCED")}
                         >
-                          <s-heading>What to offer</s-heading>
-                          <s-tooltip id="offer-tip">
-                            The first product that isn&apos;t already in the
-                            order is offered.
-                          </s-tooltip>
-                          <s-icon type="info" interestFor="offer-tip" />
-                        </s-stack>
-                        <s-text color="subdued">
-                          Select which products will be recommended to customers
-                          when this strategy applies. The order here determines
-                          which product is shown first in checkout - drag to
-                          reorder.
-                        </s-text>
-                      </s-stack>
-                      <s-stack direction="inline">
-                        <s-button
-                          variant="primary"
-                          icon="plus"
-                          commandFor="module-menu"
-                        >
-                          Add module
+                          Advanced builder
                         </s-button>
-                        <s-menu id="module-menu" accessibilityLabel="Modules">
-                          <s-button onClick={() => pickProducts()}>
-                            Single Product Upsell
-                          </s-button>
-                        </s-menu>
-                      </s-stack>
-                      {f.modules.map((m, i) => (
-                        // Plain div: native drag and drop doesn't start on web components. Arrow keys move it too.
-                        <div
-                          key={m.productId}
-                          draggable
-                          role="button"
-                          aria-roledescription="draggable item"
-                          tabIndex={0}
-                          aria-label={`${m.title}. Use the up and down arrow keys to move it.`}
-                          style={{
-                            cursor: dragModule === i ? "grabbing" : "grab",
-                          }}
-                          onKeyDown={(e) => {
-                            if (
-                              e.target !== e.currentTarget ||
-                              (e.key !== "ArrowUp" && e.key !== "ArrowDown")
-                            )
-                              return;
-                            e.preventDefault();
-                            moveModule(i, e.key === "ArrowUp" ? i - 1 : i + 1);
-                          }}
-                          onDragStart={(e) => {
-                            e.dataTransfer.effectAllowed = "move";
-                            e.dataTransfer.setData("text/plain", m.productId);
-                            setDragModule(i);
-                          }}
-                          onDragEnter={() => {
-                            if (dragModule === null || dragModule === i) return;
-                            moveModule(dragModule, i);
-                            setDragModule(i);
-                          }}
-                          onDragOver={(e) => e.preventDefault()}
-                          onDrop={(e) => e.preventDefault()}
-                          onDragEnd={() => setDragModule(null)}
-                        >
-                          <s-box
-                            border="base"
-                            borderRadius="base"
-                            padding="small"
-                            background={
-                              dragModule === i ? "subdued" : undefined
-                            }
-                          >
-                            <s-grid
-                              gridTemplateColumns="auto auto 1fr auto auto"
-                              gap="small"
-                              alignItems="center"
-                            >
-                              <s-icon type="drag-handle" tone="neutral" />
-                              {m.image ? (
-                                <s-thumbnail
-                                  src={m.image}
-                                  alt=""
-                                  size="small"
-                                />
-                              ) : (
-                                <s-icon type="discount" />
-                              )}
-                              <s-stack gap="none">
-                                <s-stack
-                                  direction="inline"
-                                  gap="small-200"
-                                  alignItems="center"
-                                >
-                                  <s-text type="strong">
-                                    Single Product Upsell
-                                  </s-text>
-                                  <s-badge tone="success">Active</s-badge>
-                                </s-stack>
-                                <s-text color="subdued">{m.title}</s-text>
-                              </s-stack>
-                              <s-button onClick={() => open(`configure-${i}`)}>
-                                Configure
-                              </s-button>
-                              <s-button
-                                variant="tertiary"
-                                icon="delete"
-                                accessibilityLabel={`Remove ${m.title}`}
-                                onClick={() =>
-                                  set(
-                                    "modules",
-                                    f.modules.filter((_, j) => j !== i),
-                                  )
-                                }
-                              />
-                              <s-modal
-                                id={`configure-${i}`}
-                                heading="Single Product Upsell"
-                              >
-                                <s-stack gap="base">
-                                  <s-stack
-                                    direction="inline"
-                                    gap="base"
-                                    alignItems="center"
-                                  >
-                                    {m.image ? (
-                                      <s-thumbnail
-                                        src={m.image}
-                                        alt=""
-                                        size="base"
-                                      />
-                                    ) : null}
-                                    <s-stack gap="none">
-                                      <s-text type="strong">{m.title}</s-text>
-                                      {m.price ? (
-                                        <s-text color="subdued">
-                                          {money(m.price)}
-                                        </s-text>
-                                      ) : null}
-                                    </s-stack>
-                                  </s-stack>
-                                  <s-stack direction="inline">
-                                    <s-button onClick={() => pickProducts(i)}>
-                                      Change product
-                                    </s-button>
-                                  </s-stack>
-                                  <s-divider />
-                                  <s-text color="subdued">
-                                    Texts for this strategy
-                                  </s-text>
-                                  <s-text-field
-                                    label="Headline"
-                                    value={f.headline}
-                                    maxLength={80}
-                                    onInput={(e) =>
-                                      set("headline", e.currentTarget.value)
-                                    }
-                                  />
-                                  <s-text-area
-                                    label="Description"
-                                    rows={2}
-                                    value={f.description}
-                                    maxLength={300}
-                                    onInput={(e) =>
-                                      set("description", e.currentTarget.value)
-                                    }
-                                  />
-                                  <s-text-field
-                                    label="Button text"
-                                    value={f.buttonText}
-                                    maxLength={30}
-                                    onInput={(e) =>
-                                      set("buttonText", e.currentTarget.value)
-                                    }
-                                  />
-                                </s-stack>
-                                <s-button
-                                  slot="primary-action"
-                                  commandFor={`configure-${i}`}
-                                  command="--hide"
-                                >
-                                  Done
-                                </s-button>
-                              </s-modal>
-                            </s-grid>
-                          </s-box>
-                        </div>
-                      ))}
-                      {!f.modules.length ? (
-                        <s-text color="subdued">
-                          No products yet. Add a module to choose what to offer.
-                        </s-text>
-                      ) : null}
-                    </s-stack>
-                  </s-section>
-
-                  {/* Discount */}
-                  <Card
-                    heading="Strategy Discount"
-                    description="Offer a unique discount if customers add products from this strategy."
-                  >
-                    {f.discountType === "PERCENTAGE" ? (
-                      <s-text-field
-                        label="Discount percentage"
-                        readOnly
-                        value={`${f.discountValue}%`}
-                      />
-                    ) : (
-                      <s-stack gap="small-300">
-                        <s-text type="strong">Discount</s-text>
-                        <s-text>{discountSummary(f, money)}</s-text>
-                      </s-stack>
-                    )}
-                    <s-text-field
-                      label="Discount code"
-                      icon="discount"
-                      readOnly
-                      value={f.discountCode}
-                      placeholder="No code"
-                      details="The discount name customers will see in their cart"
-                    />
-                    <s-stack direction="inline" gap="small">
-                      <s-button onClick={() => open("strategy-discount-modal")}>
-                        Edit discount
-                      </s-button>
-                      <s-button
-                        variant="tertiary"
-                        onClick={() =>
-                          setF((p) => ({
-                            ...p,
-                            discountValue: 0,
-                            discountCode: "",
-                          }))
-                        }
-                      >
-                        Remove discount
-                      </s-button>
-                    </s-stack>
-                  </Card>
-
-                  <Card
-                    heading="Quantity Limits"
-                    description="Limit how many discounted products customers can add from this strategy."
-                  >
-                    <s-number-field
-                      label="Maximum quantity per order"
-                      min={1}
-                      max={99}
-                      value={f.maxQuantity == null ? "" : String(f.maxQuantity)}
-                      placeholder="No limit"
-                      onInput={(e) => {
-                        const n = Math.round(Number(e.currentTarget.value));
-                        set("maxQuantity", n > 0 ? n : null);
-                      }}
-                    />
-                    <s-text color="subdued">
-                      {f.maxQuantity
-                        ? `Customers can add up to ${f.maxQuantity} ${f.maxQuantity === 1 ? "product" : "products"} from this strategy${pct ? ` with the ${pct}% discount` : ""}.`
-                        : "No limit."}
-                    </s-text>
-                    {f.maxQuantity != null ? (
-                      <s-stack direction="inline">
                         <s-button
-                          variant="tertiary"
-                          onClick={() => set("maxQuantity", null)}
+                          variant={
+                            f.buildMode === "GUIDED" ? "primary" : "secondary"
+                          }
+                          onClick={() => set("buildMode", "GUIDED")}
                         >
-                          Remove quantity limit
+                          Guided sentence
                         </s-button>
                       </s-stack>
-                    ) : null}
-                  </Card>
-
-                  <Card
-                    heading={
-                      <>
-                        Product Offer Behavior{" "}
-                        <s-tooltip id="behavior-tip">
-                          What a customer sees once every product here has been
-                          offered.
-                        </s-tooltip>
-                        <s-icon
-                          type="info"
-                          interestFor="behavior-tip"
-                          size="small"
-                        />
-                      </>
                     }
-                    description="Define what happens after showing all products in this strategy."
+                  />
+
+                  <Card
+                    heading="Upsell Strategy Name"
+                    description="Not shown to customers. Use a descriptive name to identify this strategy."
+                    aside={<s-badge>Internal use only</s-badge>}
                   >
-                    <s-choice-list
-                      label="Behavior"
-                      labelAccessibilityVisibility="exclusive"
-                      values={[f.offerBehavior]}
-                      onChange={(e) =>
-                        set(
-                          "offerBehavior",
-                          ((e.currentTarget as unknown as { values: string[] })
-                            .values[0] ??
-                            "RESHOW") as StrategyForm["offerBehavior"],
-                        )
-                      }
+                    <s-grid
+                      gridTemplateColumns="minmax(0, 1fr) 150px"
+                      gap="small"
+                      alignItems="end"
                     >
-                      <s-choice value="RESHOW">
-                        Re-show products <s-badge>Recommended</s-badge>
-                        <s-text slot="details">
-                          Continue showing products after all products have been
-                          shown once.
-                        </s-text>
-                      </s-choice>
-                      <s-choice value="FALLBACK">
-                        Use fallback strategy
-                        <s-text slot="details">
-                          Use fallback strategy products after all products have
-                          been shown once.
-                        </s-text>
-                      </s-choice>
-                      <s-choice value="NONE">
-                        Don&apos;t show any
-                        <s-text slot="details">
-                          After all products have been shown once, don&apos;t
-                          show any offers.
-                        </s-text>
-                      </s-choice>
-                    </s-choice-list>
-                    {f.offerBehavior === "FALLBACK" ? (
+                      <s-text-field
+                        label="Internal Name"
+                        value={f.title}
+                        onInput={(e) => set("title", e.currentTarget.value)}
+                      />
                       <s-select
-                        label="Fallback strategy"
-                        value={f.fallbackOfferId}
+                        label="Status"
+                        labelAccessibilityVisibility="exclusive"
+                        value={f.status}
                         onChange={(e) =>
-                          set("fallbackOfferId", e.currentTarget.value)
+                          set("status", e.currentTarget.value as Status)
                         }
                       >
-                        <s-option value="">Choose a strategy</s-option>
-                        {d.others.map((o) => (
-                          <s-option key={o.id} value={o.id}>
-                            {o.title}
+                        {STATUSES.map((s) => (
+                          <s-option key={s} value={s}>
+                            {STATUS_LABEL[s]}
                           </s-option>
                         ))}
                       </s-select>
-                    ) : null}
+                    </s-grid>
                   </Card>
-                </>
-              )}
 
-              {/* Before you publish */}
-              <s-section>
-                <s-stack gap="small">
-                  <s-text type="strong">Before you publish</s-text>
-                  {issues.length ? (
-                    issues.map((i) => (
-                      <s-stack
-                        direction="inline"
-                        gap="small"
-                        alignItems="center"
-                        key={i}
-                      >
-                        <s-badge tone="warning">To do</s-badge>
-                        <s-text>{i}</s-text>
+                  {f.buildMode === "GUIDED" ? (
+                    <s-section>
+                      <s-stack gap="base">
+                        <s-grid
+                          gridTemplateColumns="auto minmax(0, 1fr)"
+                          gap="small large"
+                          alignItems="center"
+                        >
+                          <s-text>On</s-text>
+                          <SentenceChip
+                            text={sentencePlacements}
+                            empty={!f.placements.length}
+                            onClick={() => {
+                              setPlacementDraft(f.placements);
+                              open("placements-modal");
+                            }}
+                          />
+                          <s-text>offer</s-text>
+                          <SentenceChip
+                            text={f.modules[0]?.title ?? "choose a product"}
+                            empty={!f.modules.length}
+                            onClick={() =>
+                              f.modules.length
+                                ? pickProducts(0)
+                                : pickProducts()
+                            }
+                          />
+                          <s-text>to</s-text>
+                          <SentenceChip
+                            text={audienceText}
+                            onClick={() => {
+                              setSpendDraft(
+                                simpleSpend ? String(simpleSpend.amount) : "",
+                              );
+                              setAudienceDraft(
+                                f.audience === "FILTER" && f.conditions.length
+                                  ? "SPEND"
+                                  : "ALL",
+                              );
+                              open("audience-modal");
+                            }}
+                          />
+                          <s-text>at</s-text>
+                          <SentenceChip
+                            text={discountSummary(f, money)}
+                            empty={
+                              f.discountType !== "BUY_X_GET_Y" &&
+                              !(f.discountValue > 0)
+                            }
+                            onClick={() => open("strategy-discount-modal")}
+                          />
+                        </s-grid>
+                        <s-text color="subdued">
+                          Click any highlighted field to set it up - the
+                          sentence updates as you build.
+                        </s-text>
                       </s-stack>
-                    ))
+                    </s-section>
                   ) : (
-                    <s-stack direction="inline" gap="small" alignItems="center">
-                      <s-badge tone="success">Ready</s-badge>
-                      <s-text>
-                        {onCheckout
-                          ? "This strategy will show on your selected placements. For Checkout, add the “Amplio checkout upsell” block in the checkout editor (checkout steps need Shopify Plus)."
-                          : "This strategy will show on your selected placements."}
-                      </s-text>
-                    </s-stack>
-                  )}
-                </s-stack>
-              </s-section>
+                    <>
+                      {/* Who should see this upsell */}
+                      <s-section>
+                        <s-stack gap="base">
+                          <s-stack
+                            direction="inline"
+                            justifyContent="space-between"
+                            alignItems="center"
+                          >
+                            <s-stack
+                              direction="inline"
+                              gap="small-200"
+                              alignItems="center"
+                            >
+                              <s-heading>Who should see this upsell?</s-heading>
+                              <s-tooltip id="who-tip">
+                                Filters use the order the customer just placed.
+                              </s-tooltip>
+                              <s-icon type="info" interestFor="who-tip" />
+                            </s-stack>
+                            <s-button
+                              variant="tertiary"
+                              icon={whoOpen ? "chevron-up" : "chevron-down"}
+                              accessibilityLabel={
+                                whoOpen ? "Collapse" : "Expand"
+                              }
+                              onClick={() => setWhoOpen((v) => !v)}
+                            />
+                          </s-stack>
+                          {whoOpen ? (
+                            <>
+                              <s-text color="subdued">
+                                Set conditions to control which customers are
+                                eligible for this upsell.
+                              </s-text>
+                              <s-choice-list
+                                label="Audience"
+                                labelAccessibilityVisibility="exclusive"
+                                values={[f.audience]}
+                                onChange={(e) =>
+                                  set(
+                                    "audience",
+                                    ((
+                                      e.currentTarget as unknown as {
+                                        values: string[];
+                                      }
+                                    ).values[0] ?? "ALL") as "ALL" | "FILTER",
+                                  )
+                                }
+                              >
+                                <s-choice value="ALL">
+                                  Show to all customers{" "}
+                                  <s-badge>Recommended</s-badge>
+                                  <s-text slot="details">
+                                    Every customer who reaches this surface will
+                                    see the offer.
+                                  </s-text>
+                                </s-choice>
+                                <s-choice value="FILTER">
+                                  Filter to specific customers
+                                  <s-text slot="details">
+                                    Only customers who match the filters below
+                                    will see this offer.
+                                  </s-text>
+                                </s-choice>
+                              </s-choice-list>
+                              {f.audience === "FILTER" ? (
+                                <s-stack gap="small">
+                                  <s-stack direction="inline">
+                                    <s-button
+                                      variant="primary"
+                                      icon="plus"
+                                      commandFor="filter-menu"
+                                    >
+                                      Add filter
+                                    </s-button>
+                                    <s-menu
+                                      id="filter-menu"
+                                      accessibilityLabel="Filters"
+                                    >
+                                      <s-button
+                                        onClick={() =>
+                                          addCondition("ORDER_TOTAL")
+                                        }
+                                      >
+                                        Order Total
+                                      </s-button>
+                                      <s-button
+                                        onClick={() => addCondition("PRODUCTS")}
+                                      >
+                                        Products in order
+                                      </s-button>
+                                    </s-menu>
+                                  </s-stack>
+                                  {f.conditions.map((c, i) => {
+                                    const isOpen = !collapsed.includes(i);
+                                    return (
+                                      <s-box
+                                        key={i}
+                                        border="base"
+                                        borderRadius="base"
+                                        padding="small base"
+                                      >
+                                        <s-stack gap="small">
+                                          <s-grid
+                                            gridTemplateColumns="auto minmax(0, 1fr) auto auto"
+                                            gap="small"
+                                            alignItems="center"
+                                          >
+                                            <s-button
+                                              variant="tertiary"
+                                              icon={
+                                                isOpen
+                                                  ? "chevron-up"
+                                                  : "chevron-down"
+                                              }
+                                              accessibilityLabel={
+                                                isOpen
+                                                  ? "Collapse filter"
+                                                  : "Expand filter"
+                                              }
+                                              onClick={() =>
+                                                setCollapsed((x) =>
+                                                  isOpen
+                                                    ? [...x, i]
+                                                    : x.filter((y) => y !== i),
+                                                )
+                                              }
+                                            />
+                                            <s-text type="strong">
+                                              {c.type === "ORDER_TOTAL"
+                                                ? "Order Total"
+                                                : "Products in order"}
+                                            </s-text>
+                                            <s-select
+                                              label="Group"
+                                              labelAccessibilityVisibility="exclusive"
+                                              value={String(c.group)}
+                                              onChange={(e) =>
+                                                setCondition(i, {
+                                                  ...c,
+                                                  group: Number(
+                                                    e.currentTarget.value,
+                                                  ),
+                                                })
+                                              }
+                                            >
+                                              {[1, 2, 3].map((g) => (
+                                                <s-option
+                                                  key={g}
+                                                  value={String(g)}
+                                                >
+                                                  Group {g}
+                                                </s-option>
+                                              ))}
+                                            </s-select>
+                                            <s-button
+                                              variant="tertiary"
+                                              icon="delete"
+                                              accessibilityLabel="Remove filter"
+                                              onClick={() =>
+                                                set(
+                                                  "conditions",
+                                                  f.conditions.filter(
+                                                    (_, j) => j !== i,
+                                                  ),
+                                                )
+                                              }
+                                            />
+                                          </s-grid>
+                                          {isOpen &&
+                                          c.type === "ORDER_TOTAL" ? (
+                                            <>
+                                              <s-text color="subdued">
+                                                Rule is met when the order total
+                                                matches the condition.
+                                              </s-text>
+                                              <s-select
+                                                label="Condition"
+                                                labelAccessibilityVisibility="exclusive"
+                                                value={c.op}
+                                                onChange={(e) =>
+                                                  setCondition(i, {
+                                                    ...c,
+                                                    op:
+                                                      e.currentTarget.value ===
+                                                      "LTE"
+                                                        ? "LTE"
+                                                        : "GTE",
+                                                  })
+                                                }
+                                              >
+                                                <s-option value="GTE">
+                                                  at least (≥)
+                                                </s-option>
+                                                <s-option value="LTE">
+                                                  at most (≤)
+                                                </s-option>
+                                              </s-select>
+                                              <s-number-field
+                                                label="Amount (shop currency)"
+                                                min={0}
+                                                value={String(c.amount)}
+                                                onInput={(e) =>
+                                                  setCondition(i, {
+                                                    ...c,
+                                                    amount: Math.max(
+                                                      0,
+                                                      Number(
+                                                        e.currentTarget.value,
+                                                      ) || 0,
+                                                    ),
+                                                  })
+                                                }
+                                              />
+                                            </>
+                                          ) : null}
+                                          {isOpen && c.type === "PRODUCTS" ? (
+                                            <>
+                                              <s-text color="subdued">
+                                                Rule is met when the order
+                                                contains at least one of these
+                                                products.
+                                              </s-text>
+                                              {c.titles.length ? (
+                                                <s-stack
+                                                  direction="inline"
+                                                  gap="small-200"
+                                                >
+                                                  {c.titles.map((t, j) => (
+                                                    <s-chip key={c.ids[j] ?? t}>
+                                                      {t}
+                                                    </s-chip>
+                                                  ))}
+                                                </s-stack>
+                                              ) : null}
+                                              <s-stack direction="inline">
+                                                <s-button
+                                                  onClick={() =>
+                                                    pickConditionProducts(i)
+                                                  }
+                                                >
+                                                  {c.ids.length
+                                                    ? "Edit products"
+                                                    : "Choose products"}
+                                                </s-button>
+                                              </s-stack>
+                                            </>
+                                          ) : null}
+                                        </s-stack>
+                                      </s-box>
+                                    );
+                                  })}
+                                  {f.conditions.length > 1 ? (
+                                    <s-text color="subdued">
+                                      Filters in the same group must all match;
+                                      any one group matching is enough.
+                                    </s-text>
+                                  ) : null}
+                                </s-stack>
+                              ) : null}
+                            </>
+                          ) : null}
+                        </s-stack>
+                      </s-section>
 
-              {/* Schedule */}
-              <Card
-                heading="Schedule"
-                description="Leave these empty to go live as soon as you save."
-              >
-                {(
-                  [
-                    {
-                      label: "Goes live",
-                      date: "startDate",
-                      time: "startTime",
-                      required: f.status === "SCHEDULED",
-                    },
-                    {
-                      label: "Turns off",
-                      date: "endDate",
-                      time: "endTime",
-                      required: false,
-                    },
-                  ] as const
-                ).map((row) => (
-                  <s-stack gap="small-300" key={row.label}>
-                    <s-text type="strong">
-                      {row.label}
-                      {row.required ? (
-                        <s-text tone="critical"> *</s-text>
-                      ) : null}
-                    </s-text>
-                    <s-query-container>
-                      <s-grid
-                        gridTemplateColumns="@container (inline-size > 560px) 1fr 140px 1.3fr auto, 1fr auto"
-                        gap="small"
-                        alignItems="center"
+                      {/* What to offer */}
+                      <s-section>
+                        <s-stack gap="base">
+                          <s-stack gap="small-300">
+                            <s-stack
+                              direction="inline"
+                              gap="small-200"
+                              alignItems="center"
+                            >
+                              <s-heading>What to offer</s-heading>
+                              <s-tooltip id="offer-tip">
+                                The first product that isn&apos;t already in the
+                                order is offered.
+                              </s-tooltip>
+                              <s-icon type="info" interestFor="offer-tip" />
+                            </s-stack>
+                            <s-text color="subdued">
+                              Select which products will be recommended to
+                              customers when this strategy applies. The order
+                              here determines which product is shown first in
+                              checkout - drag to reorder.
+                            </s-text>
+                          </s-stack>
+                          <s-stack direction="inline">
+                            <s-button
+                              variant="primary"
+                              icon="plus"
+                              commandFor="module-menu"
+                            >
+                              Add module
+                            </s-button>
+                            <s-menu
+                              id="module-menu"
+                              accessibilityLabel="Modules"
+                            >
+                              <s-button onClick={() => pickProducts()}>
+                                Single Product Upsell
+                              </s-button>
+                            </s-menu>
+                          </s-stack>
+                          {f.modules.map((m, i) => (
+                            // Plain div: native drag and drop doesn't start on web components. Arrow keys move it too.
+                            <div
+                              key={m.productId}
+                              draggable
+                              role="button"
+                              aria-roledescription="draggable item"
+                              tabIndex={0}
+                              aria-label={`${m.title}. Use the up and down arrow keys to move it.`}
+                              style={{
+                                cursor: dragModule === i ? "grabbing" : "grab",
+                              }}
+                              onKeyDown={(e) => {
+                                if (
+                                  e.target !== e.currentTarget ||
+                                  (e.key !== "ArrowUp" && e.key !== "ArrowDown")
+                                )
+                                  return;
+                                e.preventDefault();
+                                moveModule(
+                                  i,
+                                  e.key === "ArrowUp" ? i - 1 : i + 1,
+                                );
+                              }}
+                              onDragStart={(e) => {
+                                e.dataTransfer.effectAllowed = "move";
+                                e.dataTransfer.setData(
+                                  "text/plain",
+                                  m.productId,
+                                );
+                                setDragModule(i);
+                              }}
+                              onDragEnter={() => {
+                                if (dragModule === null || dragModule === i)
+                                  return;
+                                moveModule(dragModule, i);
+                                setDragModule(i);
+                              }}
+                              onDragOver={(e) => e.preventDefault()}
+                              onDrop={(e) => e.preventDefault()}
+                              onDragEnd={() => setDragModule(null)}
+                            >
+                              <s-box
+                                border="base"
+                                borderRadius="base"
+                                padding="small"
+                                background={
+                                  dragModule === i ? "subdued" : undefined
+                                }
+                              >
+                                <s-grid
+                                  gridTemplateColumns="auto auto minmax(0, 1fr) auto auto"
+                                  gap="small"
+                                  alignItems="center"
+                                >
+                                  <s-icon type="drag-handle" tone="neutral" />
+                                  {m.image ? (
+                                    <s-thumbnail
+                                      src={m.image}
+                                      alt=""
+                                      size="small"
+                                    />
+                                  ) : (
+                                    <s-icon type="discount" />
+                                  )}
+                                  <s-stack gap="none">
+                                    <s-stack
+                                      direction="inline"
+                                      gap="small-200"
+                                      alignItems="center"
+                                    >
+                                      <s-text type="strong">
+                                        Single Product Upsell
+                                      </s-text>
+                                      <s-badge tone="success">Active</s-badge>
+                                    </s-stack>
+                                    <s-text color="subdued">{m.title}</s-text>
+                                  </s-stack>
+                                  <s-button
+                                    onClick={() => open(`configure-${i}`)}
+                                  >
+                                    Configure
+                                  </s-button>
+                                  <s-button
+                                    variant="tertiary"
+                                    icon="delete"
+                                    accessibilityLabel={`Remove ${m.title}`}
+                                    onClick={() =>
+                                      set(
+                                        "modules",
+                                        f.modules.filter((_, j) => j !== i),
+                                      )
+                                    }
+                                  />
+                                  <s-modal
+                                    id={`configure-${i}`}
+                                    heading="Single Product Upsell"
+                                  >
+                                    <s-stack gap="base">
+                                      <s-stack
+                                        direction="inline"
+                                        gap="base"
+                                        alignItems="center"
+                                      >
+                                        {m.image ? (
+                                          <s-thumbnail
+                                            src={m.image}
+                                            alt=""
+                                            size="base"
+                                          />
+                                        ) : null}
+                                        <s-stack gap="none">
+                                          <s-text type="strong">
+                                            {m.title}
+                                          </s-text>
+                                          {m.price ? (
+                                            <s-text color="subdued">
+                                              {money(m.price)}
+                                            </s-text>
+                                          ) : null}
+                                        </s-stack>
+                                      </s-stack>
+                                      <s-stack direction="inline">
+                                        <s-button
+                                          onClick={() => pickProducts(i)}
+                                        >
+                                          Change product
+                                        </s-button>
+                                      </s-stack>
+                                      <s-divider />
+                                      <s-text color="subdued">
+                                        Texts for this strategy
+                                      </s-text>
+                                      <s-text-field
+                                        label="Headline"
+                                        value={f.headline}
+                                        maxLength={80}
+                                        onInput={(e) =>
+                                          set("headline", e.currentTarget.value)
+                                        }
+                                      />
+                                      <s-text-area
+                                        label="Description"
+                                        rows={2}
+                                        value={f.description}
+                                        maxLength={300}
+                                        onInput={(e) =>
+                                          set(
+                                            "description",
+                                            e.currentTarget.value,
+                                          )
+                                        }
+                                      />
+                                      <s-text-field
+                                        label="Button text"
+                                        value={f.buttonText}
+                                        maxLength={30}
+                                        onInput={(e) =>
+                                          set(
+                                            "buttonText",
+                                            e.currentTarget.value,
+                                          )
+                                        }
+                                      />
+                                    </s-stack>
+                                    <s-button
+                                      slot="primary-action"
+                                      commandFor={`configure-${i}`}
+                                      command="--hide"
+                                    >
+                                      Done
+                                    </s-button>
+                                  </s-modal>
+                                </s-grid>
+                              </s-box>
+                            </div>
+                          ))}
+                          {!f.modules.length ? (
+                            <s-text color="subdued">
+                              No products yet. Add a module to choose what to
+                              offer.
+                            </s-text>
+                          ) : null}
+                        </s-stack>
+                      </s-section>
+
+                      {/* Discount */}
+                      <Card
+                        heading="Strategy Discount"
+                        description="Offer a unique discount if customers add products from this strategy."
                       >
-                        <DateField
-                          id={`schedule-${row.date}`}
-                          label={`${row.label} date`}
-                          labelHidden
-                          value={f[row.date]}
-                          onChange={(v) => set(row.date, v)}
+                        {f.discountType === "PERCENTAGE" ? (
+                          <s-text-field
+                            label="Discount percentage"
+                            readOnly
+                            value={`${f.discountValue}%`}
+                          />
+                        ) : (
+                          <s-stack gap="small-300">
+                            <s-text type="strong">Discount</s-text>
+                            <s-text>{discountSummary(f, money)}</s-text>
+                          </s-stack>
+                        )}
+                        <s-text-field
+                          label="Discount code"
+                          icon="discount"
+                          readOnly
+                          value={f.discountCode}
+                          placeholder="No code"
+                          details="The discount name customers will see in their cart"
                         />
-                        <s-select
-                          label={`${row.label} time`}
-                          labelAccessibilityVisibility="exclusive"
-                          icon="clock"
-                          value={f[row.time]}
-                          onChange={(e) => set(row.time, e.currentTarget.value)}
-                        >
-                          <s-option value="">--:--</s-option>
-                          {(TIMES.includes(f[row.time]) || !f[row.time]
-                            ? TIMES
-                            : [...TIMES, f[row.time]].sort()
-                          ).map((t) => (
-                            <s-option key={t} value={t}>
-                              {time12(t)}
-                            </s-option>
-                          ))}
-                        </s-select>
-                        <s-select
-                          label="Time zone"
-                          labelAccessibilityVisibility="exclusive"
-                          value={f.tz}
-                          onChange={(e) => set("tz", e.currentTarget.value)}
-                        >
-                          {zones.map((z) => (
-                            <s-option key={z} value={z}>
-                              {z === f.tz || z === d.shopTz ? zoneLabel(z) : z}
-                            </s-option>
-                          ))}
-                        </s-select>
-                        <s-button
-                          variant="tertiary"
-                          icon="x"
-                          accessibilityLabel={`Clear ${row.label}`}
-                          onClick={() =>
-                            setF((p) => ({
-                              ...p,
-                              [row.date]: "",
-                              [row.time]: "",
-                            }))
+                        <s-stack direction="inline" gap="small">
+                          <s-button
+                            onClick={() => open("strategy-discount-modal")}
+                          >
+                            Edit discount
+                          </s-button>
+                          <s-button
+                            variant="tertiary"
+                            onClick={() =>
+                              setF((p) => ({
+                                ...p,
+                                discountValue: 0,
+                                discountCode: "",
+                              }))
+                            }
+                          >
+                            Remove discount
+                          </s-button>
+                        </s-stack>
+                      </Card>
+
+                      <Card
+                        heading="Quantity Limits"
+                        description="Limit how many discounted products customers can add from this strategy."
+                      >
+                        <s-number-field
+                          label="Maximum quantity per order"
+                          min={1}
+                          max={99}
+                          value={
+                            f.maxQuantity == null ? "" : String(f.maxQuantity)
                           }
+                          placeholder="No limit"
+                          onInput={(e) => {
+                            const n = Math.round(Number(e.currentTarget.value));
+                            set("maxQuantity", n > 0 ? n : null);
+                          }}
                         />
-                      </s-grid>
-                    </s-query-container>
+                        <s-text color="subdued">
+                          {f.maxQuantity
+                            ? `Customers can add up to ${f.maxQuantity} ${f.maxQuantity === 1 ? "product" : "products"} from this strategy${pct ? ` with the ${pct}% discount` : ""}.`
+                            : "No limit."}
+                        </s-text>
+                        {f.maxQuantity != null ? (
+                          <s-stack direction="inline">
+                            <s-button
+                              variant="tertiary"
+                              onClick={() => set("maxQuantity", null)}
+                            >
+                              Remove quantity limit
+                            </s-button>
+                          </s-stack>
+                        ) : null}
+                      </Card>
+
+                      <Card
+                        heading={
+                          <>
+                            Product Offer Behavior{" "}
+                            <s-tooltip id="behavior-tip">
+                              What a customer sees once every product here has
+                              been offered.
+                            </s-tooltip>
+                            <s-icon
+                              type="info"
+                              interestFor="behavior-tip"
+                              size="small"
+                            />
+                          </>
+                        }
+                        description="Define what happens after showing all products in this strategy."
+                      >
+                        <s-choice-list
+                          label="Behavior"
+                          labelAccessibilityVisibility="exclusive"
+                          values={[f.offerBehavior]}
+                          onChange={(e) =>
+                            set(
+                              "offerBehavior",
+                              ((
+                                e.currentTarget as unknown as {
+                                  values: string[];
+                                }
+                              ).values[0] ??
+                                "RESHOW") as StrategyForm["offerBehavior"],
+                            )
+                          }
+                        >
+                          <s-choice value="RESHOW">
+                            Re-show products <s-badge>Recommended</s-badge>
+                            <s-text slot="details">
+                              Continue showing products after all products have
+                              been shown once.
+                            </s-text>
+                          </s-choice>
+                          <s-choice value="FALLBACK">
+                            Use fallback strategy
+                            <s-text slot="details">
+                              Use fallback strategy products after all products
+                              have been shown once.
+                            </s-text>
+                          </s-choice>
+                          <s-choice value="NONE">
+                            Don&apos;t show any
+                            <s-text slot="details">
+                              After all products have been shown once,
+                              don&apos;t show any offers.
+                            </s-text>
+                          </s-choice>
+                        </s-choice-list>
+                        {f.offerBehavior === "FALLBACK" ? (
+                          <s-select
+                            label="Fallback strategy"
+                            value={f.fallbackOfferId}
+                            onChange={(e) =>
+                              set("fallbackOfferId", e.currentTarget.value)
+                            }
+                          >
+                            <s-option value="">Choose a strategy</s-option>
+                            {d.others.map((o) => (
+                              <s-option key={o.id} value={o.id}>
+                                {o.title}
+                              </s-option>
+                            ))}
+                          </s-select>
+                        ) : null}
+                      </Card>
+                    </>
+                  )}
+
+                  {/* Before you publish */}
+                  <s-section>
+                    <s-stack gap="small">
+                      <s-text type="strong">Before you publish</s-text>
+                      {issues.length ? (
+                        issues.map((i) => (
+                          <s-stack
+                            direction="inline"
+                            gap="small"
+                            alignItems="center"
+                            key={i}
+                          >
+                            <s-badge tone="warning">To do</s-badge>
+                            <s-text>{i}</s-text>
+                          </s-stack>
+                        ))
+                      ) : (
+                        <s-stack
+                          direction="inline"
+                          gap="small"
+                          alignItems="center"
+                        >
+                          <s-badge tone="success">Ready</s-badge>
+                          <s-text>
+                            {onCheckout
+                              ? "This strategy will show on your selected placements. For checkout placements, add the Amplio checkout blocks (upsell, checkbox, free shipping) in the checkout editor (checkout steps need Shopify Plus)."
+                              : "This strategy will show on your selected placements."}
+                          </s-text>
+                        </s-stack>
+                      )}
+                    </s-stack>
+                  </s-section>
+
+                  {/* Schedule */}
+                  <Card
+                    heading="Schedule"
+                    description="Leave these empty to go live as soon as you save."
+                  >
+                    {(
+                      [
+                        {
+                          label: "Goes live",
+                          date: "startDate",
+                          time: "startTime",
+                          required: f.status === "SCHEDULED",
+                        },
+                        {
+                          label: "Turns off",
+                          date: "endDate",
+                          time: "endTime",
+                          required: false,
+                        },
+                      ] as const
+                    ).map((row) => (
+                      <s-stack gap="small-300" key={row.label}>
+                        <s-text type="strong">
+                          {row.label}
+                          {row.required ? (
+                            <s-text tone="critical"> *</s-text>
+                          ) : null}
+                        </s-text>
+                        <s-query-container>
+                          <s-grid
+                            gridTemplateColumns="@container (inline-size > 560px) 1fr 140px 1.3fr auto, 1fr auto"
+                            gap="small"
+                            alignItems="center"
+                          >
+                            <DateField
+                              id={`schedule-${row.date}`}
+                              label={`${row.label} date`}
+                              labelHidden
+                              value={f[row.date]}
+                              onChange={(v) => set(row.date, v)}
+                            />
+                            <s-select
+                              label={`${row.label} time`}
+                              labelAccessibilityVisibility="exclusive"
+                              icon="clock"
+                              value={f[row.time]}
+                              onChange={(e) =>
+                                set(row.time, e.currentTarget.value)
+                              }
+                            >
+                              <s-option value="">--:--</s-option>
+                              {(TIMES.includes(f[row.time]) || !f[row.time]
+                                ? TIMES
+                                : [...TIMES, f[row.time]].sort()
+                              ).map((t) => (
+                                <s-option key={t} value={t}>
+                                  {time12(t)}
+                                </s-option>
+                              ))}
+                            </s-select>
+                            <s-select
+                              label="Time zone"
+                              labelAccessibilityVisibility="exclusive"
+                              value={f.tz}
+                              onChange={(e) => set("tz", e.currentTarget.value)}
+                            >
+                              {zones.map((z) => (
+                                <s-option key={z} value={z}>
+                                  {z === f.tz || z === d.shopTz
+                                    ? zoneLabel(z)
+                                    : z}
+                                </s-option>
+                              ))}
+                            </s-select>
+                            <s-button
+                              variant="tertiary"
+                              icon="x"
+                              accessibilityLabel={`Clear ${row.label}`}
+                              onClick={() =>
+                                setF((p) => ({
+                                  ...p,
+                                  [row.date]: "",
+                                  [row.time]: "",
+                                }))
+                              }
+                            />
+                          </s-grid>
+                        </s-query-container>
+                      </s-stack>
+                    ))}
+                    <s-text color="subdued">
+                      Saving with a future go-live time sets the strategy to
+                      Scheduled - it won&apos;t show offers until then. When the
+                      end time passes, it&apos;s paused automatically
+                      (reactivate or reschedule any time).
+                    </s-text>
+                  </Card>
+
+                  <s-stack alignItems="center" gap="small-300">
+                    <s-button
+                      variant="tertiary"
+                      icon={showAdvanced ? "chevron-up" : "chevron-down"}
+                      onClick={() => setShowAdvanced((v) => !v)}
+                    >
+                      {showAdvanced ? "Hide" : "Show"} Advanced Strategy
+                      Settings
+                    </s-button>
+                    <s-text color="subdued">
+                      These advanced settings let you further customize the
+                      strategy.
+                    </s-text>
                   </s-stack>
-                ))}
-                <s-text color="subdued">
-                  Saving with a future go-live time sets the strategy to
-                  Scheduled - it won&apos;t show offers until then. When the end
-                  time passes, it&apos;s paused automatically (reactivate or
-                  reschedule any time).
-                </s-text>
-              </Card>
 
-              <s-stack alignItems="center" gap="small-300">
-                <s-button
-                  variant="tertiary"
-                  icon={showAdvanced ? "chevron-up" : "chevron-down"}
-                  onClick={() => setShowAdvanced((v) => !v)}
-                >
-                  {showAdvanced ? "Hide" : "Show"} Advanced Strategy Settings
-                </s-button>
-                <s-text color="subdued">
-                  These advanced settings let you further customize the
-                  strategy.
-                </s-text>
-              </s-stack>
-
-              {showAdvanced ? (
-                <Card
-                  heading="One-Click Upsell Settings"
-                  description="Customize the appearance and behavior of your one-click upsell offers"
-                >
-                  <s-divider />
-                  <s-number-field
-                    label="Countdown Timer: limited time offer duration (minutes)"
-                    min={0}
-                    max={120}
-                    value={
-                      f.countdownMinutes == null
-                        ? ""
-                        : String(f.countdownMinutes)
-                    }
-                    placeholder="No timer"
-                    onInput={(e) => {
-                      const n = Math.round(Number(e.currentTarget.value));
-                      set("countdownMinutes", n > 0 ? n : null);
-                    }}
-                  />
-                  <s-choice-list
-                    label="Product Selection"
-                    values={[f.productSelection]}
-                    onChange={(e) =>
-                      set(
-                        "productSelection",
-                        (e.currentTarget as unknown as { values: string[] })
-                          .values[0] === "GRID"
-                          ? "GRID"
-                          : "FIRST",
-                      )
-                    }
-                  >
-                    <s-choice value="FIRST">
-                      Highlight the first offer (Recommended)
-                      <s-text slot="details">
-                        Customers can only add one product at a time
-                      </s-text>
-                    </s-choice>
-                    <s-choice value="GRID">
-                      Show all products in a grid
-                      <s-text slot="details">
-                        Customers can add multiple products and adjust
-                        quantities
-                      </s-text>
-                    </s-choice>
-                  </s-choice-list>
-                  <s-divider />
-                  <s-choice-list
-                    label="Free Shipping Product Selection"
-                    values={[f.freeShippingPick]}
-                    onChange={(e) =>
-                      set(
-                        "freeShippingPick",
-                        (e.currentTarget as unknown as { values: string[] })
-                          .values[0] === "SELECTED"
-                          ? "SELECTED"
-                          : "ANY",
-                      )
-                    }
-                  >
-                    <s-choice value="SELECTED">
-                      Only selected products
-                      <s-text slot="details">
-                        Only show products you have explicitly configured in
-                        modules
-                      </s-text>
-                    </s-choice>
-                    <s-choice value="ANY">
-                      Any product (Recommended)
-                      <s-text slot="details">
-                        Automatically find the best product to fill the
-                        remaining amount for free shipping
-                      </s-text>
-                    </s-choice>
-                  </s-choice-list>
-                </Card>
-              ) : null}
+                  {showAdvanced ? (
+                    <Card
+                      heading="One-Click Upsell Settings"
+                      description="Customize the appearance and behavior of your one-click upsell offers"
+                    >
+                      <s-divider />
+                      <s-number-field
+                        label="Countdown Timer: limited time offer duration (minutes)"
+                        min={0}
+                        max={120}
+                        value={
+                          f.countdownMinutes == null
+                            ? ""
+                            : String(f.countdownMinutes)
+                        }
+                        placeholder="No timer"
+                        onInput={(e) => {
+                          const n = Math.round(Number(e.currentTarget.value));
+                          set("countdownMinutes", n > 0 ? n : null);
+                        }}
+                      />
+                      <s-choice-list
+                        label="Product Selection"
+                        values={[f.productSelection]}
+                        onChange={(e) =>
+                          set(
+                            "productSelection",
+                            (e.currentTarget as unknown as { values: string[] })
+                              .values[0] === "GRID"
+                              ? "GRID"
+                              : "FIRST",
+                          )
+                        }
+                      >
+                        <s-choice value="FIRST">
+                          Highlight the first offer (Recommended)
+                          <s-text slot="details">
+                            Customers can only add one product at a time
+                          </s-text>
+                        </s-choice>
+                        <s-choice value="GRID">
+                          Show all products in a grid
+                          <s-text slot="details">
+                            Customers can add multiple products and adjust
+                            quantities
+                          </s-text>
+                        </s-choice>
+                      </s-choice-list>
+                      <s-divider />
+                      <s-choice-list
+                        label="Free Shipping Product Selection"
+                        values={[f.freeShippingPick]}
+                        onChange={(e) =>
+                          set(
+                            "freeShippingPick",
+                            (e.currentTarget as unknown as { values: string[] })
+                              .values[0] === "SELECTED"
+                              ? "SELECTED"
+                              : "ANY",
+                          )
+                        }
+                      >
+                        <s-choice value="SELECTED">
+                          Only selected products
+                          <s-text slot="details">
+                            Only show products you have explicitly configured in
+                            modules
+                          </s-text>
+                        </s-choice>
+                        <s-choice value="ANY">
+                          Any product (Recommended)
+                          <s-text slot="details">
+                            Automatically find the best product to fill the
+                            remaining amount for free shipping
+                          </s-text>
+                        </s-choice>
+                      </s-choice-list>
+                    </Card>
+                  ) : null}
+                </>
+              ) : (
+                <s-box padding="base" background="subdued" borderRadius="base">
+                  <s-text color="subdued">
+                    Choose your markets and at least one placement above to set
+                    up the rest of this strategy.
+                  </s-text>
+                </s-box>
+              )}
 
               <s-stack alignItems="center" gap="small-300">
                 <s-button
@@ -2079,7 +2190,22 @@ export default function StrategyEditor() {
               ) : null}
             </s-stack>
 
-            <Preview f={f} currency={d.currency} tab={tab} setTab={setTab} />
+            {ready ? (
+              <Preview f={f} currency={d.currency} tab={tab} setTab={setTab} />
+            ) : (
+              <s-box
+                padding="large-100"
+                background="subdued"
+                borderRadius="base"
+              >
+                <s-paragraph color="subdued">
+                  <span style={{ display: "block", textAlign: "center" }}>
+                    Upsell preview will be available after selecting a
+                    placement.
+                  </span>
+                </s-paragraph>
+              </s-box>
+            )}
           </s-grid>
         </s-query-container>
       </Form>
@@ -2225,7 +2351,7 @@ export default function StrategyEditor() {
             />
           ) : null}
           {f.discountType === "BUY_X_GET_Y" ? (
-            <s-grid gridTemplateColumns="1fr 1fr 1fr" gap="small">
+            <s-grid gridTemplateColumns="minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr)" gap="small">
               <s-number-field
                 label="Buy"
                 min={1}
@@ -2365,83 +2491,88 @@ export default function StrategyEditor() {
       </s-modal>
 
       {/* Markets */}
-      <s-modal id="markets-modal" heading="Edit markets">
+      <s-modal id="markets-modal" heading="Select markets" size="large">
         <s-stack gap="base">
-          <s-text color="subdued">
-            Leave everything unticked to show the offer in all markets.
-          </s-text>
           <s-search-field
-            label="Search countries"
+            label="Search markets"
             labelAccessibilityVisibility="exclusive"
-            placeholder="Search countries"
+            placeholder="Search..."
             value={marketSearch}
             onInput={(e) => setMarketSearch(e.currentTarget.value)}
           />
-          <s-stack gap="small-200">
-            {d.markets
-              .filter(
-                (m) =>
-                  !marketSearch ||
-                  `${m.name} ${m.countries.map((c) => `${region(c)} ${c}`).join(" ")}`
-                    .toLowerCase()
-                    .includes(marketSearch.toLowerCase()),
-              )
-              .map((m) => {
-                const all = m.countries.every((c) => marketDraft.includes(c));
-                return (
-                  <s-checkbox
-                    key={m.name}
-                    label={`${m.countries.length === 1 ? `${flag(m.countries[0])} ` : ""}${m.name}${m.currency ? ` · ${m.currency}` : ""}`}
-                    details={
-                      m.countries.length > 1
-                        ? m.countries.map((c) => region(c)).join(", ")
-                        : undefined
-                    }
-                    checked={all}
-                    onChange={() =>
-                      setMarketDraft((cur) =>
-                        all
-                          ? cur.filter((c) => !m.countries.includes(c))
-                          : [...new Set([...cur, ...m.countries])],
-                      )
-                    }
-                  />
-                );
-              })}
-            {d.countries.length > 0 && d.markets.length > 0 ? (
-              <s-text color="subdued">Other countries you ship to</s-text>
-            ) : null}
-            {d.countries
-              .filter(
-                (c) =>
-                  !marketSearch ||
-                  `${region(c)} ${c}`
-                    .toLowerCase()
-                    .includes(marketSearch.toLowerCase()),
-              )
-              .map((c) => (
-                <s-checkbox
-                  key={c}
-                  label={`${flag(c)} ${region(c)} (${c})`}
-                  checked={marketDraft.includes(c)}
-                  onChange={() =>
-                    setMarketDraft((m) =>
-                      m.includes(c) ? m.filter((x) => x !== c) : [...m, c],
-                    )
-                  }
-                />
-              ))}
-          </s-stack>
+          <s-table>
+            <s-table-header-row>
+              <s-table-header listSlot="primary">Market</s-table-header>
+              <s-table-header>Regions</s-table-header>
+            </s-table-header-row>
+            <s-table-body>
+              {[
+                ...d.markets.map((m) => ({
+                  key: `m:${m.name}`,
+                  name: `${m.name}${m.currency ? ` · ${m.currency}` : ""}`,
+                  countries: m.countries,
+                })),
+                ...d.countries.map((c) => ({
+                  key: `c:${c}`,
+                  name: `${flag(c)} ${region(c)}`,
+                  countries: [c],
+                })),
+              ]
+                .filter(
+                  (row) =>
+                    !marketSearch ||
+                    `${row.name} ${row.countries.map((c) => `${region(c)} ${c}`).join(" ")}`
+                      .toLowerCase()
+                      .includes(marketSearch.toLowerCase()),
+                )
+                .map((row) => {
+                  const all = row.countries.every((c) =>
+                    marketDraft.includes(c),
+                  );
+                  const names = row.countries.map((c) => region(c));
+                  return (
+                    <s-table-row key={row.key}>
+                      <s-table-cell>
+                        <s-checkbox
+                          label={row.name}
+                          checked={all}
+                          onChange={() =>
+                            setMarketDraft((cur) =>
+                              all
+                                ? cur.filter((c) => !row.countries.includes(c))
+                                : [...new Set([...cur, ...row.countries])],
+                            )
+                          }
+                        />
+                      </s-table-cell>
+                      <s-table-cell>
+                        <s-text color="subdued">
+                          {names.length > 4
+                            ? `${names.slice(0, 4).join(", ")} +${names.length - 4} more`
+                            : names.join(", ")}
+                        </s-text>
+                      </s-table-cell>
+                    </s-table-row>
+                  );
+                })}
+            </s-table-body>
+          </s-table>
+          <s-text color="subdued">
+            {marketDraft.length
+              ? `${marketDraft.length} ${marketDraft.length === 1 ? "country" : "countries"} selected`
+              : "0 selected · leave everything unticked to show the offer in all markets"}
+          </s-text>
         </s-stack>
         <s-button
           slot="primary-action"
           variant="primary"
           onClick={() => {
             set("markets", marketDraft);
+            setMarketsChosen(true);
             close("markets-modal");
           }}
         >
-          Apply
+          Select
         </s-button>
         <s-button
           slot="secondary-actions"
@@ -2453,29 +2584,53 @@ export default function StrategyEditor() {
       </s-modal>
 
       {/* Placements */}
-      <s-modal id="placements-modal" heading="Edit placements">
-        <s-stack gap="small">
-          {PLACEMENT_GROUPS.map((g) => (
-            <s-checkbox
-              key={g.key}
-              label={g.label}
-              details={
-                g.live
-                  ? "Shown right after payment, accepted with one click."
-                  : "Saved now; this placement starts showing strategies in a later update."
-              }
-              checked={groupOn(g, placementDraft)}
-              onChange={() =>
-                setPlacementDraft((p) =>
-                  groupOn(g, p)
-                    ? p.filter((x) => !g.values.includes(x))
-                    : PLACEMENTS.filter(
-                        (x) => p.includes(x) || g.values.includes(x),
-                      ),
-                )
-              }
-            />
-          ))}
+      <s-modal id="placements-modal" heading="Select placements" size="large">
+        <s-stack gap="base">
+          <s-text type="strong">
+            {PLACEMENT_GROUPS.filter((g) => groupOn(g, placementDraft)).length}{" "}
+            selected
+          </s-text>
+          <s-table>
+            <s-table-header-row>
+              <s-table-header listSlot="primary">Placement</s-table-header>
+              <s-table-header>Description</s-table-header>
+            </s-table-header-row>
+            <s-table-body>
+              {PLACEMENT_SECTIONS.flatMap((section) => [
+                <s-table-row key={section}>
+                  <s-table-cell>
+                    <s-text type="strong">{section}</s-text>
+                  </s-table-cell>
+                  <s-table-cell />
+                </s-table-row>,
+                ...PLACEMENT_GROUPS.filter((g) => g.section === section).map(
+                  (g) => (
+                    <s-table-row key={g.key}>
+                      <s-table-cell>
+                        <s-checkbox
+                          label={g.label}
+                          checked={groupOn(g, placementDraft)}
+                          onChange={() =>
+                            setPlacementDraft((p) =>
+                              groupOn(g, p)
+                                ? p.filter((x) => !g.values.includes(x))
+                                : PLACEMENTS.filter(
+                                    (x) =>
+                                      p.includes(x) || g.values.includes(x),
+                                  ),
+                            )
+                          }
+                        />
+                      </s-table-cell>
+                      <s-table-cell>
+                        <s-text color="subdued">{g.text}</s-text>
+                      </s-table-cell>
+                    </s-table-row>
+                  ),
+                ),
+              ])}
+            </s-table-body>
+          </s-table>
         </s-stack>
         <s-button
           slot="primary-action"
@@ -2485,7 +2640,7 @@ export default function StrategyEditor() {
             close("placements-modal");
           }}
         >
-          Apply
+          Select
         </s-button>
         <s-button
           slot="secondary-actions"
@@ -2544,7 +2699,7 @@ export default function StrategyEditor() {
           {pdDraft.map((p, i) => (
             <s-grid
               key={p.id}
-              gridTemplateColumns="1fr 110px auto"
+              gridTemplateColumns="minmax(0, 1fr) 110px auto"
               gap="small"
               alignItems="center"
             >

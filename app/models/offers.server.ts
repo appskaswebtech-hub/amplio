@@ -2,11 +2,20 @@ import type { Offer } from "@prisma/client";
 import db from "../db.server";
 import { getSettings } from "./settings.server";
 import { parseExcludedProducts, parseStrings } from "../lib/edit-rules";
-import { conditionsMatch, parseConditions, parseMarkets, parseModules } from "../lib/strategy-config";
+import {
+  conditionsMatch,
+  parseConditions,
+  parseMarkets,
+  parseModules,
+} from "../lib/strategy-config";
 import { parseProductDiscounts } from "../lib/strategy-globals";
+import { placementFilter, type Placement } from "../lib/strategies";
 import { routeThroughTest, settleTests } from "./split-tests.server";
 import { parseFreeShipping, thresholdFor } from "../lib/free-shipping";
-import { bestSellerIds, loadUpsellProducts } from "../lib/thank-you-upsell.server";
+import {
+  bestSellerIds,
+  loadUpsellProducts,
+} from "../lib/thank-you-upsell.server";
 import type { OfferModule } from "../lib/strategy-config";
 export { discountedPrice } from "../lib/shared";
 
@@ -29,7 +38,17 @@ export function emptyStats() {
 export async function offerStats(shop: string, since?: Date, until?: Date) {
   const rows = await db.offerEvent.groupBy({
     by: ["offerId", "type"],
-    where: { shop, ...(since || until ? { createdAt: { ...(since ? { gte: since } : {}), ...(until ? { lt: until } : {}) } } : {}) },
+    where: {
+      shop,
+      ...(since || until
+        ? {
+            createdAt: {
+              ...(since ? { gte: since } : {}),
+              ...(until ? { lt: until } : {}),
+            },
+          }
+        : {}),
+    },
     _count: { _all: true },
     _sum: { revenue: true },
   });
@@ -66,19 +85,31 @@ export type OfferPick = OfferModule & { freeShipping?: boolean };
  * the order - markets, customer filters, split tests - with every product it
  * can still offer (not already in the order, not excluded), in module order.
  */
-export async function matchStrategy(shop: string, ctx: PurchaseContext, placement: "POST_PURCHASE" | "THANK_YOU" | "ORDER_STATUS" | "CHECKOUT") {
+export async function matchStrategy(
+  shop: string,
+  ctx: PurchaseContext,
+  placement: Placement,
+) {
   const settings = await getSettings(shop);
   // Settings → Post-Purchase Editing: no upsells for these countries.
-  const noCountry = parseStrings(settings.noEditCountries).map((c) => c.toUpperCase());
-  if (ctx.countryCode && noCountry.includes(ctx.countryCode.toUpperCase())) return null;
-  const excluded = new Set(parseExcludedProducts(settings.productExclusions).map((p) => p.id));
+  const noCountry = parseStrings(settings.noEditCountries).map((c) =>
+    c.toUpperCase(),
+  );
+  if (ctx.countryCode && noCountry.includes(ctx.countryCode.toUpperCase()))
+    return null;
+  const excluded = new Set(
+    parseExcludedProducts(settings.productExclusions).map((p) => p.id),
+  );
   const now = new Date();
 
   const offers = await db.offer.findMany({
     where: {
       shop,
-      placements: { contains: placement },
-      OR: [{ status: "ACTIVE" }, { status: "SCHEDULED", startsAt: { lte: now } }],
+      placements: placementFilter(placement),
+      OR: [
+        { status: "ACTIVE" },
+        { status: "SCHEDULED", startsAt: { lte: now } },
+      ],
       AND: [{ OR: [{ endsAt: null }, { endsAt: { gt: now } }] }],
     },
     orderBy: [{ priority: "desc" }, { createdAt: "desc" }],
@@ -93,9 +124,22 @@ export async function matchStrategy(shop: string, ctx: PurchaseContext, placemen
     const candidates = modules.length
       ? modules
       : o.productId
-        ? [{ productId: o.productId, variantId: o.variantId, title: o.productTitle, image: o.productImage, price: 0 }]
+        ? [
+            {
+              productId: o.productId,
+              variantId: o.variantId,
+              title: o.productTitle,
+              image: o.productImage,
+              price: 0,
+            },
+          ]
         : [];
-    return candidates.filter((m) => m.variantId && !ctx.productIds.includes(m.productId) && !excluded.has(m.productId));
+    return candidates.filter(
+      (m) =>
+        m.variantId &&
+        !ctx.productIds.includes(m.productId) &&
+        !excluded.has(m.productId),
+    );
   };
 
   // Product Offer Behavior: products this customer was already shown, per strategy.
@@ -103,17 +147,29 @@ export async function matchStrategy(shop: string, ctx: PurchaseContext, placemen
     if (!ctx.customerRef) return new Set<string>();
     const rows = await db.offerEvent.findMany({
       // Views from this same order don't count (the page may reload, or the customer adds one).
-      where: { shop, offerId, type: "VIEW", customerRef: ctx.customerRef, ...(ctx.referenceId ? { NOT: { orderRef: ctx.referenceId } } : {}) },
+      where: {
+        shop,
+        offerId,
+        type: "VIEW",
+        customerRef: ctx.customerRef,
+        ...(ctx.referenceId ? { NOT: { orderRef: ctx.referenceId } } : {}),
+      },
       select: { productIds: true },
       take: 200,
     });
-    return new Set(rows.flatMap((r) => r.productIds.split(",").filter(Boolean)));
+    return new Set(
+      rows.flatMap((r) => r.productIds.split(",").filter(Boolean)),
+    );
   };
 
   for (const strategy of offers) {
     const markets = parseMarkets(strategy.market);
     // Market-limited strategies need a known shipping country inside the market.
-    if (markets.length && (!ctx.countryCode || !markets.includes(ctx.countryCode.toUpperCase()))) continue;
+    if (
+      markets.length &&
+      (!ctx.countryCode || !markets.includes(ctx.countryCode.toUpperCase()))
+    )
+      continue;
     if (!conditionsMatch(parseConditions(strategy.conditions), ctx)) continue;
     if (!pickFrom(strategy).length) continue;
 
@@ -133,15 +189,29 @@ export async function matchStrategy(shop: string, ctx: PurchaseContext, placemen
       continue;
     } else if (o.offerBehavior === "FALLBACK") {
       const fallback = o.fallbackOfferId
-        ? await db.offer.findFirst({ where: { id: o.fallbackOfferId, shop, placements: { contains: placement } } })
+        ? await db.offer.findFirst({
+            where: {
+              id: o.fallbackOfferId,
+              shop,
+              placements: placementFilter(placement),
+            },
+          })
         : null;
-      const fallbackPicks = fallback && isLive(fallback, now) ? pickFrom(fallback) : [];
+      const fallbackPicks =
+        fallback && isLive(fallback, now) ? pickFrom(fallback) : [];
       if (!fallback || !fallbackPicks.length) continue;
       o = fallback;
       picks = fallbackPicks;
     }
 
-    picks = await freeShippingFirst(shop, o, picks, ctx, settings.freeShipping, excluded);
+    picks = await freeShippingFirst(
+      shop,
+      o,
+      picks,
+      ctx,
+      settings.freeShipping,
+      excluded,
+    );
     return { strategy: o, picks, settings };
   }
   return null;
@@ -162,16 +232,29 @@ async function freeShippingFirst(
   excluded: Set<string>,
 ): Promise<OfferPick[]> {
   if (!ctx.countryCode || !ctx.currencyCode) return picks;
-  const threshold = thresholdFor(parseFreeShipping(freeShippingJson), ctx.countryCode, ctx.currencyCode);
+  const threshold = thresholdFor(
+    parseFreeShipping(freeShippingJson),
+    ctx.countryCode,
+    ctx.currencyCode,
+  );
   if (threshold === null || ctx.total >= threshold) return picks;
   const gap = threshold - ctx.total;
 
   const fills = (p: { price: number }) => p.price >= gap;
-  let best = picks.filter((p) => p.price > 0 && fills(p)).sort((a, b) => a.price - b.price)[0] ?? null;
+  let best =
+    picks
+      .filter((p) => p.price > 0 && fills(p))
+      .sort((a, b) => a.price - b.price)[0] ?? null;
 
   if (o.freeShippingPick === "ANY") {
-    const skip = new Set([...picks.map((p) => p.productId), ...ctx.productIds, ...excluded]);
-    const ids = (await bestSellerIds(shop, 12).catch(() => [] as string[])).filter((id) => !skip.has(id));
+    const skip = new Set([
+      ...picks.map((p) => p.productId),
+      ...ctx.productIds,
+      ...excluded,
+    ]);
+    const ids = (
+      await bestSellerIds(shop, 12).catch(() => [] as string[])
+    ).filter((id) => !skip.has(id));
     const products = await loadUpsellProducts(shop, ids).catch(() => []);
     for (const p of products) {
       const v = p.variants.filter(fills).sort((a, b) => a.price - b.price)[0];
@@ -198,7 +281,15 @@ async function freeShippingFirst(
  * (Strategies → Global Settings).
  */
 export function resolveDiscount(
-  o: Pick<Offer, "discountType" | "discountValue" | "stackWithSale" | "buyQty" | "getQty" | "getPercent">,
+  o: Pick<
+    Offer,
+    | "discountType"
+    | "discountValue"
+    | "stackWithSale"
+    | "buyQty"
+    | "getQty"
+    | "getPercent"
+  >,
   productId: string,
   settings: { productDiscounts: string; globalDiscount: number | null },
 ) {
@@ -211,17 +302,32 @@ export function resolveDiscount(
     getPercent: o.getPercent,
   };
   if (o.discountType === "BUY_X_GET_Y" || o.discountValue > 0) return own;
-  const specific = parseProductDiscounts(settings.productDiscounts).find((p) => p.id === productId);
+  const specific = parseProductDiscounts(settings.productDiscounts).find(
+    (p) => p.id === productId,
+  );
   const pct = specific?.percent ?? settings.globalDiscount ?? 0;
-  return pct > 0 ? { ...own, discountType: "PERCENTAGE", discountValue: Math.min(100, pct), stackWithSale: false } : own;
+  return pct > 0
+    ? {
+        ...own,
+        discountType: "PERCENTAGE",
+        discountValue: Math.min(100, pct),
+        stackWithSale: false,
+      }
+    : own;
 }
 
 /**
  * Same rule as matchOffer: active, or scheduled and started, and not ended.
  * `graceMs` lets a customer accept an offer they saw just before it ended.
  */
-export function isLive(o: Pick<Offer, "status" | "startsAt" | "endsAt">, now = new Date(), graceMs = 0) {
-  const started = o.status === "ACTIVE" || (o.status === "SCHEDULED" && !!o.startsAt && o.startsAt <= now);
+export function isLive(
+  o: Pick<Offer, "status" | "startsAt" | "endsAt">,
+  now = new Date(),
+  graceMs = 0,
+) {
+  const started =
+    o.status === "ACTIVE" ||
+    (o.status === "SCHEDULED" && !!o.startsAt && o.startsAt <= now);
   return started && (!o.endsAt || o.endsAt.getTime() + graceMs > now.getTime());
 }
 

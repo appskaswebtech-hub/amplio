@@ -114,7 +114,7 @@ export default function IntegrationPage() {
       <s-stack gap="base">
         <s-section padding="base">
           <s-grid
-            gridTemplateColumns="auto 1fr auto"
+            gridTemplateColumns="auto minmax(0, 1fr) auto"
             gap="base"
             alignItems="center"
           >

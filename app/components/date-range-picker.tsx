@@ -1,4 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useSearchParams } from "react-router";
 import {
   DEFAULT_RANGE,
@@ -45,6 +52,20 @@ const SIDEBAR: Array<Array<{ mode: Mode; label: string }>> = [
   [{ mode: "custom", label: "Custom range" }],
 ];
 
+/** Phone-sized window: one month with both arrows instead of two. */
+const NARROW = "(max-width: 760px)";
+function useNarrow() {
+  return useSyncExternalStore(
+    (onChange) => {
+      const mq = window.matchMedia(NARROW);
+      mq.addEventListener("change", onChange);
+      return () => mq.removeEventListener("change", onChange);
+    },
+    () => window.matchMedia(NARROW).matches,
+    () => false,
+  );
+}
+
 const DAY_START = "00:00";
 const DAY_END = "23:59";
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -73,10 +94,10 @@ function parseTyped(text: string): string | null {
 }
 
 const CSS = `
-.dp-trigger{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 10px 0 8px;border:0;border-radius:9999px;background:#ebebeb;color:#303030;font:inherit;font-weight:550;cursor:pointer}
+.dp-trigger{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 6px 0 8px;border:0;border-radius:10px;background:#ebebeb;color:#303030;font:inherit;font-size:12px;line-height:16px;font-weight:600;cursor:pointer}
 .dp-trigger:hover{background:#e3e3e3}
 .dp-trigger:focus-visible,.dp-item:focus-visible,.dp-day:focus-visible,.dp-btn:focus-visible,.dp-nav:focus-visible{outline:2px solid #005bd3;outline-offset:1px}
-.dp-panel{position:absolute;top:calc(100% + 6px);left:0;z-index:520;display:flex;background:#fff;border-radius:16px;box-shadow:0 0 0 1px rgba(26,26,26,.08),0 8px 24px rgba(26,26,26,.16);overflow:hidden;max-width:calc(100vw - 32px)}
+.dp-panel{position:fixed;top:0;left:0;z-index:520;display:flex;background:#fff;border-radius:16px;box-shadow:0 0 0 1px rgba(26,26,26,.08),0 8px 24px rgba(26,26,26,.16);overflow:auto;max-width:calc(100vw - 32px);max-height:calc(100vh - 32px)}
 .dp-side{width:200px;flex:none;background:#f7f7f7;padding:8px;border-right:1px solid #ebebeb;display:flex;flex-direction:column}
 .dp-group{display:flex;flex-direction:column;gap:2px;padding:6px 0;border-bottom:1px solid #e3e3e3}
 .dp-group:last-child{border-bottom:0}
@@ -90,7 +111,7 @@ const CSS = `
 .dp-main{display:flex;flex-direction:column;min-width:0}
 .dp-body{padding:16px 16px 8px}
 .dp-fields{display:flex;align-items:center;gap:10px}
-.dp-field{flex:1;min-width:0;height:36px;padding:0 12px;border:1px solid #c9c9c9;border-radius:10px;font:inherit;color:#303030;background:#fff}
+.dp-field{box-sizing:border-box;flex:1;min-width:0;height:36px;padding:0 12px;border:1px solid #c9c9c9;border-radius:10px;font:inherit;color:#303030;background:#fff}
 .dp-clock{all:unset;box-sizing:border-box;flex:none;width:32px;height:32px;display:grid;place-items:center;border-radius:9999px;background:#ebebeb;color:#303030;cursor:pointer}
 .dp-clock:hover{background:#e3e3e3}
 .dp-clock[aria-pressed="true"]{background:#d4d4d4}
@@ -126,7 +147,7 @@ const CSS = `
 .df-trigger:focus-visible{outline:2px solid #005bd3;outline-offset:1px}
 .df-trigger .df-empty{color:#8a8a8a}
 .dp-cals.one .dp-cal{width:auto}
-@media (max-width:760px){.dp-panel{flex-direction:column}.dp-side{width:auto;border-right:0;border-bottom:1px solid #ebebeb}.dp-group{flex-direction:row;flex-wrap:wrap}.dp-cal+.dp-cal{display:none}}
+@media (max-width:760px){.dp-panel{flex-direction:column}.dp-side{width:auto;border-right:0;border-bottom:1px solid #ebebeb}.dp-group{flex-direction:row;flex-wrap:wrap}}
 `;
 
 /**
@@ -142,6 +163,8 @@ function usePopover(
   const rootRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
 
+  // The panel is fixed to the window, so cards that clip their content (overflow: hidden)
+  // can't cut it off. It opens below the trigger, or above when there's no room below.
   useLayoutEffect(() => {
     if (!open) return;
     const place = () => {
@@ -149,22 +172,39 @@ function usePopover(
       const panel = panelRef.current;
       if (!root || !panel) return;
       const width = panel.offsetWidth;
+      const height = panel.offsetHeight;
       const margin = 16;
-      const max = window.innerWidth - margin;
+      const maxX = window.innerWidth - margin;
       const prefer = align === "end" ? root.right - width : root.left;
       const fallback = align === "end" ? root.left : root.right - width;
-      const fits = (x: number) => x >= margin && x + width <= max;
+      const fits = (x: number) => x >= margin && x + width <= maxX;
       const x = fits(prefer)
         ? prefer
         : fits(fallback)
           ? fallback
-          : Math.max(margin, Math.min(prefer, max - width));
-      panel.style.left = `${x - root.left}px`;
+          : Math.max(margin, Math.min(prefer, maxX - width));
+      const below = root.bottom + 6;
+      const above = root.top - 6 - height;
+      const maxY = window.innerHeight - margin;
+      // Below if it fits, else above, else slid up inside the window (it scrolls inside).
+      const y =
+        below + height <= maxY
+          ? below
+          : above >= margin
+            ? above
+            : Math.max(margin, maxY - height);
+      panel.style.left = `${x}px`;
+      panel.style.top = `${y}px`;
       panel.style.visibility = "visible";
     };
     place();
     window.addEventListener("resize", place);
-    return () => window.removeEventListener("resize", place);
+    // Capture: also scrolling inside any scroll container.
+    window.addEventListener("scroll", place, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
   }, [open, align]);
 
   useEffect(() => {
@@ -333,7 +373,8 @@ export function DateRangePicker({
     setOpen(false);
   };
 
-  const months = [addMonths(view, -1), view];
+  const narrow = useNarrow();
+  const months = narrow ? [view] : [addMonths(view, -1), view];
   const canNext = iso(addMonths(view, 1)) <= today;
 
   return (
@@ -353,7 +394,7 @@ export function DateRangePicker({
           setOpen((o) => !o);
         }}
       >
-        <s-icon type="calendar" />
+        <s-icon type="calendar" size="small" />
         <span>{range.label}</span>
         <s-icon type="chevron-down" size="small" />
       </button>
@@ -521,7 +562,9 @@ export function DateRangePicker({
                       i === 0 ? () => setView(addMonths(view, -1)) : undefined
                     }
                     onNext={
-                      i === 1 ? () => setView(addMonths(view, 1)) : undefined
+                      i === months.length - 1
+                        ? () => setView(addMonths(view, 1))
+                        : undefined
                     }
                     nextDisabled={!canNext}
                     onPick={clickDay}
