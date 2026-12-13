@@ -432,37 +432,73 @@ function Price({ p, a }) {
 }
 
 function VariantSelect({ p, a }) {
-  return p.variants.length > 1 ? (
-    <s-select label="Option" value={a.variantId} onChange={(e) => a.setVariantId(/** @type {any} */ (e.currentTarget).value)}>
-      {p.variants.map((v) => (
-        <s-option key={v.id} value={v.id}>
-          {v.title}
-        </s-option>
-      ))}
-    </s-select>
-  ) : null;
+  if (p.variants.length < 2) return null;
+  const pop = `variants-${p.offerId ? "o" : "p"}-${String(p.id).replace(/\D/g, "")}`;
+  return (
+    <s-stack direction="inline">
+      <s-link commandFor={pop} accessibilityLabel={`${danish() ? "Vælg variant" : "Choose option"}: ${a.variant.title}`}>
+        <s-stack direction="inline" gap="small-300" alignItems="center">
+          <s-text>{a.variant.title}</s-text>
+          <s-icon type="chevron-down" size="small" />
+        </s-stack>
+      </s-link>
+      <s-popover id={pop}>
+        <s-stack gap="none" padding="small-200">
+          {p.variants.map((v) => (
+            <s-clickable
+              key={v.id}
+              padding="small-200 small"
+              command="--hide"
+              commandFor={pop}
+              onClick={() => a.setVariantId(v.id)}
+            >
+              <s-stack direction="inline" gap="small" alignItems="center">
+                <s-text type={v.id === a.variantId ? "strong" : undefined}>{v.title}</s-text>
+                {v.id === a.variantId ? <s-icon type="check" size="small" /> : null}
+              </s-stack>
+            </s-clickable>
+          ))}
+        </s-stack>
+      </s-popover>
+    </s-stack>
+  );
 }
 
 function ProductCard({ product: p, ctx }) {
   const a = useAdd(p, ctx);
   return (
     // Equal-height cards: details fill the top, the button sits at the bottom.
-    <s-grid gridTemplateRows="1fr auto" gap="small" blockSize="100%" border="base" borderRadius="base" padding="small">
-      <s-stack gap="small">
+    <s-grid gridTemplateRows="1fr auto" gap="base" blockSize="100%" border="base" borderRadius="base" padding="base">
+      <s-stack gap="base">
         {a.pct > 0 ? (
           <s-stack direction="inline">
             <s-badge tone="critical">-{Math.round(a.pct)}%</s-badge>
           </s-stack>
         ) : null}
-        {p.image ? (
-          <s-image src={p.image} alt={p.title} aspectRatio="1" objectFit="contain" />
-        ) : (
-          <s-product-thumbnail alt={p.title} size="base" />
-        )}
-        <s-text type="strong">{p.title}</s-text>
-        <Price p={p} a={a} />
+        <s-box padding="base">
+          {p.image ? (
+            <s-image src={p.image} alt={p.title} aspectRatio="1" objectFit="contain" />
+          ) : (
+            <s-product-thumbnail alt={p.title} size="base" />
+          )}
+        </s-box>
+        <s-stack gap="small-200">
+          <s-text type="strong">{p.title}</s-text>
+          <Price p={p} a={a} />
+        </s-stack>
         <VariantSelect p={p} a={a} />
-        <Stepper label={p.title} value={a.qty} min={1} max={10} onChange={a.setQty} />
+        <s-number-field
+          label={danish() ? "Antal" : "Quantity"}
+          controls="stepper"
+          min={1}
+          max={10}
+          step={1}
+          value={String(a.qty)}
+          onChange={(e) => {
+            const n = Math.round(Number(/** @type {any} */ (e.currentTarget).value));
+            a.setQty(Number.isFinite(n) ? Math.min(10, Math.max(1, n)) : 1);
+          }}
+        />
         {a.error ? <s-text tone="critical">{a.error}</s-text> : null}
       </s-stack>
       <s-button variant="primary" inlineSize="fill" loading={a.busy} onClick={a.add}>
