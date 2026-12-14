@@ -526,7 +526,7 @@ const CSS = `
 }
 
 .dp-panel .dp-body {
-  padding-bottom:54 px !important;
+  padding-bottom:54px !important;
 }
 
 .dp-panel .dp-cals,
