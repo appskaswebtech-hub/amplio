@@ -97,61 +97,65 @@ const CSS = `
 .dp-trigger{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 6px 0 8px;border:0;border-radius:10px;background:#ebebeb;color:#303030;font:inherit;font-size:12px;line-height:16px;font-weight:600;cursor:pointer}
 .dp-trigger:hover{background:#e3e3e3}
 .dp-trigger:focus-visible,.dp-item:focus-visible,.dp-day:focus-visible,.dp-btn:focus-visible,.dp-nav:focus-visible{outline:2px solid #005bd3;outline-offset:1px}
-.dp-panel{position:fixed;top:0;left:0;z-index:520;display:flex;background:#fff;border-radius:16px;box-shadow:0 0 0 1px rgba(26,26,26,.07),0 1px 2px rgba(26,26,26,.06),0 8px 20px rgba(26,26,26,.12);overflow:auto;max-width:calc(100vw - 32px);max-height:calc(100vh - 32px);font-size:13px;line-height:20px;color:#303030}
-.dp-side{width:170px;box-sizing:border-box;flex:none;background:#f7f7f7;padding:12px 8px;display:flex;flex-direction:column;gap:12px}
-.dp-group{display:flex;flex-direction:column;gap:0}
-.dp-item{all:unset;box-sizing:border-box;min-height:28px;padding:4px 8px;border-radius:8px;color:#303030;cursor:pointer;font-size:13px;line-height:20px}
-.dp-item:hover{background:#ebebeb}
-.dp-item[aria-pressed="true"]{background:#e3e3e3;font-weight:650}
-.dp-item{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.dp-chev{display:inline-flex;visibility:hidden;color:#616161}
-.dp-item:hover .dp-chev,.dp-item:focus-visible .dp-chev{visibility:visible}
-.dp-back{justify-content:flex-start;font-weight:650;margin-bottom:2px}
-.dp-main{display:flex;flex-direction:column;min-width:0}
-.dp-body{padding:12px 16px 12px}
-.dp-fields{display:flex;align-items:center;gap:8px}
-.dp-field{box-sizing:border-box;flex:1;min-width:0;height:32px;padding:0 12px;border:1px solid #d4d4d4;border-radius:8px;font:inherit;font-size:13px;line-height:20px;color:#303030;background:#fff}
-.dp-clock{all:unset;box-sizing:border-box;flex:none;width:28px;height:28px;display:grid;place-items:center;border-radius:9999px;background:#f1f1f1;color:#303030;cursor:pointer}
-.dp-clock:hover{background:#e3e3e3}
+.dp-panel{position:fixed;top:0;left:0;z-index:520;display:flex;width:700px;max-width:calc(100vw - 24px);max-height:calc(100vh - 32px);background:#fff;border-radius:var(--p-border-radius-400,14px);box-shadow:var(--p-shadow-600,0 .125rem .25rem -.0625rem rgba(0,0,0,.06),0 .1875rem .375rem -.125rem rgba(0,0,0,.06),0 .375rem .75rem -.1875rem rgba(0,0,0,.06),0 .75rem 1rem -.25rem rgba(0,0,0,.06),0 0 0 .0625rem rgba(0,0,0,.08));overflow:auto;color:#101010;font-family:var(--p-font-family-sans,Inter,-apple-system,BlinkMacSystemFont,"San Francisco","Segoe UI",Roboto,"Helvetica Neue",sans-serif);font-size:12px;font-weight:400}
+.dp-panel,.dp-panel *{box-sizing:border-box}
+.dp-panel.dp-single{width:auto}
+.dp-panel button,.dp-panel input{font-family:inherit}
+.dp-side{width:152px;flex:0 0 152px;padding:15px 9px 10px;background:#f7f7f7;border-right:1px solid #ededed;display:flex;flex-direction:column}
+.dp-group{display:flex;flex-direction:column;padding:10px 0}
+.dp-group:first-child{padding-top:0}
+.dp-group:last-child{padding-bottom:0}
+.dp-item{all:unset;box-sizing:border-box;width:100%;height:24px;padding:3px 5px;display:flex;align-items:center;justify-content:space-between;gap:8px;border-radius:7px;font-size:12px;line-height:18px;color:#101010;cursor:pointer;transition:background .15s ease}
+.dp-item:hover{background:#f0f0f0}
+.dp-item[aria-pressed="true"]{background:#ebebeb;font-weight:600}
+.dp-chev{display:none;align-items:center;color:#616161}
+.dp-item:hover .dp-chev,.dp-item:focus-visible .dp-chev{display:flex}
+.dp-back{justify-content:flex-start;font-weight:600;margin-bottom:2px}
+.dp-main{flex:1;min-width:0;display:flex;flex-direction:column;background:#fff}
+.dp-body{flex:1;padding:13px 14px 18px}
+.dp-fields{display:flex;align-items:center;gap:8px;width:100%}
+.dp-fields>s-icon{flex-shrink:0;color:#616161}
+.dp-field{display:block;flex:1;width:0;min-width:0;height:29px;padding:5px 10px;border:1px solid #d9d9d9;border-radius:10px;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.04),inset 0 1px 1px rgba(0,0,0,.02);font:inherit;font-size:12px;line-height:18px;color:#101010;outline:none}
+.dp-field:hover{border-color:#b5b5b5}
+.dp-field:focus{border-color:#101010;outline:2px solid #005bd3;outline-offset:1px}
+.dp-clock{all:unset;box-sizing:border-box;flex:0 0 24px;width:24px;height:24px;display:grid;place-items:center;border-radius:8px;background:#ebebeb;color:#101010;cursor:pointer}
+.dp-clock:hover{background:#e0e0e0}
 .dp-clock[aria-pressed="true"]{background:#d4d4d4}
 .dp-clock:focus-visible{outline:2px solid #005bd3;outline-offset:1px}
-.dp-clock-gap{width:28px;flex:none}
+.dp-clock-gap{width:24px;flex:none}
 .dp-times{margin-top:8px}
 .dp-time{display:flex;align-items:center;gap:8px;background:#f7f7f7}
-.dp-time input{all:unset;flex:1;min-width:0;font:inherit;color:#303030}
+.dp-time input{all:unset;flex:1;min-width:0;font:inherit;color:#101010}
 .dp-time:focus-within{outline:2px solid #005bd3;outline-offset:-1px;border-color:transparent}
-.dp-field:focus{outline:2px solid #005bd3;outline-offset:-1px;border-color:transparent}
-.dp-cals{display:flex;gap:0;margin-top:12px}
-.dp-cal{padding:0 12px;width:248px;box-sizing:border-box;position:relative}
-.dp-cal:first-child{padding-left:0;width:236px}
-.dp-cal:last-child{padding-right:0;width:236px}
-.dp-cal:only-child{width:auto}
-/* Month divider starts below the weekday labels (heading 32 + 4 gap + weekdays 28). */
-.dp-cal+.dp-cal::before{content:"";position:absolute;left:0;top:64px;bottom:0;border-left:1px solid #ebebeb}
-.dp-head{display:flex;align-items:center;justify-content:space-between;height:32px;margin-bottom:4px;font-size:13px;font-weight:650}
-.dp-nav{all:unset;width:28px;height:28px;display:grid;place-items:center;border-radius:8px;cursor:pointer;color:#4a4a4a}
+/* One column per month shown (two on desktop, one on phones or in the single-date picker). */
+.dp-cals{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);align-items:start;width:100%;margin-top:10px}
+.dp-cal{position:relative;min-width:0;padding:0 10px}
+/* Month divider starts below the weekday labels, as in Shopify. */
+.dp-cal:not(:last-child)::after{content:"";position:absolute;right:0;top:60px;bottom:-30px;width:1px;background:#e3e3e3;pointer-events:none}
+.dp-head{display:flex;align-items:center;justify-content:space-between;height:26px;margin:0 0 8px}
+.dp-head>span{font-size:13px;font-weight:600;line-height:18px;color:#101010;white-space:nowrap}
+.dp-nav{all:unset;box-sizing:border-box;width:28px;height:28px;display:grid;place-items:center;border-radius:7px;color:#616161;cursor:pointer}
 .dp-nav:hover:not([disabled]){background:#f1f1f1}
-.dp-nav[disabled]{color:#c9c9c9;cursor:default}
-.dp-grid{display:grid;grid-template-columns:repeat(7,32px);row-gap:0}
-.dp-wd{height:28px;display:grid;place-items:center;font-size:12px;line-height:16px;color:#616161}
-.dp-day{all:unset;box-sizing:border-box;height:32px;display:grid;place-items:center;border-radius:8px;cursor:pointer;color:#303030;font-size:13px}
-.dp-day:hover:not([disabled]){background:#f1f1f1}
+.dp-nav[disabled]{opacity:.5;cursor:default}
+.dp-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-auto-rows:29px;align-items:center;justify-items:center}
+.dp-wd{display:flex;align-items:center;justify-content:center;width:100%;height:24px;font-size:11px;line-height:14px;color:#4a4a4a}
+.dp-day{all:unset;box-sizing:border-box;width:29px;max-width:100%;height:29px;display:flex;align-items:center;justify-content:center;border-radius:8px;font-size:13px;line-height:18px;font-variant-numeric:tabular-nums;color:#101010;cursor:pointer;transition:background .12s ease}
+.dp-day:hover:not([disabled]){background:#ebebeb}
 .dp-day[disabled]{color:#b5b5b5;cursor:default}
-.dp-day.in{background:#f1f1f1;border-radius:0}
-.dp-day.end{background:#1a1a1a;color:#fff;font-weight:650;border-radius:8px}
-.dp-foot{display:flex;justify-content:flex-end;gap:8px;padding:12px 16px;border-top:1px solid #ebebeb}
-.dp-btn{all:unset;box-sizing:border-box;height:28px;padding:0 12px;display:inline-flex;align-items:center;border-radius:9999px;background:#e3e3e3;color:#303030;font-size:12px;line-height:16px;font-weight:600;cursor:pointer}
-.dp-btn:hover{background:#d4d4d4}
-.dp-btn.primary{background:#303030;color:#fff}
-.dp-btn.primary:hover{background:#1a1a1a}
-.dp-btn.primary[disabled]{background:#ebebeb;color:#b5b5b5;cursor:default}
+.dp-day.in{width:100%;border-radius:0;background:#f0f0f0}
+.dp-day.end,.dp-day.end:hover{background:#101010;color:#fff;font-weight:600;border-radius:8px}
+.dp-foot{display:flex;align-items:center;justify-content:flex-end;gap:8px;min-height:48px;padding:10px 14px;border-top:1px solid #ededed;background:#fff}
+.dp-btn{all:unset;box-sizing:border-box;min-width:51px;height:28px;padding:4px 12px;display:inline-flex;align-items:center;justify-content:center;border-radius:999px;background:#ebebeb;color:#101010;font-size:12px;line-height:20px;font-weight:500;cursor:pointer}
+.dp-btn:hover{background:#e3e3e3}
+.dp-btn.primary{background:#101010;color:#fff;font-weight:600}
+.dp-btn.primary:hover:not([disabled]){background:#303030}
+.dp-btn[disabled]{background:#dedede;color:#fff;cursor:default}
 .df-label{display:block;margin-bottom:4px;color:#303030}
 .df-trigger{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:8px;width:100%;min-height:32px;padding:0 10px;border:1px solid #8a8a8a;border-radius:8px;background:#fdfdfd;color:#303030;cursor:pointer}
 .df-trigger:hover{background:#fafafa;border-color:#616161}
 .df-trigger:focus-visible{outline:2px solid #005bd3;outline-offset:1px}
 .df-trigger .df-empty{color:#8a8a8a}
-.dp-cals.one .dp-cal{width:auto}
-@media (max-width:760px){.dp-panel{flex-direction:column}.dp-side{width:auto;flex-direction:row;flex-wrap:wrap;gap:4px;border-bottom:1px solid #ebebeb}.dp-group{flex-direction:row;flex-wrap:wrap}.dp-cal,.dp-cal:first-child,.dp-cal:last-child{width:auto;padding:0}}
+@media (max-width:650px){.dp-panel{width:calc(100vw - 24px)}.dp-side{width:120px;flex-basis:120px}.dp-body{padding:12px}.dp-fields{flex-wrap:wrap}.dp-field{flex:1 1 100px}}
 `;
 
 /**
@@ -670,7 +674,7 @@ export function DateField({
 
       {open ? (
         <div
-          className="dp-panel"
+          className="dp-panel dp-single"
           id={id}
           ref={panelRef}
           style={{ left: 0, visibility: "hidden" }}

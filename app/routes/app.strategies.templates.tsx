@@ -1,4 +1,8 @@
-import type { ActionFunctionArgs, HeadersFunction, LoaderFunctionArgs } from "react-router";
+import type {
+  ActionFunctionArgs,
+  HeadersFunction,
+  LoaderFunctionArgs,
+} from "react-router";
 import { redirect, useFetcher } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import db from "../db.server";
@@ -19,7 +23,8 @@ type Template = {
   points: string[];
   badge: string;
   badgeTone: "success" | "info";
-  preview: "free-shipping" | "checkout-offers" | "aov-flow" | null;
+  preview:
+    "free-shipping" | "checkout-offers" | "checkbox" | "aov-flow" | "bundle";
   preset: {
     placements: Placement[];
     headline: string;
@@ -37,12 +42,16 @@ const TEMPLATES: Template[] = [
     key: "free-shipping",
     title: "One-click Free Shipping",
     text: "Help shoppers qualify for free shipping by recommending a product they can add in one click at checkout.",
-    points: ["Detects your store's free-shipping threshold", "Adds a recommended item in one click", "Fully configurable modules & rules"],
+    points: [
+      "Detects your store's free-shipping threshold",
+      "Adds a recommended item in one click",
+      "Fully configurable modules & rules",
+    ],
     badge: "Recommended",
     badgeTone: "success",
     preview: "free-shipping",
     preset: {
-      placements: ["CHECKOUT"],
+      placements: ["FREE_SHIPPING"],
       headline: "Add another item to qualify for free shipping",
       buttonText: "Yes, I want free shipping",
       discountValue: 0,
@@ -80,9 +89,9 @@ const TEMPLATES: Template[] = [
     ],
     badge: "Checkout",
     badgeTone: "info",
-    preview: null,
+    preview: "checkbox",
     preset: {
-      placements: ["CHECKOUT"],
+      placements: ["CHECKBOX"],
       headline: "Add this to your order",
       buttonText: "Add",
       discountValue: 0,
@@ -92,14 +101,19 @@ const TEMPLATES: Template[] = [
     key: "aov-booster",
     title: "One Click AOV Booster",
     text: "Upsell right after checkout with a tailored offer, as well as follow-up offers depending if the customer accepts or declines the first offer.",
-    points: ["Automated multi-step upsell flow", "Strategic discount progression", "Best-seller recommendations"],
+    points: [
+      "Automated multi-step upsell flow",
+      "Strategic discount progression",
+      "Best-seller recommendations",
+    ],
     badge: "Recommended",
     badgeTone: "success",
     preview: "aov-flow",
     preset: {
       placements: ["POST_PURCHASE"],
       headline: "Wait! Add this to your order",
-      description: "Add it now with one click - no need to enter your payment details again.",
+      description:
+        "Add it now with one click - no need to enter your payment details again.",
       buttonText: "Pay now",
       discountValue: 10,
       offerBehavior: "FALLBACK",
@@ -116,7 +130,7 @@ const TEMPLATES: Template[] = [
     ],
     badge: "Post-purchase",
     badgeTone: "info",
-    preview: null,
+    preview: "bundle",
     preset: {
       placements: ["THANK_YOU", "ORDER_STATUS"],
       headline: "Upgrade to the bundle",
@@ -165,148 +179,327 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 
 export default function Templates() {
   const fetcher = useFetcher();
-  const busy = fetcher.state !== "idle" ? String(fetcher.formData?.get("template") ?? "") : null;
-  const create = (template: string) => fetcher.submit({ template }, { method: "post" });
+  const busy =
+    fetcher.state !== "idle"
+      ? String(fetcher.formData?.get("template") ?? "")
+      : null;
+  const create = (template: string) =>
+    fetcher.submit({ template }, { method: "post" });
 
   return (
     <s-page heading="Templates">
       <s-link slot="breadcrumb-actions" href="/app/strategies">
         Strategies
       </s-link>
+      <style>{TPL_CSS}</style>
 
-      <s-section>
-        <s-stack gap="small-300">
-          <s-heading>Select a template</s-heading>
-          <s-text color="subdued">Choose a proven strategy to boost your revenue.</s-text>
-        </s-stack>
-      </s-section>
+      <s-stack gap="base">
+        <Card padding={16}>
+          <s-stack gap="small-300">
+            <span className="tpl-h">Select a template</span>
+            <s-text color="subdued">
+              Choose a proven strategy to boost your revenue.
+            </s-text>
+          </s-stack>
+        </Card>
 
-      <s-section>
-        <s-box border="base" borderStyle="dashed" borderRadius="base" padding="large">
-          <s-stack direction="inline" justifyContent="space-between" alignItems="center" gap="base">
+        <Card padding={16}>
+          <div className="tpl-scratch">
             <s-stack gap="small-300">
-              <s-heading>Start from scratch</s-heading>
-              <s-text color="subdued">Build a completely custom strategy tailored to your unique business needs.</s-text>
+              <span className="tpl-h">Start from scratch</span>
+              <s-text color="subdued">
+                Build a completely custom strategy tailored to your unique
+                business needs.
+              </s-text>
             </s-stack>
-            <s-button variant="primary" onClick={() => create("")} loading={busy === ""} disabled={busy !== null && busy !== ""}>
+            <s-button
+              variant="primary"
+              onClick={() => create("")}
+              loading={busy === ""}
+              disabled={busy !== null && busy !== ""}
+            >
               Create custom
             </s-button>
-          </s-stack>
-        </s-box>
-      </s-section>
+          </div>
+        </Card>
 
-      <s-section heading="Popular templates">
-        <s-stack gap="base">
-          <s-text color="subdued">Pre-built strategies designed by conversion experts.</s-text>
-          <s-query-container>
-            <s-grid
-              gridTemplateColumns="@container (inline-size > 700px) 1fr 1fr 1fr, 1fr"
-              gap="base"
-            >
+        <Card padding={16}>
+          <s-stack gap="base">
+            <s-stack gap="small-300">
+              <span className="tpl-h">Popular templates</span>
+              <s-text>
+                Pre-built strategies designed by conversion experts.
+              </s-text>
+            </s-stack>
+            <div className="tpl-grid">
               {TEMPLATES.map((t) => (
-                <Card key={t.key}>
-                  <s-box background="subdued" padding="base" blockSize="180px" overflow="hidden">
-                    <s-stack gap="small">
-                      <s-stack direction="inline" justifyContent="end">
-                        <s-badge tone={t.badgeTone}>{t.badge}</s-badge>
-                      </s-stack>
-                      <Preview kind={t.preview} />
-                    </s-stack>
-                  </s-box>
-                  <s-divider />
-                  <s-box padding="base">
-                    <s-stack gap="base">
-                      <s-stack gap="small-300">
-                        <s-heading>{t.title}</s-heading>
-                        <s-text color="subdued">{t.text}</s-text>
-                      </s-stack>
-                      <s-stack gap="small-200">
-                        {t.points.map((pt) => (
-                          <s-grid key={pt} gridTemplateColumns="auto minmax(0, 1fr)" gap="small-200" alignItems="start">
-                            <s-icon type="check" tone="success" />
-                            <s-text>{pt}</s-text>
-                          </s-grid>
-                        ))}
-                      </s-stack>
-                      <s-button
-                        variant="primary"
-                        icon="arrow-right"
-                        onClick={() => create(t.key)}
-                        loading={busy === t.key}
-                        disabled={busy !== null && busy !== t.key}
-                      >
-                        Create strategy
-                      </s-button>
-                    </s-stack>
-                  </s-box>
-                </Card>
+                <article className="tpl-card" key={t.key}>
+                  <div className="tpl-preview" aria-hidden="true">
+                    <span className={`tpl-badge ${t.badgeTone}`}>
+                      {t.badge}
+                    </span>
+                    <Preview kind={t.preview} />
+                  </div>
+                  <div className="tpl-body">
+                    <h3 className="tpl-title">{t.title}</h3>
+                    <p className="tpl-text">{t.text}</p>
+                    <ul className="tpl-points">
+                      {t.points.map((pt) => (
+                        <li key={pt}>
+                          <s-icon type="check" tone="success" />
+                          <span>{pt}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    <button
+                      type="button"
+                      className="tpl-cta"
+                      onClick={() => create(t.key)}
+                      disabled={busy !== null}
+                      aria-busy={busy === t.key}
+                    >
+                      {busy === t.key ? "Creating…" : "→ Create strategy"}
+                    </button>
+                  </div>
+                </article>
               ))}
-            </s-grid>
-          </s-query-container>
-        </s-stack>
-      </s-section>
+            </div>
+          </s-stack>
+        </Card>
+      </s-stack>
     </s-page>
   );
 }
 
+/** Scoped styles for the template gallery (like the reference: grey preview on top, button pinned to the bottom). */
+const TPL_CSS = `
+.tpl-h{font-size:16px;line-height:24px;font-weight:650;color:#303030}
+.tpl-scratch{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;border:1px dashed #c9c9c9;border-radius:12px;padding:24px}
+.tpl-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+@media (max-width:900px){.tpl-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:560px){.tpl-grid{grid-template-columns:minmax(0,1fr)}}
+.tpl-card{display:flex;flex-direction:column;border:1px solid #e3e3e3;border-radius:12px;overflow:hidden;background:#fff;min-width:0}
+.tpl-preview{position:relative;height:180px;background:#f1f1f1;overflow:hidden;border-bottom:1px solid #e3e3e3;padding:12px 12px 0;box-sizing:border-box}
+.tpl-badge{position:absolute;top:8px;right:8px;z-index:1;font-size:12px;line-height:16px;font-weight:550;padding:2px 8px;border-radius:8px}
+.tpl-badge.success{background:#cdfee1;color:#0c5132}
+.tpl-badge.info{background:#e0f0ff;color:#00527c}
+.tpl-body{flex:1;display:flex;flex-direction:column;padding:16px}
+.tpl-title{margin:0 0 4px;font-size:16px;line-height:24px;font-weight:650;color:#303030}
+.tpl-text{margin:0 0 16px;color:#616161}
+.tpl-points{list-style:none;margin:0 0 16px;padding:0;display:flex;flex-direction:column;gap:6px}
+.tpl-points li{display:grid;grid-template-columns:20px minmax(0,1fr);gap:4px;align-items:start;color:#303030}
+.tpl-cta{margin-top:auto;height:40px;border:0;border-radius:10px;background:#303030;color:#fff;font:inherit;font-weight:650;cursor:pointer;box-shadow:inset 0 -1px 0 rgba(255,255,255,.1),0 1px 0 rgba(0,0,0,.2)}
+.tpl-cta:hover:not([disabled]){background:#1a1a1a}
+.tpl-cta[disabled]{opacity:.6;cursor:default}
+.tpl-cta:focus-visible{outline:2px solid #005bd3;outline-offset:2px}
+/* Mini checkout mock-ups */
+.mk{font-size:9px;line-height:12px;color:#303030}
+.mk-box{background:#fff;border:1px solid #d4d4d4;border-radius:6px;padding:8px}
+.mk-row{display:flex;align-items:center;gap:6px}
+.mk-img{flex:none;width:22px;height:22px;border-radius:4px;background:#fff;border:1px solid #e3e3e3;display:grid;place-items:center}
+.mk-img i{display:block;width:12px;height:8px;border-radius:2px;background:#c58b1b}
+.mk-sub{color:#8a8a8a}
+.mk-btn{background:#1a1a1a;color:#fff;border-radius:4px;padding:6px;text-align:center;font-weight:650}
+.mk-add{flex:none;margin-left:auto;background:#1a1a1a;color:#fff;border-radius:4px;padding:5px 7px;font-weight:650}
+.mk-nav{margin-left:auto;display:flex;gap:3px}
+.mk-nav span{width:14px;height:14px;border:1px solid #d4d4d4;border-radius:3px;display:grid;place-items:center;color:#616161}
+.mk-radio{width:9px;height:9px;border-radius:50%;border:3px solid #1a1a1a;box-sizing:border-box;flex:none}
+.mk-check{width:11px;height:11px;border-radius:3px;background:#1a1a1a;color:#fff;display:grid;place-items:center;font-size:8px;flex:none}
+.mk-qty{position:absolute;top:-5px;right:-5px;width:12px;height:12px;border-radius:50%;background:#1a1a1a;color:#fff;font-size:8px;display:grid;place-items:center}
+.mk-flow{display:flex;align-items:center;justify-content:center;gap:6px;height:100%;padding-bottom:12px;box-sizing:border-box}
+.mk-screen{width:62px;height:84px;background:#fff;border:1px solid #d4d4d4;border-radius:4px;padding:5px;box-sizing:border-box;display:flex;flex-direction:column;gap:3px}
+.mk-screen.on{width:78px;height:104px;box-shadow:0 2px 6px rgba(0,0,0,.12)}
+.mk-line{height:4px;border-radius:2px;background:#e3e3e3}
+.mk-line.dark{background:#1a1a1a}
+.mk-line.blue{background:#2c6ecb}
+.mk-arrow{color:#8a8a8a;font-size:12px}
+`;
+
 /** A small product line used in the previews. */
-function MockProduct({ name, price, action }: { name: string; price: string; action?: string }) {
+function MockProduct({
+  name,
+  sub,
+  action,
+  qty,
+}: {
+  name: string;
+  sub: string;
+  action?: string;
+  qty?: number;
+}) {
   return (
-    <s-grid gridTemplateColumns={action ? "auto minmax(0, 1fr) auto" : "auto minmax(0, 1fr)"} gap="small-200" alignItems="center">
-      <s-thumbnail alt="" size="small-200" />
-      <s-stack gap="none">
-        <s-text>{name}</s-text>
-        <s-text color="subdued">{price}</s-text>
-      </s-stack>
-      {action ? <s-badge>{action}</s-badge> : null}
-    </s-grid>
+    <div className="mk-row">
+      <span className="mk-img" style={{ position: "relative" }}>
+        <i />
+        {qty ? <span className="mk-qty">{qty}</span> : null}
+      </span>
+      <span style={{ minWidth: 0 }}>
+        <div>{name}</div>
+        <div className="mk-sub">{sub}</div>
+      </span>
+      {action ? <span className="mk-add">{action}</span> : null}
+    </div>
   );
 }
 
-/** Small illustrations of where each template shows up. */
+/** Small illustrations of where each template shows up (decorative). */
 function Preview({ kind }: { kind: Template["preview"] }) {
   if (kind === "free-shipping") {
     return (
-      <s-box background="base" border="base" borderRadius="base" padding="small" accessibilityVisibility="hidden">
-        <s-stack gap="small-200">
-          <s-text>Add another item to qualify for free shipping.</s-text>
-          <MockProduct name="Sample product" price="24,95" />
-          <s-badge tone="info">Yes, I want free shipping</s-badge>
-        </s-stack>
-      </s-box>
+      <div
+        className="mk"
+        style={{ display: "flex", flexDirection: "column", gap: 8 }}
+      >
+        <div className="mk-row">
+          <span className="mk-radio" />
+          <span>
+            <div>Standard</div>
+            <div className="mk-sub">Ships next business day</div>
+          </span>
+        </div>
+        <div
+          className="mk-box"
+          style={{ display: "flex", flexDirection: "column", gap: 8 }}
+        >
+          <div className="mk-row">
+            <span>Add another item to qualify for free shipping.</span>
+            <span className="mk-nav">
+              <span>‹</span>
+              <span>›</span>
+            </span>
+          </div>
+          <MockProduct name="Sample product - Selling plans" sub="24,95" />
+          <div className="mk-btn">Yes, I want free shipping</div>
+          <div className="mk-sub">You are 20,10 away from free shipping</div>
+        </div>
+      </div>
     );
   }
   if (kind === "checkout-offers") {
     return (
-      <s-box background="base" border="base" borderRadius="base" padding="small" accessibilityVisibility="hidden">
-        <s-stack gap="small-200">
-          <s-text type="strong">Don&apos;t miss out on our most loved</s-text>
-          <MockProduct name="Sample product" price="9,95" action="Add" />
-          <MockProduct name="Another product" price="9,95" action="Add" />
-        </s-stack>
-      </s-box>
+      <div
+        className="mk"
+        style={{ display: "flex", flexDirection: "column", gap: 10 }}
+      >
+        <MockProduct
+          name="Selling Plans Ski Wax"
+          sub="Selling Plans Ski Wax"
+          qty={2}
+        />
+        <div
+          className="mk-box"
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 6,
+            background: "#f7f7f7",
+          }}
+        >
+          <div style={{ fontWeight: 650 }}>
+            Don&apos;t miss out on our most loved
+          </div>
+          <div className="mk-box">
+            <MockProduct
+              name="Selling Plans Ski Wax - Sample"
+              sub="9,95"
+              action="Add"
+            />
+          </div>
+          <div className="mk-box">
+            <MockProduct
+              name="The Complete Snowboard"
+              sub="699,95"
+              action="Add"
+            />
+          </div>
+        </div>
+      </div>
+    );
+  }
+  if (kind === "checkbox") {
+    return (
+      <div
+        className="mk"
+        style={{ display: "flex", flexDirection: "column", gap: 10 }}
+      >
+        <MockProduct
+          name="Selling Plans Ski Wax"
+          sub="Selling Plans Ski Wax"
+          qty={1}
+        />
+        <div
+          className="mk-box"
+          style={{ display: "flex", flexDirection: "column", gap: 6 }}
+        >
+          <div className="mk-row">
+            <span className="mk-check">✓</span>
+            <span style={{ fontWeight: 650 }}>Add this to your order</span>
+          </div>
+          <MockProduct name="Gift wrapping" sub="4,95" />
+        </div>
+        <div className="mk-row" style={{ justifyContent: "space-between" }}>
+          <span>Subtotal</span>
+          <span>29,90</span>
+        </div>
+      </div>
+    );
+  }
+  if (kind === "bundle") {
+    return (
+      <div
+        className="mk"
+        style={{ display: "flex", flexDirection: "column", gap: 8 }}
+      >
+        <div className="mk-row">
+          <span className="mk-check" style={{ borderRadius: "50%" }}>
+            ✓
+          </span>
+          <span>
+            <div style={{ fontWeight: 650 }}>Thank you!</div>
+            <div className="mk-sub">Your order is confirmed</div>
+          </span>
+        </div>
+        <div
+          className="mk-box"
+          style={{ display: "flex", flexDirection: "column", gap: 6 }}
+        >
+          <div style={{ fontWeight: 650 }}>Upgrade to the bundle</div>
+          <MockProduct
+            name="Ski Wax - 3 pack bundle"
+            sub="19,95 · save 20%"
+            action="Upgrade"
+          />
+        </div>
+      </div>
     );
   }
   if (kind === "aov-flow") {
-    const screen = (label: string, active = false) => (
-      <s-box background="base" border="base" borderRadius="base" padding="small" inlineSize="80px">
-        <s-stack gap="small-300" alignItems="center">
-          <s-icon type={active ? "cart" : "order"} />
-          <s-text color={active ? undefined : "subdued"}>{label}</s-text>
-        </s-stack>
-      </s-box>
-    );
     return (
-      <s-stack direction="inline" gap="small" alignItems="center" justifyContent="center" accessibilityVisibility="hidden">
-        {screen("Checkout")}
-        <s-icon type="arrow-right" />
-        {screen("Offer", true)}
-        <s-icon type="arrow-right" />
-        {screen("Thank you")}
-      </s-stack>
+      <div className="mk mk-flow">
+        <div className="mk-screen">
+          <div className="mk-line" style={{ width: "60%" }} />
+          <div className="mk-line" />
+          <div className="mk-line" />
+          <div className="mk-line blue" style={{ marginTop: "auto" }} />
+        </div>
+        <span className="mk-arrow">→</span>
+        <div className="mk-screen on">
+          <div style={{ fontWeight: 650 }}>Wait! Add this</div>
+          <div style={{ flex: 1, background: "#eef1f6", borderRadius: 3 }} />
+          <div className="mk-line dark" style={{ height: 8 }} />
+        </div>
+        <span className="mk-arrow">→</span>
+        <div className="mk-screen">
+          <div className="mk-line" style={{ width: "70%" }} />
+          <div className="mk-line" />
+          <div className="mk-line" style={{ width: "50%" }} />
+          <div className="mk-line blue" style={{ marginTop: "auto" }} />
+        </div>
+      </div>
     );
   }
-  return <s-text color="subdued">Preview</s-text>;
+  return null;
 }
 
-export const headers: HeadersFunction = (headersArgs) => boundary.headers(headersArgs);
+export const headers: HeadersFunction = (headersArgs) =>
+  boundary.headers(headersArgs);
