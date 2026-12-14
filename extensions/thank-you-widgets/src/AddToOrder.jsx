@@ -31,7 +31,7 @@ async function api(path, init = {}) {
   return json;
 }
 
-function isEditor() {
+export function isEditor() {
   try {
     return !!shopify.extension?.editor;
   } catch {
@@ -102,7 +102,7 @@ const SECTIONS = {
   ],
 };
 
-function danish() {
+export function danish() {
   try {
     return String(shopify.localization?.language?.value?.isoCode ?? "")
       .toLowerCase()
@@ -139,7 +139,12 @@ function sectionText(key) {
 
 /* ---------------------------------------------------------------- root */
 
-export function AddToOrder() {
+/**
+ * Loads the editable order (or sample data in the checkout editor) and ticks the
+ * edit-window countdown. Shared by the thank-you block and the Complete Your Order
+ * and Info Banner blocks. `data` is null when there is nothing to show.
+ */
+export function useOrderEdit() {
   const editor = isEditor();
   const confirmation = shopify.orderConfirmation?.value;
   const orderId = confirmation?.order?.id ?? "";
@@ -200,11 +205,8 @@ export function AddToOrder() {
     return () => clearInterval(id);
   }, [data]);
 
-  if (!data) return null;
-  const left = new Date(data.deadline).getTime() - now;
-  if (left <= 0) return null;
-  const sections = data.sections ?? ["upsell-grid"];
-  if (!sections.length) return null;
+  const left = data ? new Date(data.deadline).getTime() - now : 0;
+  if (!data || left <= 0) return { editor, data: null, left: 0, ctx: null, added, setAdded };
 
   // What every section needs to talk to the server.
   const ctx = {
@@ -218,6 +220,14 @@ export function AddToOrder() {
         ? Promise.resolve({ ok: true, amountDue: 0 })
         : api("/api/thank-you-edit", { method: "POST", body: JSON.stringify({ orderId, number, ...body }) }),
   };
+  return { editor, data, left, ctx, added, setAdded };
+}
+
+export function AddToOrder() {
+  const { editor, data, left, ctx, added, setAdded } = useOrderEdit();
+  if (!data) return null;
+  const sections = data.sections ?? ["upsell-grid"];
+  if (!sections.length) return null;
 
   return (
     <s-section>
@@ -372,7 +382,7 @@ function GridSection({ ctx }) {
 }
 
 /** Products already in the order aren't offered again. */
-function useBought(data) {
+export function useBought(data) {
   return useMemo(() => {
     const ids = new Set((data.order?.lineItems ?? []).map((l) => l.productId).filter(Boolean));
     try {
@@ -385,7 +395,7 @@ function useBought(data) {
 }
 
 /** Shared add-to-order logic for grid cards and list rows. */
-function useAdd(p, ctx) {
+export function useAdd(p, ctx) {
   const [variantId, setVariantId] = useState(p.variants[0].id);
   const [qty, setQty] = useState(1);
   const [busy, setBusy] = useState(false);
@@ -416,7 +426,7 @@ function useAdd(p, ctx) {
   return { variant, variantId, setVariantId, qty, setQty, busy, error, add, pct, final };
 }
 
-function Price({ p, a }) {
+export function Price({ p, a }) {
   return a.pct > 0 ? (
     <s-stack direction="inline" gap="small-200">
       <s-text type="redundant" color="subdued">
@@ -887,7 +897,7 @@ function Stepper({ label, value, min, max, onChange }) {
   );
 }
 
-function Added({ added, payment, onClose }) {
+export function Added({ added, payment, onClose }) {
   const due = Number(added.amountDue) || 0;
   return (
     <s-banner
@@ -915,7 +925,7 @@ function Added({ added, payment, onClose }) {
 }
 
 /** "27:16" or "1:05:09". */
-function countdown(ms) {
+export function countdown(ms) {
   const total = Math.floor(ms / 1000);
   const h = Math.floor(total / 3600);
   const m = Math.floor((total % 3600) / 60);
@@ -924,7 +934,7 @@ function countdown(ms) {
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
 }
 
-function money(amount, currency) {
+export function money(amount, currency) {
   try {
     return shopify.i18n.formatCurrency(Number(amount), { currency: currency || undefined });
   } catch {

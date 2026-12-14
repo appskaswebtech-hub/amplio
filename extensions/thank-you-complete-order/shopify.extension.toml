@@ -1,0 +1,18 @@
+api_version = "2026-10"
+
+[[extensions]]
+name = "Amplio – Complete Your Order"
+handle = "thank-you-complete-order"
+uid = "2add9538-35d2-ea3a-fb77-f226cee2b617610e2869"
+type = "ui_extension"
+
+# One recommended product with a big image, option picker, quantity and
+# "Add to my order". A block: the merchant places it in the main column or the
+# order summary of the thank-you page.
+[[extensions.targeting]]
+module = "./src/CompleteOrder.jsx"
+target = "purchase.thank-you.block.render"
+
+[extensions.capabilities]
+api_access = true
+network_access = true

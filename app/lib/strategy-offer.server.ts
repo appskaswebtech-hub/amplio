@@ -116,7 +116,29 @@ export const strategyOffer = (
 ) => strategyOfferFor(shop, orderContext(order), placement);
 
 /** One VIEW per order and strategy, however often the page reloads. */
-export async function recordView(
+/**
+ * Views being written right now, per strategy + order. Several thank-you blocks
+ * (thank-you, Complete Your Order, Info Banner) load at the same moment; without
+ * this they would all miss the "seen" check and count one order several times.
+ */
+const viewsInFlight = new Map<string, Promise<void>>();
+
+export function recordView(
+  shop: string,
+  offer: NonNullable<Awaited<ReturnType<typeof strategyOfferFor>>>,
+  orderRef: string,
+  orderTotal: number,
+  customerRef: string | null,
+) {
+  const key = `${offer.strategy.id}:${orderRef}`;
+  const pending = viewsInFlight.get(key);
+  if (pending) return pending;
+  const run = writeView(shop, offer, orderRef, orderTotal, customerRef).finally(() => viewsInFlight.delete(key));
+  viewsInFlight.set(key, run);
+  return run;
+}
+
+async function writeView(
   shop: string,
   offer: NonNullable<Awaited<ReturnType<typeof strategyOfferFor>>>,
   orderRef: string,
