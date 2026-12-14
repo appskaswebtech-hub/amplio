@@ -115,7 +115,7 @@ const CSS = `
 .dp-body{flex:1;padding:13px 14px 18px}
 .dp-fields{display:flex;align-items:center;gap:8px;width:100%}
 .dp-fields>s-icon{flex-shrink:0;color:#616161}
-.dp-field{display:block;flex:1;width:0;min-width:0;height:29px;padding:5px 10px;border:1px solid #d9d9d9;border-radius:10px;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.04),inset 0 1px 1px rgba(0,0,0,.02);font:inherit;font-size:12px;line-height:18px;color:#101010;outline:none}
+.dp-field{display:block;flex:1;width:0;min-width:0;height:35px;padding:5px 10px;border:1px solid #d9d9d9;border-radius:10px;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.04),inset 0 1px 1px rgba(0,0,0,.02);font:inherit;font-size:12px;line-height:18px;color:#101010;outline:none}
 .dp-field:hover{border-color:#b5b5b5}
 .dp-field:focus{border-color:#101010;outline:2px solid #005bd3;outline-offset:1px}
 .dp-clock{all:unset;box-sizing:border-box;flex:0 0 24px;width:24px;height:24px;display:grid;place-items:center;border-radius:8px;background:#ebebeb;color:#101010;cursor:pointer}
@@ -282,6 +282,7 @@ const CSS = `
   border-radius: 0 !important;
   color: #101010 !important;
   box-shadow: none !important;
+  block-size: 2rem !important;
 }
 
 .dp-panel .dp-grid::before,
@@ -525,7 +526,7 @@ const CSS = `
 }
 
 .dp-panel .dp-body {
-  padding-bottom: 48px !important;
+  padding-bottom:54 px !important;
 }
 
 .dp-panel .dp-cals,
