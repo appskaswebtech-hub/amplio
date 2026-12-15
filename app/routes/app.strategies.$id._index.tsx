@@ -351,6 +351,19 @@ function kindWarning(key: OfferKindKey, placements: Placement[]) {
     .join(", ")}.`;
 }
 
+/** Strategy Discount slider: thin grey track, red fill up to the value. */
+const RANGE_CSS = `
+.sd-range{-webkit-appearance:none;appearance:none;width:100%;height:20px;margin:0;background:transparent;cursor:pointer}
+.sd-range::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(to right,#e51c00 var(--sd-fill),#e3e3e3 var(--sd-fill))}
+.sd-range::-moz-range-track{height:4px;border-radius:2px;background:#e3e3e3}
+.sd-range::-moz-range-progress{height:4px;border-radius:2px;background:#e51c00}
+.sd-range::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;margin-top:-6px;border-radius:50%;background:#fff;border:1px solid #8a8a8a;box-shadow:0 1px 2px rgba(0,0,0,.15);opacity:0;transition:opacity .1s}
+.sd-range::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:#fff;border:1px solid #8a8a8a;opacity:0}
+.sd-range:hover::-webkit-slider-thumb,.sd-range:focus-visible::-webkit-slider-thumb{opacity:1}
+.sd-range:hover::-moz-range-thumb,.sd-range:focus-visible::-moz-range-thumb{opacity:1}
+.sd-range:focus-visible{outline:2px solid #005bd3;outline-offset:2px;border-radius:4px}
+`;
+
 /** Scoped styles for the offer modal list (like the reference). */
 const OFFER_CSS = `
 .om-list{border:1px solid #e3e3e3;border-radius:8px;max-height:316px;overflow:auto}
@@ -921,21 +934,66 @@ type PickedProduct = {
   variants?: Array<{ id?: string; price?: string }>;
 };
 
+type PreviewTab = "pp" | "ty" | "co";
+
+/** Preview tabs for the strategy's placements, in this order. */
+const PREVIEW_TABS: {
+  key: PreviewTab;
+  label: string;
+  caption: string;
+  placements: Placement[];
+}[] = [
+  {
+    key: "pp",
+    label: "One-Click Upsell",
+    caption: "one-click post-purchase",
+    placements: ["POST_PURCHASE"],
+  },
+  {
+    key: "ty",
+    label: "Thank You Page + Order Status Page",
+    caption: "thank you and order status pages",
+    placements: ["THANK_YOU", "ORDER_STATUS", "TRACKING"],
+  },
+  {
+    key: "co",
+    label: "Checkout Upsell",
+    caption: "checkout order summary",
+    placements: ["CHECKOUT", "CHECKBOX", "FREE_SHIPPING"],
+  },
+];
+
+/** Phone frame around the preview (the screen scrolls on its own). */
+const PHONE_CSS = `
+.pv-phone{width:264px;border:1px solid #d4d4d4;border-radius:28px;background:#f3f3f3;padding:8px 6px 6px;box-sizing:border-box}
+.pv-notch{width:40px;height:4px;border-radius:2px;background:#c9c9c9;margin:0 auto 7px}
+.pv-screen{background:#fff;border-radius:20px;max-height:min(520px,calc(100vh - 220px));overflow:auto;scrollbar-width:thin}
+.pv-title{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+`;
+
 function Preview({
   f,
   currency,
   tab,
   setTab,
+  onCustomize,
 }: {
   f: StrategyForm;
   currency: string;
-  tab: "pp" | "ty";
-  setTab: (t: "pp" | "ty") => void;
+  tab: PreviewTab;
+  setTab: (t: PreviewTab) => void;
+  onCustomize: () => void;
 }) {
   const money = (n: number) => formatMoney(n, currency);
-  // Products first, then the modules that pick products per order (shown as a
-  // stand-in card, as their products depend on the order).
-  const placement = tab === "pp" ? "POST_PURCHASE" : "THANK_YOU";
+  const tabs = PREVIEW_TABS.filter((t) =>
+    t.placements.some((p) => f.placements.includes(p)),
+  );
+  const current = tabs.find((t) => t.key === tab) ?? tabs[0] ?? PREVIEW_TABS[0];
+  const placement =
+    current.placements.find((p) => f.placements.includes(p)) ??
+    current.placements[0];
+  // Products first, then the modules that pick products per order (a stand-in
+  // row, as their products depend on the order).
   const all = [
     ...f.modules.map((m) => ({
       ...m,
@@ -951,28 +1009,67 @@ function Preview({
         image: null,
         price: 0,
         final: 0,
-        note: `${ruleSummary(r)} - picked for each order`,
+        note: "Price shown to the customer",
       })),
   ];
-  const items = all.slice(
-    0,
-    f.productSelection === "GRID" && tab === "pp" ? 4 : 1,
-  );
   const pct = f.discountType === "PERCENTAGE" ? f.discountValue : 0;
-  const card = (m: (typeof items)[number] | null, small = false) => (
-    <s-box
-      key={m?.productId ?? "empty"}
-      border="base"
-      borderRadius="base"
-      padding="small"
+  const buttonText = f.buttonText || "Add to order";
+
+  const price = (m: (typeof all)[number]) =>
+    m.note ? (
+      <s-text color="subdued">{m.note}</s-text>
+    ) : m.price > 0 ? (
+      <s-stack direction="inline" gap="small-200">
+        {m.final < m.price ? (
+          <s-text type="redundant" color="subdued">
+            {money(m.price)}
+          </s-text>
+        ) : null}
+        <s-text type="strong">{money(m.final)}</s-text>
+      </s-stack>
+    ) : null;
+
+  /** One product in a list: picture, name, price, Add. */
+  const row = (m: (typeof all)[number], add = "Add") => (
+    <s-grid
+      key={m.productId}
+      gridTemplateColumns="48px minmax(0, 1fr) auto"
+      gap="small"
+      alignItems="center"
     >
+      {m.image ? (
+        <s-thumbnail src={m.image} alt="" size="small" />
+      ) : (
+        <s-box
+          inlineSize="48px"
+          blockSize="48px"
+          border="base"
+          borderRadius="base"
+          background="subdued"
+        />
+      )}
+      <s-stack gap="none">
+        <s-text>
+          <span className="pv-title" title={m.title}>
+            {m.title}
+          </span>
+        </s-text>
+        {price(m)}
+      </s-stack>
+      <s-button variant="primary">{add}</s-button>
+    </s-grid>
+  );
+
+  /** The big card of the one-click page. */
+  const card = (m: (typeof all)[number], small = false) => (
+    <s-box key={m.productId} border="base" borderRadius="base" padding="small">
       <s-stack gap="small-200">
-        {pct > 0 ? (
+        {pct > 0 && !m.note ? (
           <s-stack direction="inline">
             <s-badge tone="success">-{Math.round(pct)}%</s-badge>
           </s-stack>
         ) : null}
-        {m?.image ? (
+        {m.image ? (
           <s-image
             src={m.image}
             alt=""
@@ -981,117 +1078,171 @@ function Preview({
             borderRadius="base"
           />
         ) : (
-          <s-thumbnail alt="" size={small ? "small" : "base"} />
+          <s-box
+            blockSize={small ? "72px" : "140px"}
+            background="subdued"
+            borderRadius="base"
+          />
         )}
-        <s-text type="strong">{m?.title || "Your product"}</s-text>
-        {m?.note ? <s-text color="subdued">{m.note}</s-text> : null}
+        <s-text type="strong">{m.title}</s-text>
         {!small && f.description ? (
           <s-text color="subdued">{f.description}</s-text>
         ) : null}
-        {m && m.price > 0 ? (
-          <s-stack direction="inline" gap="small-200">
-            {m.final < m.price ? (
-              <s-text type="redundant" color="subdued">
-                {money(m.price)}
-              </s-text>
-            ) : null}
-            <s-text
-              type="strong"
-              tone={m.final < m.price ? "critical" : undefined}
-            >
-              {money(m.final)}
-            </s-text>
-          </s-stack>
-        ) : null}
+        {price(m)}
         <s-button variant="primary" icon="plus">
-          {f.buttonText || "Add to order"}
+          {buttonText}
         </s-button>
       </s-stack>
     </s-box>
   );
 
-  return (
-    <s-stack gap="small" alignItems="center">
-      <s-stack gap="small-300" alignItems="center">
-        <s-button
-          variant={tab === "pp" ? "secondary" : "tertiary"}
-          onClick={() => setTab("pp")}
+  const empty = (
+    <s-box
+      border="base"
+      borderStyle="dashed"
+      borderRadius="base"
+      padding="large"
+    >
+      <s-paragraph color="subdued">
+        <span style={{ display: "block", textAlign: "center" }}>
+          {f.modules.length || f.rules.length
+            ? "These modules don't show on this placement."
+            : "Add a product module to preview the offer."}
+        </span>
+      </s-paragraph>
+    </s-box>
+  );
+
+  const store = (
+    <s-stack direction="inline" gap="small-200" alignItems="center">
+      <span
+        aria-hidden="true"
+        style={{
+          width: 16,
+          height: 16,
+          borderRadius: 3,
+          background: "#1a1a1a",
+          display: "inline-block",
+        }}
+      />
+      <s-text type="strong">My Store</s-text>
+    </s-stack>
+  );
+
+  let screen;
+  if (current.key === "co") {
+    const sum = (label: string, value: string, strong = false) => (
+      <s-grid gridTemplateColumns="1fr auto" gap="small">
+        <s-text
+          type={strong ? "strong" : undefined}
+          color={strong ? undefined : "subdued"}
         >
-          One-Click Upsell
-        </s-button>
-        <s-button
-          variant={tab === "ty" ? "secondary" : "tertiary"}
-          onClick={() => setTab("ty")}
+          {label}
+        </s-text>
+        <s-text
+          type={strong ? "strong" : undefined}
+          color={strong ? undefined : "subdued"}
         >
-          Thank You Page + Order Status Page
-        </s-button>
-      </s-stack>
-      <s-box
-        inlineSize="260px"
-        border="base"
-        borderRadius="large-200"
-        background="base"
-        padding="base"
-        accessibilityLabel="Preview of what customers see"
-      >
-        <s-stack gap="small">
-          <s-stack direction="inline" gap="small-200" alignItems="center">
-            <s-icon type="store" size="small" />
-            <s-text type="strong">My Store</s-text>
-          </s-stack>
+          {value}
+        </s-text>
+      </s-grid>
+    );
+    screen = (
+      <s-stack gap="base">
+        {store}
+        <s-stack gap="small-200">
+          <s-text type="strong">Order summary</s-text>
+          {sum("Subtotal", money(499))}
+          {sum("Shipping", money(39))}
           <s-divider />
-          <s-stack direction="inline" gap="small-200" alignItems="center">
-            <s-icon type="check-circle-filled" tone="success" />
-            <s-text type="strong">Thank you, Taylor!</s-text>
+          {sum("Total", money(538), true)}
+        </s-stack>
+        <s-box background="subdued" borderRadius="base" padding="small">
+          <s-stack gap="small">
+            <s-heading>
+              {f.headline || "Don't miss out on our most loved"}
+            </s-heading>
+            {all.length ? all.slice(0, 5).map((m) => row(m)) : empty}
           </s-stack>
-          <s-stack gap="none">
-            <s-text type="strong">{f.headline || "Before you go..."}</s-text>
+        </s-box>
+      </s-stack>
+    );
+  } else {
+    const items = all.slice(
+      0,
+      current.key === "pp" ? (f.productSelection === "GRID" ? 4 : 1) : 4,
+    );
+    screen = (
+      <s-stack gap="small">
+        {store}
+        <s-divider />
+        <s-stack direction="inline" gap="small-200" alignItems="center">
+          <s-icon type="check-circle-filled" tone="success" />
+          <s-text type="strong">Thank you, Taylor!</s-text>
+        </s-stack>
+        <s-stack gap="none">
+          <s-text type="strong">{f.headline || "Before you go..."}</s-text>
+          <s-text color="subdued">
+            {current.key === "pp"
+              ? "Add these items to your order"
+              : "Add more to the order you just placed"}
+          </s-text>
+        </s-stack>
+        {f.countdownMinutes && current.key === "pp" ? (
+          <s-stack alignItems="center">
             <s-text color="subdued">
-              {tab === "pp"
-                ? "Add these items to your order"
-                : "Add more to the order you just placed"}
+              Offer ends in {f.countdownMinutes}:00
             </s-text>
           </s-stack>
-          {f.countdownMinutes && tab === "pp" ? (
-            <s-stack alignItems="center">
-              <s-text color="subdued">
-                Offer ends in {f.countdownMinutes}:00
-              </s-text>
-            </s-stack>
-          ) : null}
-          {items.length > 1 ? (
-            <s-grid
-              gridTemplateColumns="minmax(0, 1fr) minmax(0, 1fr)"
-              gap="small-200"
+        ) : null}
+        {!items.length ? (
+          empty
+        ) : current.key === "ty" ? (
+          <s-stack gap="small">{items.map((m) => row(m, buttonText))}</s-stack>
+        ) : items.length > 1 ? (
+          <s-grid
+            gridTemplateColumns="minmax(0, 1fr) minmax(0, 1fr)"
+            gap="small-200"
+          >
+            {items.map((m) => card(m, true))}
+          </s-grid>
+        ) : (
+          card(items[0])
+        )}
+      </s-stack>
+    );
+  }
+
+  return (
+    <s-stack gap="small" alignItems="center">
+      <style>{PHONE_CSS}</style>
+      {tabs.length > 1 ? (
+        <s-stack gap="small-300" alignItems="center">
+          {tabs.map((t) => (
+            <s-button
+              key={t.key}
+              variant={t.key === current.key ? "primary" : "secondary"}
+              onClick={() => setTab(t.key)}
             >
-              {items.map((m) => card(m, true))}
-            </s-grid>
-          ) : items.length ? (
-            card(items[0])
-          ) : (
-            <s-box
-              border="base"
-              borderStyle="dashed"
-              borderRadius="base"
-              padding="large"
-            >
-              <s-paragraph color="subdued">
-                <span style={{ display: "block", textAlign: "center" }}>
-                  {f.modules.length || f.rules.length
-                    ? "These modules don't show on this placement."
-                    : "Add a product module to preview the offer."}
-                </span>
-              </s-paragraph>
-            </s-box>
-          )}
+              {t.label}
+            </s-button>
+          ))}
         </s-stack>
-      </s-box>
-      <s-text color="subdued">
-        Preview -{" "}
-        {tab === "pp"
-          ? "one-click post-purchase"
-          : "thank you and order status pages"}
-      </s-text>
+      ) : null}
+      <div
+        className="pv-phone"
+        role="group"
+        aria-label={`Preview of the ${current.caption}`}
+      >
+        <div className="pv-notch" />
+        <div className="pv-screen">
+          <s-box padding="base">{screen}</s-box>
+        </div>
+      </div>
+      <s-button icon="edit" onClick={onCustomize}>
+        Customize
+      </s-button>
+      <s-text color="subdued">Preview - {current.caption}</s-text>
     </s-stack>
   );
 }
@@ -1105,7 +1256,7 @@ export default function StrategyEditor() {
   const submit = useSubmit();
   const shopify = useAppBridge();
   const [f, setF] = useState<StrategyForm>(d.form);
-  const [tab, setTab] = useState<"pp" | "ty">("pp");
+  const [tab, setTab] = useState<PreviewTab>("pp");
   const [dragModule, setDragModule] = useState<number | null>(null);
   const [whoOpen, setWhoOpen] = useState(true);
   const [collapsed, setCollapsed] = useState<number[]>([]);
@@ -2312,11 +2463,47 @@ export default function StrategyEditor() {
                         description="Offer a unique discount if customers add products from this strategy."
                       >
                         {f.discountType === "PERCENTAGE" ? (
-                          <s-text-field
-                            label="Discount percentage"
-                            readOnly
-                            value={`${f.discountValue}%`}
-                          />
+                          <s-stack gap="small-200">
+                            <style>{RANGE_CSS}</style>
+                            <s-text type="strong">Discount percentage</s-text>
+                            <s-grid
+                              gridTemplateColumns="auto minmax(0, 1fr) 40px"
+                              gap="base"
+                              alignItems="center"
+                            >
+                              <s-text>%</s-text>
+                              <input
+                                type="range"
+                                className="sd-range"
+                                min={0}
+                                max={100}
+                                step={1}
+                                aria-label="Discount percentage"
+                                value={Math.min(100, f.discountValue)}
+                                style={
+                                  {
+                                    "--sd-fill": `${Math.min(100, f.discountValue)}%`,
+                                  } as React.CSSProperties
+                                }
+                                onChange={(e) =>
+                                  set(
+                                    "discountValue",
+                                    Number(e.currentTarget.value),
+                                  )
+                                }
+                              />
+                              <s-text>
+                                <span
+                                  style={{
+                                    display: "block",
+                                    textAlign: "right",
+                                  }}
+                                >
+                                  {f.discountValue}%
+                                </span>
+                              </s-text>
+                            </s-grid>
+                          </s-stack>
                         ) : (
                           <s-stack gap="small-300">
                             <s-text type="strong">Discount</s-text>
@@ -2794,7 +2981,16 @@ export default function StrategyEditor() {
             </s-stack>
 
             {ready ? (
-              <Preview f={f} currency={d.currency} tab={tab} setTab={setTab} />
+              // Stays in view while the settings scroll.
+              <div style={{ position: "sticky", top: 16, alignSelf: "start" }}>
+                <Preview
+                  f={f}
+                  currency={d.currency}
+                  tab={tab}
+                  setTab={setTab}
+                  onCustomize={() => open("texts-modal")}
+                />
+              </div>
             ) : (
               <s-box
                 padding="large-100"
@@ -2812,6 +3008,38 @@ export default function StrategyEditor() {
           </s-grid>
         </s-query-container>
       </Form>
+
+      {/* Preview → Customize: the texts customers see */}
+      <s-modal id="texts-modal" heading="Customize">
+        <s-stack gap="base">
+          <s-text-field
+            label="Headline"
+            value={f.headline}
+            maxLength={80}
+            onInput={(e) => set("headline", e.currentTarget.value)}
+          />
+          <s-text-area
+            label="Description"
+            rows={2}
+            value={f.description}
+            maxLength={300}
+            onInput={(e) => set("description", e.currentTarget.value)}
+          />
+          <s-text-field
+            label="Button text"
+            value={f.buttonText}
+            maxLength={30}
+            onInput={(e) => set("buttonText", e.currentTarget.value)}
+          />
+        </s-stack>
+        <s-button
+          slot="primary-action"
+          commandFor="texts-modal"
+          command="--hide"
+        >
+          Done
+        </s-button>
+      </s-modal>
 
       {/* Guided sentence: audience */}
       <s-modal id="audience-modal" heading="Who should see this upsell?">
