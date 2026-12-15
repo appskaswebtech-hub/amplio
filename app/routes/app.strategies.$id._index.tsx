@@ -37,6 +37,7 @@ import {
   zoneLabel,
   zonedToUtc,
   type Condition,
+  type ModuleKind,
   type OfferModule,
 } from "../lib/strategy-config";
 import {
@@ -157,6 +158,85 @@ const PLACEMENT_GROUPS: {
   },
 ];
 const PLACEMENT_SECTIONS = ["Post-purchase", "Checkout", "Tracking"] as const;
+
+/** Products a strategy can hold (also capped when saved). */
+const MAX_MODULES = 20;
+/** Products taken from one collection by Collection Upsell. */
+const COLLECTION_LIMIT = 10;
+
+/**
+ * "What do you want to offer?" - the module types, grouped like the reference.
+ * Rows with a `warning` are shown but can't be chosen.
+ */
+type OfferKindKey = ModuleKind | "UPGRADE";
+const OFFER_KINDS: {
+  key: OfferKindKey;
+  group: string;
+  label: string;
+  text: string;
+  warning?: string;
+}[] = [
+  {
+    key: "SINGLE",
+    group: "A specific product",
+    label: "Single Product Upsell",
+    text: "Show a specific product as an upsell offer.",
+  },
+  {
+    key: "GROUP",
+    group: "A specific product",
+    label: "Group of Products",
+    text: "Display a curated group of products.",
+  },
+  {
+    key: "UPGRADE",
+    group: "A specific product",
+    label: "Product Upgrade",
+    text: "Offer customers who bought one product an upgrade to a different product at the price difference.",
+    warning: "Not available yet - it won't show on any placement.",
+  },
+  {
+    key: "COLLECTION",
+    group: "From a collection",
+    label: "Collection Upsell",
+    text: "Show products from a specific collection.",
+  },
+  {
+    key: "TAGS",
+    group: "From a collection",
+    label: "Product Tags",
+    text: "Show products that have a specific tag.",
+  },
+];
+
+const MODULE_LABEL: Record<ModuleKind, string> = {
+  SINGLE: "Single Product Upsell",
+  GROUP: "Group of Products",
+  COLLECTION: "Collection Upsell",
+  TAGS: "Product Tags",
+};
+
+/** Scoped styles for the offer modal list (like the reference). */
+const OFFER_CSS = `
+.om-list{border:1px solid #e3e3e3;border-radius:8px;max-height:316px;overflow:auto}
+.om-group{position:sticky;top:0;z-index:1;padding:6px 16px;background:#f7f7f7;border-bottom:1px solid #e3e3e3;font-size:12px;line-height:16px;font-weight:600;color:#616161}
+.om-row{all:unset;box-sizing:border-box;width:100%;display:grid;grid-template-columns:20px minmax(0,1fr);gap:10px;align-items:start;padding:10px 16px;border-bottom:1px solid #ebebeb;cursor:pointer;font-size:13px;line-height:20px;color:#303030}
+.om-list > div:last-child .om-row:last-child{border-bottom:0}
+.om-row:hover:not([aria-disabled="true"]){background:#f7f7f7}
+.om-row:focus-visible{outline:2px solid #005bd3;outline-offset:-2px}
+.om-row[aria-disabled="true"]{cursor:default;color:#b5b5b5}
+.om-row[aria-checked="true"]{background:#f1f1f1}
+.om-box{width:16px;height:16px;margin-top:2px;border:1px solid #8a8a8a;border-radius:4px;background:#fff;display:grid;place-items:center;box-sizing:border-box;color:#fff}
+.om-row[aria-checked="true"] .om-box{background:#303030;border-color:#303030}
+.om-row[aria-disabled="true"] .om-box{border-color:#d4d4d4;background:#fafafa}
+.om-title,.om-text,.om-warn{display:block}
+.om-title{font-weight:550}
+.om-text{color:#616161}
+.om-row[aria-disabled="true"] .om-text{color:#b5b5b5}
+.om-warn{color:#b28400;font-size:12px;line-height:16px;margin-top:2px}
+.om-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid #e3e3e3;padding-top:12px}
+.om-count{color:#616161;font-size:13px}
+`;
 
 /** The store's active Shopify Markets: name, currency and countries. Empty if Markets can't be read. */
 async function shopMarketCountries(
@@ -334,10 +414,76 @@ const isZone = (tz: string) => {
 };
 
 export const action = async ({ request, params }: ActionFunctionArgs) => {
-  const { session } = await authenticate.admin(request);
+  const { session, admin } = await authenticate.admin(request);
   const shop = session.shop;
   const fd = await request.formData();
   const intent = String(fd.get("intent") ?? "save");
+
+  // Collection Upsell / Product Tags: matching active products become the offer's products.
+  if (intent === "collectionProducts" || intent === "tagProducts") {
+    type Node = {
+      id: string;
+      title: string;
+      status: string;
+      featuredMedia?: {
+        preview?: { image?: { url: string } | null } | null;
+      } | null;
+      variants: { nodes: { id: string; price: string }[] };
+    };
+    const productFields = `id title status featuredMedia { preview { image { url } } } variants(first: 1) { nodes { id price } }`;
+    let source = "";
+    let nodes: Node[] = [];
+    let kind: ModuleKind = "COLLECTION";
+    if (intent === "collectionProducts") {
+      const id = String(fd.get("collectionId") ?? "");
+      if (!/^gid:\/\/shopify\/Collection\/\d+$/.test(id))
+        return { ok: false, message: "Choose a collection" };
+      const res = await admin.graphql(
+        `#graphql
+        query StrategyCollectionProducts($id: ID!) {
+          collection(id: $id) { title products(first: 30) { nodes { ${productFields} } } }
+        }`,
+        { variables: { id } },
+      );
+      const col = (await res.json()).data?.collection as
+        { title: string; products: { nodes: Node[] } } | null | undefined;
+      if (!col) return { ok: false, message: "Collection not found" };
+      source = col.title;
+      nodes = col.products.nodes;
+    } else {
+      // Only letters, digits, spaces, - and _ so the tag can't change the search syntax.
+      const tag = String(fd.get("tag") ?? "")
+        .replace(/[^\p{L}\p{N} _-]/gu, "")
+        .trim()
+        .slice(0, 60);
+      if (!tag) return { ok: false, message: "Enter a tag" };
+      const res = await admin.graphql(
+        `#graphql
+        query StrategyTagProducts($query: String!) {
+          products(first: 30, query: $query) { nodes { ${productFields} } }
+        }`,
+        { variables: { query: `status:active tag:'${tag}'` } },
+      );
+      source = `tag "${tag}"`;
+      nodes = ((await res.json()).data?.products?.nodes ?? []) as Node[];
+      kind = "TAGS";
+    }
+    const collectionModules: OfferModule[] = nodes
+      .filter((p) => p.status === "ACTIVE" && p.variants.nodes.length)
+      .slice(0, COLLECTION_LIMIT)
+      .map((p) => ({
+        productId: p.id,
+        variantId: p.variants.nodes[0].id,
+        title: p.title,
+        image: p.featuredMedia?.preview?.image?.url ?? null,
+        price: Number(p.variants.nodes[0].price) || 0,
+        kind,
+        source,
+      }));
+    if (!collectionModules.length)
+      return { ok: false, message: `No active products found for ${source}` };
+    return { ok: true, collectionModules };
+  }
 
   if (intent === "delete") {
     await endTestsFor(shop, [String(params.id)]);
@@ -791,10 +937,13 @@ export default function StrategyEditor() {
     g.values.every((v) => list.includes(v));
   const ready = marketsChosen && f.placements.length > 0;
 
-  async function pickProducts(replaceIndex?: number) {
+  async function pickProducts(
+    replaceIndex?: number,
+    kind: ModuleKind = "SINGLE",
+  ) {
     const selected = (await shopify.resourcePicker({
       type: "product",
-      multiple: replaceIndex === undefined,
+      multiple: replaceIndex === undefined && kind !== "SINGLE",
       filter: { variants: false },
       action: "select",
     })) as unknown as PickedProduct[] | undefined;
@@ -805,7 +954,13 @@ export default function StrategyEditor() {
       title: p.title,
       image: p.images?.[0]?.originalSrc || p.images?.[0]?.url || null,
       price: Number(p.variants?.[0]?.price ?? 0),
+      kind,
     }));
+    addModules(picked, replaceIndex);
+  }
+
+  /** Adds products to "What to offer" (or replaces one row), keeping one row per product. */
+  function addModules(picked: OfferModule[], replaceIndex?: number) {
     setF((prev) => {
       const modules =
         replaceIndex === undefined
@@ -820,8 +975,33 @@ export default function StrategyEditor() {
         prev.title && prev.title !== "Untitled Strategy"
           ? prev.title
           : `${modules[0]?.title ?? "Untitled"} upsell`;
-      return { ...prev, modules, title };
+      return { ...prev, modules: modules.slice(0, MAX_MODULES), title };
     });
+  }
+
+  async function pickCollection() {
+    const selected = (await shopify.resourcePicker({
+      type: "collection",
+      multiple: false,
+      action: "select",
+    })) as unknown as { id: string }[] | undefined;
+    if (!selected?.length) return;
+    collectionFetcher.submit(
+      { intent: "collectionProducts", collectionId: selected[0].id },
+      { method: "post" },
+    );
+  }
+
+  // "What do you want to offer?": add the chosen kind of module.
+  function addOfferModule(kind: OfferKindKey) {
+    close("offer-modal");
+    if (kind === "SINGLE" || kind === "GROUP")
+      void pickProducts(undefined, kind);
+    if (kind === "COLLECTION") void pickCollection();
+    if (kind === "TAGS") {
+      setTagDraft("");
+      open("tag-modal");
+    }
   }
 
   function moveModule(from: number, to: number) {
@@ -926,6 +1106,24 @@ export default function StrategyEditor() {
   })();
 
   const globalFetcher = useFetcher<typeof action>();
+  const collectionFetcher = useFetcher<typeof action>();
+  useEffect(() => {
+    const r = collectionFetcher.data as
+      | { ok: boolean; message?: string; collectionModules?: OfferModule[] }
+      | undefined;
+    if (!r) return;
+    if (r.collectionModules) {
+      addModules(r.collectionModules);
+      shopify.toast.show(
+        `${r.collectionModules.length} products added (${r.collectionModules[0]?.source ?? ""})`,
+      );
+    } else if (r.message) shopify.toast.show(r.message, { isError: true });
+    // addModules only uses setF; run once per answer.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [collectionFetcher.data]);
+  const [offerKind, setOfferKind] = useState<OfferKindKey | null>(null);
+  const [offerQuery, setOfferQuery] = useState("");
+  const [tagDraft, setTagDraft] = useState("");
   useEffect(() => {
     if (globalFetcher.data?.message)
       shopify.toast.show(globalFetcher.data.message, {
@@ -1547,18 +1745,14 @@ export default function StrategyEditor() {
                             <s-button
                               variant="primary"
                               icon="plus"
-                              commandFor="module-menu"
+                              onClick={() => {
+                                setOfferKind(null);
+                                setOfferQuery("");
+                                open("offer-modal");
+                              }}
                             >
                               Add module
                             </s-button>
-                            <s-menu
-                              id="module-menu"
-                              accessibilityLabel="Modules"
-                            >
-                              <s-button onClick={() => pickProducts()}>
-                                Single Product Upsell
-                              </s-button>
-                            </s-menu>
                           </s-stack>
                           {f.modules.map((m, i) => (
                             // Plain div: native drag and drop doesn't start on web components. Arrow keys move it too.
@@ -1632,11 +1826,15 @@ export default function StrategyEditor() {
                                       alignItems="center"
                                     >
                                       <s-text type="strong">
-                                        Single Product Upsell
+                                        {MODULE_LABEL[m.kind ?? "SINGLE"]}
                                       </s-text>
                                       <s-badge tone="success">Active</s-badge>
                                     </s-stack>
-                                    <s-text color="subdued">{m.title}</s-text>
+                                    <s-text color="subdued">
+                                      {m.source
+                                        ? `${m.title} · from ${m.source}`
+                                        : m.title}
+                                    </s-text>
                                   </s-stack>
                                   <s-button
                                     onClick={() => open(`configure-${i}`)}
@@ -1656,7 +1854,7 @@ export default function StrategyEditor() {
                                   />
                                   <s-modal
                                     id={`configure-${i}`}
-                                    heading="Single Product Upsell"
+                                    heading={MODULE_LABEL[m.kind ?? "SINGLE"]}
                                   >
                                     <s-stack gap="base">
                                       <s-stack
@@ -2646,6 +2844,132 @@ export default function StrategyEditor() {
         <s-button
           slot="secondary-actions"
           commandFor="markets-modal"
+          command="--hide"
+        >
+          Cancel
+        </s-button>
+      </s-modal>
+
+      {/* What do you want to offer? (Add module) - same layout as the reference */}
+      <s-modal
+        id="offer-modal"
+        heading="What do you want to offer?"
+        size="large"
+      >
+        <style>{OFFER_CSS}</style>
+        <s-stack gap="base">
+          <s-search-field
+            label="Search"
+            labelAccessibilityVisibility="exclusive"
+            placeholder="Search..."
+            value={offerQuery}
+            onInput={(e) => setOfferQuery(e.currentTarget.value)}
+          />
+          {(() => {
+            const q = offerQuery.trim().toLowerCase();
+            const shown = OFFER_KINDS.filter(
+              (k) =>
+                !q ||
+                k.label.toLowerCase().includes(q) ||
+                k.text.toLowerCase().includes(q),
+            );
+            const groups = [...new Set(shown.map((k) => k.group))];
+            return (
+              <div
+                className="om-list"
+                role="radiogroup"
+                aria-label="Module types"
+              >
+                {shown.length ? (
+                  groups.map((g) => (
+                    <div key={g}>
+                      <div className="om-group">{g}</div>
+                      {shown
+                        .filter((k) => k.group === g)
+                        .map((k) => {
+                          const off = !!k.warning;
+                          const on = offerKind === k.key;
+                          return (
+                            <button
+                              key={k.key}
+                              type="button"
+                              role="radio"
+                              className="om-row"
+                              aria-checked={on}
+                              aria-disabled={off}
+                              onClick={() =>
+                                !off && setOfferKind(on ? null : k.key)
+                              }
+                            >
+                              <span className="om-box" aria-hidden="true">
+                                {on ? "✓" : null}
+                              </span>
+                              <span>
+                                <span className="om-title">{k.label}</span>
+                                <span className="om-text">{k.text}</span>
+                                {k.warning ? (
+                                  <span className="om-warn">{k.warning}</span>
+                                ) : null}
+                              </span>
+                            </button>
+                          );
+                        })}
+                    </div>
+                  ))
+                ) : (
+                  <div className="om-row" style={{ cursor: "default" }}>
+                    <span />
+                    <span className="om-text">
+                      No modules match your search.
+                    </span>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+          <div className="om-foot">
+            <span className="om-count">{offerKind ? 1 : 0}/1 selected</span>
+            <s-stack direction="inline" gap="small">
+              <s-button commandFor="offer-modal" command="--hide">
+                Cancel
+              </s-button>
+              <s-button
+                variant="primary"
+                disabled={!offerKind}
+                onClick={() => offerKind && addOfferModule(offerKind)}
+              >
+                Select
+              </s-button>
+            </s-stack>
+          </div>
+        </s-stack>
+      </s-modal>
+
+      {/* Product Tags: which tag */}
+      <s-modal id="tag-modal" heading="Product Tags">
+        <s-text-field
+          label="Tag"
+          details={`Active products with this tag are added (up to ${COLLECTION_LIMIT}).`}
+          value={tagDraft}
+          onInput={(e) => setTagDraft(e.currentTarget.value)}
+        />
+        <s-button
+          slot="primary-action"
+          variant="primary"
+          disabled={!tagDraft.trim() || collectionFetcher.state !== "idle"}
+          onClick={() => {
+            collectionFetcher.submit(
+              { intent: "tagProducts", tag: tagDraft.trim() },
+              { method: "post" },
+            );
+            close("tag-modal");
+          }}
+        >
+          Add products
+        </s-button>
+        <s-button
+          slot="secondary-actions"
+          commandFor="tag-modal"
           command="--hide"
         >
           Cancel
