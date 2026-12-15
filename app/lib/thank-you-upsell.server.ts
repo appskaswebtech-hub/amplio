@@ -239,31 +239,22 @@ const GRID_TARGET = 8;
 export async function thankYouUpsellConfig(shop: string) {
   const settings = await getSettings(shop);
   if (!settings.tyUpsellEnabled) return null;
-  const pickedIds = parseJsonArray(settings.tyUpsellProductIds);
-  const hasCode = !!settings.tyUpsellDiscountCode;
-
-  let ids = pickedIds;
-  if (settings.tyUpsellFillBestSellers && pickedIds.length < GRID_TARGET) {
+  // No hand-picked products: the grid shows best sellers (when filling is on).
+  let ids: string[] = [];
+  if (settings.tyUpsellFillBestSellers) {
     const best = await bestSellerIds(shop).catch(() => [] as string[]);
     // Product exclusions (Settings → Post-Purchase Editing) never fill the grid.
     const excluded = new Set(parseExcludedProducts(settings.productExclusions).map((p) => p.id));
-    ids = [...pickedIds, ...best.filter((id) => !pickedIds.includes(id) && !excluded.has(id))].slice(
-      0,
-      Math.max(GRID_TARGET, pickedIds.length),
-    );
+    ids = best.filter((id) => !excluded.has(id)).slice(0, GRID_TARGET);
   }
-  const picked = new Set(pickedIds);
-  const products = (await loadUpsellProducts(shop, ids)).map((p) => ({
-    ...p,
-    discounted: hasCode && picked.has(p.id),
-  }));
+  const products = (await loadUpsellProducts(shop, ids)).map((p) => ({ ...p, discounted: false }));
   if (!products.length) return null;
   return {
     heading: settings.tyUpsellHeading,
     subheading: settings.tyUpsellSubheading,
     buttonText: settings.tyUpsellButtonText,
-    discountPercent: hasCode ? settings.tyUpsellDiscount : 0,
-    code: settings.tyUpsellDiscountCode,
+    discountPercent: 0,
+    code: "",
     compact: settings.tyUpsellCompact,
     shopDomain: shop,
     products,

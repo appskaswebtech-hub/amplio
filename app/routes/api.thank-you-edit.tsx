@@ -72,12 +72,11 @@ export const loader = withDebug("ty-edit:loader", async ({ request }: LoaderFunc
       strategyProductIds(shop, "THANK_YOU").catch(() => new Set<string>()),
     ]);
     // Same rule as for customers: strategy products only through their strategy.
-    const grid = new Set(parseJsonArray(settings.tyUpsellProductIds));
     const list = new Set(parseJsonArray(settings.recommendProductIds));
     return cors(
       Response.json({
         sections,
-        products: products.filter((p) => !strategyIds.has(p.id) || grid.has(p.id)),
+        products: products.filter((p) => !strategyIds.has(p.id)),
         listProducts: listProducts.filter((p) => !strategyIds.has(p.id) || list.has(p.id)),
       }),
     );
@@ -113,8 +112,7 @@ export const loader = withDebug("ty-edit:loader", async ({ request }: LoaderFunc
   if (offer) await recordView(shop, offer, found.order.id, found.order.total, found.order.customerId?.split("/").pop() ?? null);
   const offerIds = new Set(offer?.products.map((p) => p.id) ?? []);
   // Strategy products show only when their strategy applies (handled by `offer`),
-  // unless the merchant picked them for the grid or list themselves.
-  const gridPicks = new Set(parseJsonArray(settings.tyUpsellProductIds));
+  // unless the merchant picked them for the More products list themselves.
   const listPicks = new Set(parseJsonArray(settings.recommendProductIds));
   const allowed = (id: string, picks: Set<string>) => !offerIds.has(id) && (!strategyIds.has(id) || picks.has(id));
   return cors(
@@ -132,7 +130,7 @@ export const loader = withDebug("ty-edit:loader", async ({ request }: LoaderFunc
           }
         : null,
       // The strategy's products are shown first; don't repeat them below.
-      products: products.filter((p) => allowed(p.id, gridPicks)),
+      products: products.filter((p) => allowed(p.id, new Set())),
       // App blocks that are on, in the App blocks order.
       sections,
       order: {
