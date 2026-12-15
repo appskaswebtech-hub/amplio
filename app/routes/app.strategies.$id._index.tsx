@@ -37,10 +37,15 @@ import {
   parseRules,
   isMetafieldKey,
   RULE_PLACEMENTS,
+  FILTER_UNAVAILABLE,
+  PICK_FILTERS,
+  VALUE_FILTERS,
   utcToZoned,
   zoneLabel,
   zonedToUtc,
+  type CompareOp,
   type Condition,
+  type ConditionType,
   type ModuleKind,
   type OfferModule,
   type OfferRule,
@@ -351,6 +356,153 @@ function kindWarning(key: OfferKindKey, placements: Placement[]) {
     .join(", ")}.`;
 }
 
+/** "Select a filter" - the customer filters, grouped like the reference. */
+const FILTER_KINDS: {
+  key: ConditionType;
+  group: string;
+  label: string;
+  text: string;
+}[] = [
+  {
+    key: "ORDER_TOTAL",
+    group: "Order",
+    label: "Order Total",
+    text: "Show the offer to customers whose order total is over or under a specific amount.",
+  },
+  {
+    key: "ORDER_QTY",
+    group: "Order",
+    label: "Order Quantity",
+    text: "Show the offer to customers who bought a certain number of items in their order.",
+  },
+  {
+    key: "DISCOUNT_CODE",
+    group: "Order",
+    label: "Discount Code Used",
+    text: "Show the offer only when the customer used one of the discount codes you specify.",
+  },
+  {
+    key: "ORDER_TAGS",
+    group: "Order",
+    label: "Order Tags",
+    text: "Show the offer when the order contains products carrying specific tags.",
+  },
+  {
+    key: "NO_TAGS",
+    group: "Order",
+    label: "Order Does Not Contain Tags",
+    text: "Hide the offer when the order contains products carrying any of these product tags (tags on the products, not on the order) — e.g. don't upsell to orders with gift cards.",
+  },
+  {
+    key: "PRODUCTS",
+    group: "Product",
+    label: "Products in Cart",
+    text: "Show the offer only when specific products — or specific sizes and colours of them — are in the customer's order.",
+  },
+  {
+    key: "NOT_PRODUCTS",
+    group: "Product",
+    label: "Products not in Cart",
+    text: "Show the offer only when specific products — or specific sizes and colours of them — are NOT in the customer's order.",
+  },
+  {
+    key: "PRODUCT_QTY",
+    group: "Product",
+    label: "Product Quantity",
+    text: "Show the offer based on how many of a specific product (all variants) the customer ordered (e.g. bought exactly one).",
+  },
+  {
+    key: "TYPE",
+    group: "Product",
+    label: "Products in Type",
+    text: "Show the offer when the order contains a product of a specific product type.",
+  },
+  {
+    key: "NOT_TYPE",
+    group: "Product",
+    label: "Products not in Type",
+    text: "Show the offer when the order contains no product of a specific product type.",
+  },
+  {
+    key: "COLLECTION",
+    group: "Collection",
+    label: "Products in Collection",
+    text: "Show the offer when the order contains any product from a specific collection.",
+  },
+  {
+    key: "NOT_COLLECTION",
+    group: "Collection",
+    label: "Products not in Collection",
+    text: "Show the offer when the order contains no products from a specific collection.",
+  },
+];
+const FILTER_LABEL = Object.fromEntries(
+  FILTER_KINDS.map((k) => [k.key, k.label]),
+) as Record<ConditionType, string>;
+
+/** "Won't apply on …" when a filter has nothing to check on some of the strategy's placements. */
+function filterWarning(type: ConditionType, placements: Placement[]) {
+  const off = placements.filter((p) => FILTER_UNAVAILABLE[type]?.includes(p));
+  if (!off.length) return "";
+  const names = [...new Set(off.map((p) => PLACEMENT_LABEL[p]))];
+  return `Won't apply on ${names.join(", ")} - ${names.length > 1 ? "those surfaces have" : "that surface has"} no cart/order context.`;
+}
+
+const VALUE_FIELD: Record<
+  (typeof VALUE_FILTERS)[number],
+  { label: string; placeholder: string; text: string }
+> = {
+  DISCOUNT_CODE: {
+    label: "Discount codes",
+    placeholder: "e.g. WELCOME10, SUMMER",
+    text: "Rule is met when the order used one of these codes.",
+  },
+  ORDER_TAGS: {
+    label: "Product tags",
+    placeholder: "e.g. accessories",
+    text: "Rule is met when a product in the order has one of these tags.",
+  },
+  NO_TAGS: {
+    label: "Product tags",
+    placeholder: "e.g. gift-card",
+    text: "Rule is met when no product in the order has any of these tags.",
+  },
+  TYPE: {
+    label: "Product types",
+    placeholder: "e.g. Snowboard",
+    text: "Rule is met when a product in the order has one of these types.",
+  },
+  NOT_TYPE: {
+    label: "Product types",
+    placeholder: "e.g. Gift Card",
+    text: "Rule is met when no product in the order has any of these types.",
+  },
+};
+const PICK_TEXT: Record<(typeof PICK_FILTERS)[number], string> = {
+  PRODUCTS:
+    "Rule is met when the order contains at least one of these products (or chosen variants).",
+  NOT_PRODUCTS:
+    "Rule is met when the order contains none of these products (or chosen variants).",
+  COLLECTION:
+    "Rule is met when the order contains a product from one of these collections.",
+  NOT_COLLECTION:
+    "Rule is met when the order contains no product from these collections.",
+};
+const OP_LABEL: Record<CompareOp, string> = {
+  GTE: "at least (≥)",
+  LTE: "at most (≤)",
+  EQ: "exactly (=)",
+};
+const splitValues = (v: string) =>
+  [
+    ...new Set(
+      v
+        .split(",")
+        .map((x) => x.trim())
+        .filter(Boolean),
+    ),
+  ].slice(0, 30);
+
 /** Strategy Discount slider: thin grey track, red fill up to the value. */
 const RANGE_CSS = `
 .sd-range{-webkit-appearance:none;appearance:none;width:100%;height:20px;margin:0;background:transparent;cursor:pointer}
@@ -605,7 +757,7 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
         .slice(0, 10);
     const search = async (query: string, first = 30) => {
       const res = await admin.graphql(
-        `#graphql
+        `
         query StrategyFindProducts($query: String!, $first: Int!) {
           products(first: $first, query: $query) { nodes { ${productFields} } }
         }`,
@@ -621,7 +773,7 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
       if (!/^gid:\/\/shopify\/Collection\/\d+$/.test(id))
         return { ok: false, message: "Choose a collection" };
       const res = await admin.graphql(
-        `#graphql
+        `
         query StrategyCollectionProducts($id: ID!) {
           collection(id: $id) { title products(first: 30) { nodes { ${productFields} } } }
         }`,
@@ -1444,11 +1596,27 @@ export default function StrategyEditor() {
     set("modules", next);
   }
 
-  function addCondition(type: Condition["type"]) {
+  function addCondition(type: ConditionType) {
+    const group = 1;
     const c: Condition =
       type === "ORDER_TOTAL"
-        ? { type, op: "GTE", amount: 0, group: 1 }
-        : { type, ids: [], titles: [], group: 1 };
+        ? { type, op: "GTE", amount: 0, group }
+        : type === "ORDER_QTY"
+          ? { type, op: "GTE", qty: 1, group }
+          : type === "PRODUCT_QTY"
+            ? { type, ids: [], titles: [], op: "EQ", qty: 1, group }
+            : (VALUE_FILTERS as readonly string[]).includes(type)
+              ? {
+                  type: type as (typeof VALUE_FILTERS)[number],
+                  values: [],
+                  group,
+                }
+              : {
+                  type: type as (typeof PICK_FILTERS)[number],
+                  ids: [],
+                  titles: [],
+                  group,
+                };
     setF((p) => ({
       ...p,
       audience: "FILTER",
@@ -1461,22 +1629,64 @@ export default function StrategyEditor() {
       f.conditions.map((x, j) => (j === i ? c : x)),
     );
 
+  /** Products (with sizes/colours) or collections for a filter. */
   async function pickConditionProducts(i: number) {
     const c = f.conditions[i];
-    if (c.type !== "PRODUCTS") return;
+    if (!("ids" in c)) return;
+    if (c.type === "COLLECTION" || c.type === "NOT_COLLECTION") {
+      const selected = (await shopify.resourcePicker({
+        type: "collection",
+        multiple: true,
+        action: "select",
+        selectionIds: c.ids.map((id) => ({ id })),
+      })) as unknown as { id: string; title: string }[] | undefined;
+      if (selected)
+        setCondition(i, {
+          ...c,
+          ids: selected.map((x) => x.id),
+          titles: selected.map((x) => x.title),
+        });
+      return;
+    }
+    const single = c.type === "PRODUCT_QTY";
+    const withVariants = c.type === "PRODUCTS" || c.type === "NOT_PRODUCTS";
+    const chosen = new Set(("variantIds" in c && c.variantIds) || []);
     const selected = (await shopify.resourcePicker({
       type: "product",
-      multiple: true,
+      multiple: !single,
       action: "select",
-      filter: { variants: false },
-      selectionIds: c.ids.map((id) => ({ id })),
-    })) as unknown as PickedProduct[] | undefined;
-    if (selected)
-      setCondition(i, {
-        ...c,
-        ids: selected.map((p) => p.id),
-        titles: selected.map((p) => p.title),
-      });
+      filter: { variants: withVariants },
+      selectionIds: c.ids.map((id) => ({
+        id,
+        ...(chosen.size
+          ? { variants: [...chosen].map((v) => ({ id: v })) }
+          : {}),
+      })),
+    })) as unknown as
+      (PickedProduct & { totalVariants?: number })[] | undefined;
+    if (!selected) return;
+    // Only some variants of a product chosen = only those count.
+    const variantIds: string[] = [];
+    const titles = selected.map((x) => {
+      const picked = (x.variants ?? [])
+        .map((v) => v.id)
+        .filter((v): v is string => !!v);
+      const partial =
+        withVariants &&
+        !!x.totalVariants &&
+        picked.length > 0 &&
+        picked.length < x.totalVariants;
+      if (partial) variantIds.push(...picked);
+      return partial
+        ? `${x.title} (${picked.length} ${picked.length === 1 ? "variant" : "variants"})`
+        : x.title;
+    });
+    setCondition(i, {
+      ...c,
+      ids: selected.map((x) => x.id),
+      titles,
+      ...(withVariants ? { variantIds } : {}),
+    } as Condition);
   }
 
   // "Before you publish" checks.
@@ -1557,6 +1767,8 @@ export default function StrategyEditor() {
   const [offerKind, setOfferKind] = useState<OfferKindKey | null>(null);
   const [offerQuery, setOfferQuery] = useState("");
   const [tagDraft, setTagDraft] = useState("");
+  const [filterKind, setFilterKind] = useState<ConditionType | null>(null);
+  const [filterQuery, setFilterQuery] = useState("");
   const [tagHide, setTagHide] = useState("");
   const [searchDraft, setSearchDraft] = useState("");
   const [ruleDraft, setRuleDraft] = useState<{
@@ -1971,27 +2183,14 @@ export default function StrategyEditor() {
                                     <s-button
                                       variant="primary"
                                       icon="plus"
-                                      commandFor="filter-menu"
+                                      onClick={() => {
+                                        setFilterKind(null);
+                                        setFilterQuery("");
+                                        open("filter-modal");
+                                      }}
                                     >
                                       Add filter
                                     </s-button>
-                                    <s-menu
-                                      id="filter-menu"
-                                      accessibilityLabel="Filters"
-                                    >
-                                      <s-button
-                                        onClick={() =>
-                                          addCondition("ORDER_TOTAL")
-                                        }
-                                      >
-                                        Order Total
-                                      </s-button>
-                                      <s-button
-                                        onClick={() => addCondition("PRODUCTS")}
-                                      >
-                                        Products in order
-                                      </s-button>
-                                    </s-menu>
                                   </s-stack>
                                   {f.conditions.map((c, i) => {
                                     const isOpen = !collapsed.includes(i);
@@ -2028,11 +2227,22 @@ export default function StrategyEditor() {
                                                 )
                                               }
                                             />
-                                            <s-text type="strong">
-                                              {c.type === "ORDER_TOTAL"
-                                                ? "Order Total"
-                                                : "Products in order"}
-                                            </s-text>
+                                            <s-stack gap="none">
+                                              <s-text type="strong">
+                                                {FILTER_LABEL[c.type]}
+                                              </s-text>
+                                              {filterWarning(
+                                                c.type,
+                                                f.placements,
+                                              ) ? (
+                                                <s-text tone="caution">
+                                                  {filterWarning(
+                                                    c.type,
+                                                    f.placements,
+                                                  )}
+                                                </s-text>
+                                              ) : null}
+                                            </s-stack>
                                             <s-select
                                               label="Group"
                                               labelAccessibilityVisibility="exclusive"
@@ -2116,12 +2326,125 @@ export default function StrategyEditor() {
                                               />
                                             </>
                                           ) : null}
-                                          {isOpen && c.type === "PRODUCTS" ? (
+                                          {isOpen &&
+                                          (c.type === "ORDER_QTY" ||
+                                            c.type === "PRODUCT_QTY") ? (
                                             <>
                                               <s-text color="subdued">
-                                                Rule is met when the order
-                                                contains at least one of these
-                                                products.
+                                                {c.type === "ORDER_QTY"
+                                                  ? "Rule is met when the number of items in the order matches."
+                                                  : "Rule is met when the number of this product (all variants) in the order matches."}
+                                              </s-text>
+                                              {c.type === "PRODUCT_QTY" ? (
+                                                <s-stack
+                                                  direction="inline"
+                                                  gap="small"
+                                                  alignItems="center"
+                                                >
+                                                  {c.titles[0] ? (
+                                                    <s-chip>
+                                                      {c.titles[0]}
+                                                    </s-chip>
+                                                  ) : null}
+                                                  <s-button
+                                                    onClick={() =>
+                                                      pickConditionProducts(i)
+                                                    }
+                                                  >
+                                                    {c.ids.length
+                                                      ? "Change product"
+                                                      : "Choose product"}
+                                                  </s-button>
+                                                </s-stack>
+                                              ) : null}
+                                              <s-grid
+                                                gridTemplateColumns="minmax(0, 1fr) minmax(0, 1fr)"
+                                                gap="small"
+                                              >
+                                                <s-select
+                                                  label="Condition"
+                                                  value={c.op}
+                                                  onChange={(e) =>
+                                                    setCondition(i, {
+                                                      ...c,
+                                                      op: e.currentTarget
+                                                        .value as CompareOp,
+                                                    })
+                                                  }
+                                                >
+                                                  {(
+                                                    [
+                                                      "GTE",
+                                                      "LTE",
+                                                      "EQ",
+                                                    ] as const
+                                                  ).map((o) => (
+                                                    <s-option key={o} value={o}>
+                                                      {OP_LABEL[o]}
+                                                    </s-option>
+                                                  ))}
+                                                </s-select>
+                                                <s-number-field
+                                                  label="Items"
+                                                  min={0}
+                                                  step={1}
+                                                  value={String(c.qty)}
+                                                  onInput={(e) =>
+                                                    setCondition(i, {
+                                                      ...c,
+                                                      qty: Math.max(
+                                                        0,
+                                                        Math.round(
+                                                          Number(
+                                                            e.currentTarget
+                                                              .value,
+                                                          ) || 0,
+                                                        ),
+                                                      ),
+                                                    })
+                                                  }
+                                                />
+                                              </s-grid>
+                                            </>
+                                          ) : null}
+                                          {isOpen && "values" in c ? (
+                                            <>
+                                              <s-text color="subdued">
+                                                {VALUE_FIELD[c.type].text}
+                                              </s-text>
+                                              <s-text-field
+                                                label={
+                                                  VALUE_FIELD[c.type].label
+                                                }
+                                                placeholder={
+                                                  VALUE_FIELD[c.type]
+                                                    .placeholder
+                                                }
+                                                details="Separate several with commas. Not case-sensitive."
+                                                value={c.values.join(", ")}
+                                                onChange={(e) =>
+                                                  setCondition(i, {
+                                                    ...c,
+                                                    values: splitValues(
+                                                      e.currentTarget.value,
+                                                    ),
+                                                  })
+                                                }
+                                              />
+                                            </>
+                                          ) : null}
+                                          {isOpen &&
+                                          (
+                                            PICK_FILTERS as readonly string[]
+                                          ).includes(c.type) &&
+                                          "ids" in c ? (
+                                            <>
+                                              <s-text color="subdued">
+                                                {
+                                                  PICK_TEXT[
+                                                    c.type as (typeof PICK_FILTERS)[number]
+                                                  ]
+                                                }
                                               </s-text>
                                               {c.titles.length ? (
                                                 <s-stack
@@ -2141,9 +2464,14 @@ export default function StrategyEditor() {
                                                     pickConditionProducts(i)
                                                   }
                                                 >
-                                                  {c.ids.length
-                                                    ? "Edit products"
-                                                    : "Choose products"}
+                                                  {c.type === "COLLECTION" ||
+                                                  c.type === "NOT_COLLECTION"
+                                                    ? c.ids.length
+                                                      ? "Edit collections"
+                                                      : "Choose collections"
+                                                    : c.ids.length
+                                                      ? "Edit products"
+                                                      : "Choose products"}
                                                 </s-button>
                                               </s-stack>
                                             </>
@@ -3573,6 +3901,94 @@ export default function StrategyEditor() {
                 variant="primary"
                 disabled={!offerKind}
                 onClick={() => offerKind && addOfferModule(offerKind)}
+              >
+                Select
+              </s-button>
+            </s-stack>
+          </div>
+        </s-stack>
+      </s-modal>
+
+      {/* Who should see this upsell? → Add filter (same layout as the offer list) */}
+      <s-modal id="filter-modal" heading="Select a filter" size="large">
+        <style>{OFFER_CSS}</style>
+        <s-stack gap="base">
+          <s-search-field
+            label="Search"
+            labelAccessibilityVisibility="exclusive"
+            placeholder="Search..."
+            value={filterQuery}
+            onInput={(e) => setFilterQuery(e.currentTarget.value)}
+          />
+          {(() => {
+            const q = filterQuery.trim().toLowerCase();
+            const shown = FILTER_KINDS.filter(
+              (k) =>
+                !q ||
+                k.label.toLowerCase().includes(q) ||
+                k.text.toLowerCase().includes(q),
+            );
+            const groups = [...new Set(shown.map((k) => k.group))];
+            return (
+              <div className="om-list" role="radiogroup" aria-label="Filters">
+                {shown.length ? (
+                  groups.map((g) => (
+                    <div key={g}>
+                      <div className="om-group">{g}</div>
+                      {shown
+                        .filter((k) => k.group === g)
+                        .map((k) => {
+                          const on = filterKind === k.key;
+                          const warning = filterWarning(k.key, f.placements);
+                          return (
+                            <button
+                              key={k.key}
+                              type="button"
+                              role="radio"
+                              className="om-row"
+                              aria-checked={on}
+                              onClick={() => setFilterKind(on ? null : k.key)}
+                            >
+                              <span className="om-box" aria-hidden="true">
+                                {on ? "✓" : null}
+                              </span>
+                              <span>
+                                <span className="om-title">{k.label}</span>
+                                <span className="om-text">{k.text}</span>
+                                {warning ? (
+                                  <span className="om-warn">{warning}</span>
+                                ) : null}
+                              </span>
+                            </button>
+                          );
+                        })}
+                    </div>
+                  ))
+                ) : (
+                  <div className="om-row" style={{ cursor: "default" }}>
+                    <span />
+                    <span className="om-text">
+                      No filters match your search.
+                    </span>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+          <div className="om-foot">
+            <span className="om-count">{filterKind ? 1 : 0}/1 selected</span>
+            <s-stack direction="inline" gap="small">
+              <s-button commandFor="filter-modal" command="--hide">
+                Cancel
+              </s-button>
+              <s-button
+                variant="primary"
+                disabled={!filterKind}
+                onClick={() => {
+                  if (!filterKind) return;
+                  addCondition(filterKind);
+                  close("filter-modal");
+                }}
               >
                 Select
               </s-button>

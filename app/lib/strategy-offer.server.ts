@@ -108,6 +108,14 @@ export const orderContext = (order: CustomerOrder): PurchaseContext => ({
     : null,
   currencyCode: order.currency,
   recentIds: recentlyViewed(order),
+  variantIds: order.lineItems
+    .map((l) => l.variantId)
+    .filter((id): id is string => !!id),
+  quantities: order.lineItems.reduce<Record<string, number>>((q, l) => {
+    if (l.productId) q[l.productId] = (q[l.productId] ?? 0) + l.quantity;
+    return q;
+  }, {}),
+  discountCodes: order.discountCodes,
 });
 
 export const strategyOffer = (

@@ -174,6 +174,13 @@ async function findOrder(
       countryCode: o.shippingAddress?.countryCodeV2 ?? null,
       currencyCode: money.currencyCode,
       referenceId: o.id,
+      quantities: o.lineItems.nodes.reduce(
+        (q: Record<string, number>, l: { product?: { id: string } | null; currentQuantity: number }) => {
+          if (l.product?.id) q[l.product.id] = (q[l.product.id] ?? 0) + l.currentQuantity;
+          return q;
+        },
+        {},
+      ),
       customerRef: o.customer?.id
         ? (o.customer.id.split("/").pop() ?? null)
         : null,

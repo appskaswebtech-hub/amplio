@@ -33,7 +33,11 @@ interface PostPurchaseClaims {
     shop?: { domain?: string };
     initialPurchase?: {
       referenceId?: string;
-      lineItems?: Array<{ product?: { id?: string | number } | null } | null>;
+      lineItems?: Array<{
+        quantity?: number;
+        product?: { id?: string | number; variant?: { id?: string | number } | null } | null;
+        variant?: { id?: string | number } | null;
+      } | null>;
     };
   };
 }
@@ -63,7 +67,29 @@ export function verifyPostPurchaseToken(request: Request) {
     .filter((id): id is string | number => id !== undefined && id !== null && id !== "")
     .map((id) => (String(id).startsWith("gid://") ? String(id) : `gid://shopify/Product/${id}`));
 
-  return { shop, referenceId: claims.input_data?.initialPurchase?.referenceId, productIds };
+  // Units per product and the variants bought, for the quantity / variant filters.
+  const lines = claims.input_data?.initialPurchase?.lineItems ?? [];
+  const quantities: Record<string, number> = {};
+  const variantIds: string[] = [];
+  for (const l of lines) {
+    const pid = l?.product?.id;
+    if (pid !== undefined && pid !== null && pid !== "") {
+      const gid = String(pid).startsWith("gid://") ? String(pid) : `gid://shopify/Product/${pid}`;
+      quantities[gid] = (quantities[gid] ?? 0) + Math.max(0, Number(l?.quantity) || 0);
+    }
+    const vid = l?.product?.variant?.id ?? l?.variant?.id;
+    if (vid !== undefined && vid !== null && vid !== "")
+      variantIds.push(String(vid).startsWith("gid://") ? String(vid) : `gid://shopify/ProductVariant/${vid}`);
+  }
+
+  return {
+    shop,
+    referenceId: claims.input_data?.initialPurchase?.referenceId,
+    productIds,
+    // Only when Shopify sent the lines; otherwise the filters that need them are skipped.
+    quantities: lines.length ? quantities : undefined,
+    variantIds: variantIds.length ? variantIds : undefined,
+  };
 }
 
 /** Signs the changeset that `applyChangeset` sends to Shopify. */

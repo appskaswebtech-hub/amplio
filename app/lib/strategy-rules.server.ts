@@ -3,6 +3,7 @@ import { bestSellerIds } from "./thank-you-upsell.server";
 import { getIntegrationData } from "./integrations.server";
 import {
   RULE_PLACEMENTS,
+  type OrderFacts,
   type OfferModule,
   type OfferRule,
   type RuleKind,
@@ -82,7 +83,7 @@ async function productsByIds(admin: Admin, ids: string[], kind: RuleKind) {
   const list = [...new Set(ids.map(toGid))].slice(0, 30);
   if (!list.length) return [];
   const res = await admin.graphql(
-    `#graphql
+    `
     query StrategyRuleProducts($ids: [ID!]!) { nodes(ids: $ids) { ... on Product { ${PRODUCT_FIELDS} } } }`,
     { variables: { ids: list } },
   );
@@ -99,7 +100,7 @@ async function productsByQuery(
   first = 20,
 ) {
   const res = await admin.graphql(
-    `#graphql
+    `
     query StrategyRuleSearch($query: String!, $first: Int!) { products(first: $first, query: $query) { nodes { ${PRODUCT_FIELDS} } } }`,
     { variables: { query, first } },
   );
@@ -323,4 +324,27 @@ export async function resolveRules(
   return lists
     .flat()
     .filter((m) => !seen.has(m.productId) && seen.add(m.productId));
+}
+
+/** Tags, product types and collections of the order's products (for customer filters). */
+export async function orderFacts(shop: string, productIds: string[]): Promise<OrderFacts> {
+  const ids = [...new Set(productIds)].slice(0, 50);
+  if (!ids.length) return { tags: [], types: [], collections: [] };
+  const { admin } = await unauthenticated.admin(shop);
+  const res = await admin.graphql(
+    `#graphql
+    query StrategyOrderFacts($ids: [ID!]!) {
+      nodes(ids: $ids) { ... on Product { tags productType collections(first: 100) { nodes { id } } } }
+    }`,
+    { variables: { ids } },
+  );
+  type Node = { tags?: string[]; productType?: string; collections?: { nodes: { id: string }[] } };
+  const facts: OrderFacts = { tags: [], types: [], collections: [] };
+  for (const n of ((await res.json()).data?.nodes ?? []) as (Node | null)[]) {
+    if (!n) continue;
+    facts.tags.push(...(n.tags ?? []));
+    if (n.productType) facts.types.push(n.productType);
+    facts.collections.push(...(n.collections?.nodes ?? []).map((c) => c.id));
+  }
+  return facts;
 }

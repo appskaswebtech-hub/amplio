@@ -19,7 +19,7 @@ export const action = withDebug("pp-offer:action", async ({ request }: ActionFun
   if (request.method === "OPTIONS") return preflight(request);
 
   try {
-    const { shop } = verifyPostPurchaseToken(request);
+    const { shop, quantities, variantIds } = verifyPostPurchaseToken(request);
     const body = (await request.json().catch(() => ({}))) as {
       productIds?: Array<string | number>;
       total?: number;
@@ -40,6 +40,8 @@ export const action = withDebug("pp-offer:action", async ({ request }: ActionFun
       referenceId: typeof body.referenceId === "string" ? body.referenceId.slice(0, 200) : null,
       customerRef: body.customerId ? String(body.customerId).slice(0, 100) : null,
       currencyCode: typeof body.currencyCode === "string" ? body.currencyCode.toUpperCase() : null,
+      quantities,
+      variantIds,
     }, "POST_PURCHASE");
     if (!found) return json({ offer: null });
     const { strategy: offer, settings } = found;

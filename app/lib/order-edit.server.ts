@@ -29,6 +29,8 @@ export interface CustomerOrder {
   /** Sales channel the order came from (Order.sourceName). */
   sourceName: string | null;
   tags: string[];
+  /** Discount codes used on the order. */
+  discountCodes: string[];
   attributes: Array<{ key: string; value: string | null }>;
   /** The store's IANA time zone, for time-of-day windows. */
   timeZone: string;
@@ -83,6 +85,7 @@ export async function loadOrder(admin: Admin, orderId: string): Promise<Customer
         presentmentCurrencyCode
         sourceName
         tags
+        discountCodes
         customAttributes { key value }
         customer { id }
         currentTotalPriceSet { shopMoney { amount } }
@@ -125,6 +128,7 @@ export async function loadOrder(admin: Admin, orderId: string): Promise<Customer
     countryCode: o.shippingAddress?.countryCodeV2 ?? null,
     sourceName: o.sourceName ?? null,
     tags: o.tags ?? [],
+    discountCodes: (o.discountCodes ?? []) as string[],
     attributes: (o.customAttributes ?? []).map((a) => ({ key: a.key, value: a.value ?? null })),
     timeZone: data?.shop?.ianaTimezone ?? "UTC",
     total: Number(o.currentTotalPriceSet?.shopMoney?.amount ?? 0),

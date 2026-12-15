@@ -82,9 +82,71 @@ export function parseRules(json: string | null | undefined): OfferRule[] {
   return out;
 }
 
+/** Customer filters ("Who should see this upsell?"). */
+export type CompareOp = "GTE" | "LTE" | "EQ";
+export const VALUE_FILTERS = ["DISCOUNT_CODE", "ORDER_TAGS", "NO_TAGS", "TYPE", "NOT_TYPE"] as const;
+export const PICK_FILTERS = ["PRODUCTS", "NOT_PRODUCTS", "COLLECTION", "NOT_COLLECTION"] as const;
+export type ValueFilter = (typeof VALUE_FILTERS)[number];
+export type PickFilter = (typeof PICK_FILTERS)[number];
+
 export type Condition =
   | { type: "ORDER_TOTAL"; op: "GTE" | "LTE"; amount: number; group: number }
-  | { type: "PRODUCTS"; ids: string[]; titles: string[]; group: number };
+  | { type: "ORDER_QTY"; op: CompareOp; qty: number; group: number }
+  | { type: ValueFilter; values: string[]; group: number }
+  | {
+      type: PickFilter;
+      /** Product or collection GIDs. */
+      ids: string[];
+      titles: string[];
+      /** Products filters: only these variants (sizes, colours) count. Empty = any variant. */
+      variantIds?: string[];
+      group: number;
+    }
+  | {
+      type: "PRODUCT_QTY";
+      ids: string[]; // one product
+      titles: string[];
+      op: CompareOp;
+      qty: number;
+      group: number;
+    };
+export type ConditionType = Condition["type"];
+
+/** What the filters can check about an order; a missing field = not known there (the filter is skipped). */
+export interface FilterContext {
+  total: number;
+  productIds: string[];
+  variantIds?: string[];
+  /** Units per product GID. */
+  quantities?: Record<string, number>;
+  discountCodes?: string[];
+}
+
+/** Tags, product types and collections of the order's products (looked up on the server). */
+export interface OrderFacts {
+  tags: string[];
+  types: string[];
+  collections: string[];
+}
+
+/** Filters that need OrderFacts. */
+export const FACT_FILTERS: readonly ConditionType[] = [
+  "ORDER_TAGS",
+  "NO_TAGS",
+  "TYPE",
+  "NOT_TYPE",
+  "COLLECTION",
+  "NOT_COLLECTION",
+];
+
+/** Placements where a filter has nothing to check (so it doesn't apply there). */
+export const FILTER_UNAVAILABLE: Partial<Record<ConditionType, readonly string[]>> = {
+  // The checkout blocks don't send line quantities.
+  ORDER_QTY: ["CHECKOUT", "CHECKBOX", "FREE_SHIPPING"],
+  PRODUCT_QTY: ["CHECKOUT", "CHECKBOX", "FREE_SHIPPING"],
+  // Discount codes are only read from a placed order.
+  DISCOUNT_CODE: ["CHECKOUT", "CHECKBOX", "FREE_SHIPPING", "POST_PURCHASE", "TRACKING"],
+};
 
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null;
@@ -120,57 +182,133 @@ export function parseModules(json: string | null | undefined): OfferModule[] {
     .slice(0, 20);
 }
 
+const gidList = (v: unknown, prefix: string, max = 50) =>
+  Array.isArray(v)
+    ? v
+        .map(String)
+        .filter((id) => id.startsWith(prefix))
+        .slice(0, max)
+    : [];
+const op3 = (v: unknown): CompareOp => (v === "LTE" ? "LTE" : v === "EQ" ? "EQ" : "GTE");
+
 export function parseConditions(json: string | null | undefined): Condition[] {
   const out: Condition[] = [];
   for (const c of parseArray(json).filter(isObj).slice(0, 20)) {
     const group = Math.max(1, Math.min(5, Math.round(Number(c.group) || 1)));
-    if (c.type === "ORDER_TOTAL") {
+    const type = String(c.type);
+    const titles = Array.isArray(c.titles) ? c.titles.map(String).slice(0, 50) : [];
+    if (type === "ORDER_TOTAL") {
       out.push({
         type: "ORDER_TOTAL",
         op: c.op === "LTE" ? "LTE" : "GTE",
         amount: Math.max(0, Number(c.amount) || 0),
         group,
       });
-    } else if (c.type === "PRODUCTS") {
-      const ids = Array.isArray(c.ids)
-        ? c.ids
-            .map(String)
-            .filter((id) => id.startsWith("gid://shopify/Product/"))
-            .slice(0, 50)
+    } else if (type === "ORDER_QTY") {
+      out.push({ type, op: op3(c.op), qty: Math.max(0, Math.round(Number(c.qty) || 0)), group });
+    } else if ((VALUE_FILTERS as readonly string[]).includes(type)) {
+      const values = Array.isArray(c.values)
+        ? [...new Set(c.values.map((v) => String(v).trim().slice(0, 100)).filter(Boolean))].slice(0, 30)
         : [];
-      const titles = Array.isArray(c.titles)
-        ? c.titles.map(String).slice(0, 50)
-        : [];
-      out.push({ type: "PRODUCTS", ids, titles, group });
+      out.push({ type: type as ValueFilter, values, group });
+    } else if ((PICK_FILTERS as readonly string[]).includes(type)) {
+      const collection = type === "COLLECTION" || type === "NOT_COLLECTION";
+      const variantIds = collection ? [] : gidList(c.variantIds, "gid://shopify/ProductVariant/", 100);
+      out.push({
+        type: type as PickFilter,
+        ids: gidList(c.ids, collection ? "gid://shopify/Collection/" : "gid://shopify/Product/"),
+        titles,
+        ...(variantIds.length ? { variantIds } : {}),
+        group,
+      });
+    } else if (type === "PRODUCT_QTY") {
+      out.push({
+        type,
+        ids: gidList(c.ids, "gid://shopify/Product/", 1),
+        titles: titles.slice(0, 1),
+        op: op3(c.op),
+        qty: Math.max(0, Math.round(Number(c.qty) || 0)),
+        group,
+      });
     }
   }
   return out;
 }
 
+const compare = (n: number, op: CompareOp, target: number) =>
+  op === "GTE" ? n >= target : op === "LTE" ? n <= target : n === target;
+const lower = (list: string[]) => list.map((v) => v.trim().toLowerCase());
+
+/** One filter against the order. Filters with nothing to check there pass. */
+function conditionMatches(c: Condition, ctx: FilterContext, facts?: OrderFacts | null): boolean {
+  switch (c.type) {
+    case "ORDER_TOTAL":
+      return c.op === "GTE" ? ctx.total >= c.amount : ctx.total <= c.amount;
+    case "ORDER_QTY":
+      if (!ctx.quantities) return true;
+      return compare(
+        Object.values(ctx.quantities).reduce((a, b) => a + b, 0),
+        c.op,
+        c.qty,
+      );
+    case "PRODUCT_QTY":
+      if (!ctx.quantities || !c.ids[0]) return true;
+      return compare(ctx.quantities[c.ids[0]] ?? 0, c.op, c.qty);
+    case "DISCOUNT_CODE": {
+      if (!ctx.discountCodes) return true;
+      const used = lower(ctx.discountCodes);
+      return lower(c.values).some((v) => used.includes(v));
+    }
+    case "PRODUCTS":
+    case "NOT_PRODUCTS": {
+      const has = c.ids.some((id) => {
+        if (!ctx.productIds.includes(id)) return false;
+        // Specific sizes/colours: only when the order's variants are known.
+        if (!c.variantIds?.length || !ctx.variantIds) return true;
+        return c.variantIds.some((v) => ctx.variantIds!.includes(v));
+      });
+      return c.type === "PRODUCTS" ? has : !has;
+    }
+  }
+  if (!facts) return true;
+  switch (c.type) {
+    case "ORDER_TAGS":
+    case "NO_TAGS": {
+      const has = lower(c.values).some((v) => lower(facts.tags).includes(v));
+      return c.type === "ORDER_TAGS" ? has : !has;
+    }
+    case "TYPE":
+    case "NOT_TYPE": {
+      const has = lower(c.values).some((v) => lower(facts.types).includes(v));
+      return c.type === "TYPE" ? has : !has;
+    }
+    case "COLLECTION":
+    case "NOT_COLLECTION": {
+      const has = c.ids.some((id) => facts.collections.includes(id));
+      return c.type === "COLLECTION" ? has : !has;
+    }
+  }
+  return true;
+}
+
 /**
  * Filters in the same group must all match; any one group matching is enough.
- * No filters = everyone.
+ * `facts` is needed for tag, type and collection filters.
  */
 export function conditionsMatch(
   conditions: Condition[],
-  ctx: { total: number; productIds: string[] },
+  ctx: FilterContext,
+  facts?: OrderFacts | null,
 ) {
   if (!conditions.length) return true;
   const groups = new Map<number, Condition[]>();
   for (const c of conditions)
     groups.set(c.group, [...(groups.get(c.group) ?? []), c]);
   return [...groups.values()].some((g) =>
-    g.every((c) =>
-      c.type === "ORDER_TOTAL"
-        ? c.op === "GTE"
-          ? ctx.total >= c.amount
-          : ctx.total <= c.amount
-        : c.ids.some((id) => ctx.productIds.includes(id)),
-    ),
+    g.every((c) => conditionMatches(c, ctx, facts)),
   );
 }
 
-/** "ALL" or "DK,SE" → [] (= all) or ["DK","SE"]. */
 export const parseMarkets = (market: string) =>
   market === "ALL" || !market
     ? []

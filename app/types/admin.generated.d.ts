@@ -85,7 +85,7 @@ export type CustomerOrderForEditQueryVariables = AdminTypes.Exact<{
 
 
 export type CustomerOrderForEditQuery = { order?: AdminTypes.Maybe<(
-    Pick<AdminTypes.Order, 'id' | 'name' | 'confirmationNumber' | 'createdAt' | 'cancelledAt' | 'displayFulfillmentStatus' | 'email' | 'phone' | 'currencyCode' | 'presentmentCurrencyCode' | 'sourceName' | 'tags'>
+    Pick<AdminTypes.Order, 'id' | 'name' | 'confirmationNumber' | 'createdAt' | 'cancelledAt' | 'displayFulfillmentStatus' | 'email' | 'phone' | 'currencyCode' | 'presentmentCurrencyCode' | 'sourceName' | 'tags' | 'discountCodes'>
     & { customAttributes: Array<Pick<AdminTypes.Attribute, 'key' | 'value'>>, customer?: AdminTypes.Maybe<Pick<AdminTypes.Customer, 'id'>>, currentTotalPriceSet: { shopMoney: Pick<AdminTypes.MoneyV2, 'amount'> }, shippingAddress?: AdminTypes.Maybe<Pick<AdminTypes.MailingAddress, 'firstName' | 'lastName' | 'address1' | 'address2' | 'city' | 'province' | 'provinceCode' | 'zip' | 'country' | 'phone' | 'countryCodeV2'>>, lineItems: { nodes: Array<(
         Pick<AdminTypes.LineItem, 'id' | 'title' | 'variantTitle' | 'currentQuantity'>
         & { product?: AdminTypes.Maybe<Pick<AdminTypes.Product, 'id'>>, variant?: AdminTypes.Maybe<Pick<AdminTypes.ProductVariant, 'id'>>, originalUnitPriceSet: { shopMoney: Pick<AdminTypes.MoneyV2, 'amount'>, presentmentMoney: Pick<AdminTypes.MoneyV2, 'amount'> }, image?: AdminTypes.Maybe<Pick<AdminTypes.Image, 'url'>> }
@@ -176,6 +176,38 @@ export type RecommendationProductsQueryVariables = AdminTypes.Exact<{
 export type RecommendationProductsQuery = { shop: Pick<AdminTypes.Shop, 'currencyCode'>, nodes: Array<AdminTypes.Maybe<(
     Pick<AdminTypes.Product, 'id' | 'title' | 'handle' | 'status' | 'onlineStoreUrl'>
     & { featuredMedia?: AdminTypes.Maybe<{ preview?: AdminTypes.Maybe<{ image?: AdminTypes.Maybe<Pick<AdminTypes.Image, 'url'>> }> }>, priceRangeV2: { minVariantPrice: Pick<AdminTypes.MoneyV2, 'amount' | 'currencyCode'> } }
+  )>> };
+
+export type StrategyRuleMetafieldQueryVariables = AdminTypes.Exact<{
+  ids: Array<AdminTypes.Scalars['ID']['input']> | AdminTypes.Scalars['ID']['input'];
+  namespace: AdminTypes.Scalars['String']['input'];
+  key: AdminTypes.Scalars['String']['input'];
+}>;
+
+
+export type StrategyRuleMetafieldQuery = { nodes: Array<AdminTypes.Maybe<{ metafield?: AdminTypes.Maybe<{ reference?: AdminTypes.Maybe<Pick<AdminTypes.Product, 'id'>>, references?: AdminTypes.Maybe<{ nodes: Array<AdminTypes.Maybe<Pick<AdminTypes.Product, 'id'>>> }> }> }>> };
+
+export type StrategyRuleSameQueryVariables = AdminTypes.Exact<{
+  ids: Array<AdminTypes.Scalars['ID']['input']> | AdminTypes.Scalars['ID']['input'];
+  namespace: AdminTypes.Scalars['String']['input'];
+  key: AdminTypes.Scalars['String']['input'];
+  withMf: AdminTypes.Scalars['Boolean']['input'];
+}>;
+
+
+export type StrategyRuleSameQuery = { nodes: Array<AdminTypes.Maybe<(
+    Pick<AdminTypes.Product, 'vendor' | 'productType'>
+    & { metafield?: AdminTypes.Maybe<Pick<AdminTypes.Metafield, 'value'>> }
+  )>> };
+
+export type StrategyOrderFactsQueryVariables = AdminTypes.Exact<{
+  ids: Array<AdminTypes.Scalars['ID']['input']> | AdminTypes.Scalars['ID']['input'];
+}>;
+
+
+export type StrategyOrderFactsQuery = { nodes: Array<AdminTypes.Maybe<(
+    Pick<AdminTypes.Product, 'tags' | 'productType'>
+    & { collections: { nodes: Array<Pick<AdminTypes.Collection, 'id'>> } }
   )>> };
 
 export type CustomerUpdateContactMutationVariables = AdminTypes.Exact<{
@@ -319,25 +351,12 @@ export type AnalyticsOrdersQuery = { orders: { pageInfo: Pick<AdminTypes.PageInf
 export type AnalyticsShopQueryVariables = AdminTypes.Exact<{ [key: string]: never; }>;
 
 
-export type AnalyticsShopQuery = { shop: (
-    Pick<AdminTypes.Shop, 'currencyCode'>
-    & { primaryDomain: Pick<AdminTypes.Domain, 'host'> }
-  ) };
+export type AnalyticsShopQuery = { shop: Pick<AdminTypes.Shop, 'currencyCode'> };
 
 export type BlockShopQueryVariables = AdminTypes.Exact<{ [key: string]: never; }>;
 
 
 export type BlockShopQuery = { shop: Pick<AdminTypes.Shop, 'currencyCode'> };
-
-export type BlockPickedProductsQueryVariables = AdminTypes.Exact<{
-  ids: Array<AdminTypes.Scalars['ID']['input']> | AdminTypes.Scalars['ID']['input'];
-}>;
-
-
-export type BlockPickedProductsQuery = { nodes: Array<AdminTypes.Maybe<(
-    Pick<AdminTypes.Product, 'id' | 'title'>
-    & { featuredMedia?: AdminTypes.Maybe<{ preview?: AdminTypes.Maybe<{ image?: AdminTypes.Maybe<Pick<AdminTypes.Image, 'url'>> }> }> }
-  )>> };
 
 export type SettingsGeneralShopQueryVariables = AdminTypes.Exact<{ [key: string]: never; }>;
 
@@ -426,10 +445,10 @@ export type TrackOrderQueryVariables = AdminTypes.Exact<{
 
 
 export type TrackOrderQuery = { orders: { nodes: Array<(
-      Pick<AdminTypes.Order, 'name' | 'email' | 'createdAt' | 'cancelledAt' | 'displayFinancialStatus' | 'displayFulfillmentStatus'>
-      & { totalPriceSet: { presentmentMoney: Pick<AdminTypes.MoneyV2, 'amount' | 'currencyCode'> }, shippingAddress?: AdminTypes.Maybe<Pick<AdminTypes.MailingAddress, 'city'>>, lineItems: { nodes: Array<(
+      Pick<AdminTypes.Order, 'id' | 'name' | 'email' | 'createdAt' | 'cancelledAt' | 'displayFinancialStatus' | 'displayFulfillmentStatus'>
+      & { customer?: AdminTypes.Maybe<Pick<AdminTypes.Customer, 'id'>>, totalPriceSet: { presentmentMoney: Pick<AdminTypes.MoneyV2, 'amount' | 'currencyCode'> }, shippingAddress?: AdminTypes.Maybe<Pick<AdminTypes.MailingAddress, 'city' | 'countryCodeV2'>>, lineItems: { nodes: Array<(
           Pick<AdminTypes.LineItem, 'title' | 'variantTitle' | 'currentQuantity'>
-          & { image?: AdminTypes.Maybe<Pick<AdminTypes.Image, 'url'>> }
+          & { product?: AdminTypes.Maybe<Pick<AdminTypes.Product, 'id'>>, image?: AdminTypes.Maybe<Pick<AdminTypes.Image, 'url'>> }
         )> }, fulfillments: Array<(
         Pick<AdminTypes.Fulfillment, 'displayStatus' | 'estimatedDeliveryAt' | 'deliveredAt' | 'inTransitAt'>
         & { trackingInfo: Array<Pick<AdminTypes.FulfillmentTrackingInfo, 'company' | 'number' | 'url'>> }
@@ -441,8 +460,11 @@ interface GeneratedQueryTypes {
   "#graphql\n    query AddToOrderVariant($id: ID!) {\n      productVariant(id: $id) { availableForSale product { id status } }\n    }": {return: AddToOrderVariantQuery, variables: AddToOrderVariantQueryVariables},
   "#graphql\n    query ForgottenCodeOrder($id: ID!) {\n      order(id: $id) {\n        currencyCode\n        discountCodes\n        currentSubtotalPriceSet { shopMoney { amount } }\n        transactions(first: 20) {\n          id\n          kind\n          status\n          gateway\n          amountSet { shopMoney { amount } }\n        }\n      }\n    }": {return: ForgottenCodeOrderQuery, variables: ForgottenCodeOrderQueryVariables},
   "#graphql\n    query ForgottenCodeLookup($code: String!) {\n      codeDiscountNodeByCode(code: $code) {\n        codeDiscount {\n          __typename\n          ... on DiscountCodeBasic {\n            status\n            minimumRequirement {\n              ... on DiscountMinimumSubtotal { greaterThanOrEqualToSubtotal { amount } }\n              ... on DiscountMinimumQuantity { greaterThanOrEqualToQuantity }\n            }\n            customerGets {\n              value {\n                ... on DiscountPercentage { percentage }\n                ... on DiscountAmount { amount { amount } appliesOnEachItem }\n              }\n              items {\n                ... on AllDiscountItems { allItems }\n                ... on DiscountProducts {\n                  products(first: 100) { nodes { id } }\n                  productVariants(first: 100) { nodes { id } }\n                }\n              }\n            }\n          }\n        }\n      }\n    }": {return: ForgottenCodeLookupQuery, variables: ForgottenCodeLookupQueryVariables},
-  "#graphql\n    query CustomerOrderForEdit($id: ID!) {\n      order(id: $id) {\n        id\n        name\n        confirmationNumber\n        createdAt\n        cancelledAt\n        displayFulfillmentStatus\n        email\n        phone\n        currencyCode\n        presentmentCurrencyCode\n        sourceName\n        tags\n        customAttributes { key value }\n        customer { id }\n        currentTotalPriceSet { shopMoney { amount } }\n        shippingAddress {\n          firstName lastName address1 address2 city province provinceCode zip country phone countryCodeV2\n        }\n        lineItems(first: 50) {\n          nodes {\n            id\n            title\n            variantTitle\n            currentQuantity\n            product { id }\n            variant { id }\n            originalUnitPriceSet { shopMoney { amount } presentmentMoney { amount } }\n            image { url(transform: { maxWidth: 160, maxHeight: 160 }) }\n          }\n        }\n      }\n      shop { ianaTimezone }\n    }": {return: CustomerOrderForEditQuery, variables: CustomerOrderForEditQueryVariables},
+  "#graphql\n    query CustomerOrderForEdit($id: ID!) {\n      order(id: $id) {\n        id\n        name\n        confirmationNumber\n        createdAt\n        cancelledAt\n        displayFulfillmentStatus\n        email\n        phone\n        currencyCode\n        presentmentCurrencyCode\n        sourceName\n        tags\n        discountCodes\n        customAttributes { key value }\n        customer { id }\n        currentTotalPriceSet { shopMoney { amount } }\n        shippingAddress {\n          firstName lastName address1 address2 city province provinceCode zip country phone countryCodeV2\n        }\n        lineItems(first: 50) {\n          nodes {\n            id\n            title\n            variantTitle\n            currentQuantity\n            product { id }\n            variant { id }\n            originalUnitPriceSet { shopMoney { amount } presentmentMoney { amount } }\n            image { url(transform: { maxWidth: 160, maxHeight: 160 }) }\n          }\n        }\n      }\n      shop { ianaTimezone }\n    }": {return: CustomerOrderForEditQuery, variables: CustomerOrderForEditQueryVariables},
   "#graphql\n    query RecommendationProducts($ids: [ID!]!) {\n      shop { currencyCode }\n      nodes(ids: $ids) {\n        ... on Product {\n          id\n          title\n          handle\n          status\n          onlineStoreUrl\n          featuredMedia { preview { image { url } } }\n          priceRangeV2 { minVariantPrice { amount currencyCode } }\n        }\n      }\n    }": {return: RecommendationProductsQuery, variables: RecommendationProductsQueryVariables},
+  "#graphql\n        query StrategyRuleMetafield($ids: [ID!]!, $namespace: String!, $key: String!) {\n          nodes(ids: $ids) {\n            ... on Product {\n              metafield(namespace: $namespace, key: $key) {\n                reference { ... on Product { id } }\n                references(first: 10) { nodes { ... on Product { id } } }\n              }\n            }\n          }\n        }": {return: StrategyRuleMetafieldQuery, variables: StrategyRuleMetafieldQueryVariables},
+  "#graphql\n        query StrategyRuleSame($ids: [ID!]!, $namespace: String!, $key: String!, $withMf: Boolean!) {\n          nodes(ids: $ids) {\n            ... on Product {\n              vendor\n              productType\n              metafield(namespace: $namespace, key: $key) @include(if: $withMf) { value }\n            }\n          }\n        }": {return: StrategyRuleSameQuery, variables: StrategyRuleSameQueryVariables},
+  "#graphql\n    query StrategyOrderFacts($ids: [ID!]!) {\n      nodes(ids: $ids) { ... on Product { tags productType collections(first: 100) { nodes { id } } } }\n    }": {return: StrategyOrderFactsQuery, variables: StrategyOrderFactsQueryVariables},
   "#graphql\n    query ThankYouLineOptions($ids: [ID!]!) {\n      nodes(ids: $ids) {\n        ... on Product {\n          id\n          variants(first: 50) { nodes { id title price availableForSale } }\n        }\n      }\n    }": {return: ThankYouLineOptionsQuery, variables: ThankYouLineOptionsQueryVariables},
   "#graphql\n    query ThankYouUpsellProducts($ids: [ID!]!, $country: CountryCode!, $local: Boolean!) {\n      shop { currencyCode }\n      nodes(ids: $ids) {\n        ... on Product {\n          id\n          title\n          status\n          featuredMedia { preview { image { url(transform: { maxWidth: 200, maxHeight: 200 }) } } }\n          variants(first: 20) {\n            nodes {\n              id\n              title\n              price\n              availableForSale\n              contextualPricing(context: { country: $country }) @include(if: $local) { price { amount currencyCode } }\n            }\n          }\n        }\n      }\n    }": {return: ThankYouUpsellProductsQuery, variables: ThankYouUpsellProductsQueryVariables},
   "#graphql\n      query UpsellBestSellers($after: String, $query: String) {\n        orders(first: 50, after: $after, query: $query, sortKey: CREATED_AT, reverse: true) {\n          pageInfo { hasNextPage endCursor }\n          nodes { lineItems(first: 10) { nodes { quantity product { id } } } }\n        }\n      }": {return: UpsellBestSellersQuery, variables: UpsellBestSellersQueryVariables},
@@ -450,9 +472,8 @@ interface GeneratedQueryTypes {
   "#graphql\n        query SignChangesetVariant($id: ID!) { productVariant(id: $id) { price compareAtPrice availableForSale product { id } } }": {return: SignChangesetVariantQuery, variables: SignChangesetVariantQueryVariables},
   "#graphql\n      query DashboardShop { shop { currencyCode primaryDomain { host } } }": {return: DashboardShopQuery, variables: DashboardShopQueryVariables},
   "#graphql\n      query AnalyticsOrders($after: String, $query: String) {\n        orders(first: 250, after: $after, query: $query, sortKey: CREATED_AT) {\n          pageInfo { hasNextPage endCursor }\n          nodes { createdAt }\n        }\n      }": {return: AnalyticsOrdersQuery, variables: AnalyticsOrdersQueryVariables},
-  "#graphql\n      query AnalyticsShop { shop { currencyCode primaryDomain { host } } }": {return: AnalyticsShopQuery, variables: AnalyticsShopQueryVariables},
+  "#graphql\n      query AnalyticsShop { shop { currencyCode } }": {return: AnalyticsShopQuery, variables: AnalyticsShopQueryVariables},
   "#graphql\n    query BlockShop { shop { currencyCode } }": {return: BlockShopQuery, variables: BlockShopQueryVariables},
-  "#graphql\n      query BlockPickedProducts($ids: [ID!]!) {\n        nodes(ids: $ids) {\n          ... on Product { id title featuredMedia { preview { image { url(transform: { maxWidth: 80, maxHeight: 80 }) } } } }\n        }\n      }": {return: BlockPickedProductsQuery, variables: BlockPickedProductsQueryVariables},
   "#graphql\n      query SettingsGeneralShop { shop { name currencyCode ianaTimezone timezoneOffset } }": {return: SettingsGeneralShopQuery, variables: SettingsGeneralShopQueryVariables},
   "#graphql\n      query SettingsAnalyticsShop { shop { currencyCode } }": {return: SettingsAnalyticsShopQuery, variables: SettingsAnalyticsShopQueryVariables},
   "#graphql\n      query SettingsCheckoutShop {\n        shop { currencyCode shipsToCountries currencySettings(first: 50) { nodes { currencyCode enabled } } }\n      }": {return: SettingsCheckoutShopQuery, variables: SettingsCheckoutShopQueryVariables},
@@ -466,7 +487,7 @@ interface GeneratedQueryTypes {
   "#graphql\n      query StrategyModulePrices($ids: [ID!]!) { nodes(ids: $ids) { ... on ProductVariant { id price } } }": {return: StrategyModulePricesQuery, variables: StrategyModulePricesQueryVariables},
   "#graphql\n      query StrategyAnalyticsShop { shop { currencyCode } }": {return: StrategyAnalyticsShopQuery, variables: StrategyAnalyticsShopQueryVariables},
   "#graphql\n      query StrategiesShop { shop { currencyCode } }": {return: StrategiesShopQuery, variables: StrategiesShopQueryVariables},
-  "#graphql\n    query TrackOrder($query: String!) {\n      orders(first: 5, query: $query) {\n        nodes {\n          name\n          email\n          createdAt\n          cancelledAt\n          displayFinancialStatus\n          displayFulfillmentStatus\n          totalPriceSet { presentmentMoney { amount currencyCode } }\n          shippingAddress { city }\n          lineItems(first: 20) {\n            nodes {\n              title\n              variantTitle\n              currentQuantity\n              image { url(transform: { maxWidth: 120, maxHeight: 120 }) }\n            }\n          }\n          fulfillments(first: 10) {\n            displayStatus\n            estimatedDeliveryAt\n            deliveredAt\n            inTransitAt\n            trackingInfo(first: 1) { company number url }\n          }\n        }\n      }\n    }": {return: TrackOrderQuery, variables: TrackOrderQueryVariables},
+  "#graphql\n    query TrackOrder($query: String!) {\n      orders(first: 5, query: $query) {\n        nodes {\n          id\n          name\n          email\n          customer { id }\n          createdAt\n          cancelledAt\n          displayFinancialStatus\n          displayFulfillmentStatus\n          totalPriceSet { presentmentMoney { amount currencyCode } }\n          shippingAddress { city countryCodeV2 }\n          lineItems(first: 20) {\n            nodes {\n              title\n              variantTitle\n              currentQuantity\n              product { id }\n              image { url(transform: { maxWidth: 120, maxHeight: 120 }) }\n            }\n          }\n          fulfillments(first: 10) {\n            displayStatus\n            estimatedDeliveryAt\n            deliveredAt\n            inTransitAt\n            trackingInfo(first: 1) { company number url }\n          }\n        }\n      }\n    }": {return: TrackOrderQuery, variables: TrackOrderQueryVariables},
 }
 
 interface GeneratedMutationTypes {

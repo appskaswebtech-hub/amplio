@@ -8,9 +8,13 @@ import {
   parseMarkets,
   parseModules,
   parseRules,
+  FACT_FILTERS,
+  type Condition,
+  type OfferModule,
+  type OrderFacts,
   type RuleKind,
- OfferModule } from "../lib/strategy-config";
-import { resolveRules } from "../lib/strategy-rules.server";
+} from "../lib/strategy-config";
+import { orderFacts, resolveRules } from "../lib/strategy-rules.server";
 import { parseProductDiscounts } from "../lib/strategy-globals";
 import { placementFilter, type Placement } from "../lib/strategies";
 import { routeThroughTest, settleTests } from "./split-tests.server";
@@ -78,6 +82,9 @@ export interface PurchaseContext {
   customerRef?: string | null; // numeric customer id: "Product Offer Behavior" remembers what they saw
   currencyCode?: string | null; // order currency, for the free-shipping threshold
   recentIds?: string[]; // product GIDs the shopper viewed (Recently Viewed rule)
+  variantIds?: string[]; // variant GIDs in the order, when known (filters on sizes/colours)
+  quantities?: Record<string, number>; // units per product GID, when known (quantity filters)
+  discountCodes?: string[]; // codes used on the order, when known (Discount Code Used filter)
 }
 
 /** A product a strategy can offer. `freeShipping` = found by "Any product" to reach free shipping (no strategy discount). */
@@ -192,6 +199,16 @@ export async function matchStrategy(
     );
   };
 
+  // Tags, types and collections of the order's products: looked up once, if a filter needs them.
+  let facts: Promise<OrderFacts | null> | null = null;
+  const factsFor = (conditions: Condition[]) =>
+    conditions.some((c) => FACT_FILTERS.includes(c.type))
+      ? (facts ??= orderFacts(shop, ctx.productIds).catch((e) => {
+          console.error("strategy order facts", e);
+          return null;
+        }))
+      : null;
+
   for (const strategy of offers) {
     const markets = parseMarkets(strategy.market);
     // Market-limited strategies need a known shipping country inside the market.
@@ -200,7 +217,9 @@ export async function matchStrategy(
       (!ctx.countryCode || !markets.includes(ctx.countryCode.toUpperCase()))
     )
       continue;
-    if (!conditionsMatch(parseConditions(strategy.conditions), ctx)) continue;
+    const conditions = parseConditions(strategy.conditions);
+    if (!conditionsMatch(conditions, ctx, await factsFor(conditions)))
+      continue;
     if (!(await pickFrom(strategy)).length) continue;
 
     // Split test: this order may see Variant B, or nothing (holdout).
