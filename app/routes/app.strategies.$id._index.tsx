@@ -967,8 +967,16 @@ const PREVIEW_TABS: {
 const PHONE_CSS = `
 .pv-phone{width:264px;border:1px solid #d4d4d4;border-radius:28px;background:#f3f3f3;padding:8px 6px 6px;box-sizing:border-box}
 .pv-notch{width:40px;height:4px;border-radius:2px;background:#c9c9c9;margin:0 auto 7px}
-.pv-screen{background:#fff;border-radius:20px;max-height:min(520px,calc(100vh - 220px));overflow:auto;scrollbar-width:thin}
+.pv-screen{background:#fff;border-radius:20px;max-height:min(520px,calc(100vh - 220px));overflow-x:hidden;overflow-y:auto;scrollbar-width:thin}
 .pv-title{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pv-row{display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:10px;align-items:center}
+.pv-row.pv-stacked{grid-template-columns:40px minmax(0,1fr)}
+.pv-row.pv-stacked .pv-act{grid-column:1/-1}
+.pv-info{min-width:0;font-size:13px;line-height:18px;color:#303030}
+.pv-was,.pv-now,.pv-note{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pv-was{font-size:12px;line-height:16px;color:#8a8a8a;text-decoration:line-through}
+.pv-now{font-weight:600}
+.pv-note{font-size:12px;line-height:16px;color:#8a8a8a;white-space:normal}
 `;
 
 function Preview({
@@ -1029,36 +1037,49 @@ function Preview({
       </s-stack>
     ) : null;
 
-  /** One product in a list: picture, name, price, Add. */
-  const row = (m: (typeof all)[number], add = "Add") => (
-    <s-grid
-      key={m.productId}
-      gridTemplateColumns="48px minmax(0, 1fr) auto"
-      gap="small"
-      alignItems="center"
-    >
-      {m.image ? (
-        <s-thumbnail src={m.image} alt="" size="small" />
-      ) : (
-        <s-box
-          inlineSize="48px"
-          blockSize="48px"
-          border="base"
-          borderRadius="base"
-          background="subdued"
-        />
-      )}
-      <s-stack gap="none">
-        <s-text>
+  /**
+   * One product in a list: picture, name, price and the button. Short buttons
+   * ("Add") sit on the right; a long button text goes full width below.
+   */
+  const row = (m: (typeof all)[number], add = "Add") => {
+    const stacked = add.length > 8;
+    return (
+      <div
+        key={m.productId}
+        className={`pv-row${stacked ? " pv-stacked" : ""}`}
+      >
+        {m.image ? (
+          <s-thumbnail src={m.image} alt="" size="small" />
+        ) : (
+          <s-box
+            inlineSize="40px"
+            blockSize="40px"
+            border="base"
+            borderRadius="base"
+            background="subdued"
+          />
+        )}
+        <div className="pv-info">
           <span className="pv-title" title={m.title}>
             {m.title}
           </span>
-        </s-text>
-        {price(m)}
-      </s-stack>
-      <s-button variant="primary">{add}</s-button>
-    </s-grid>
-  );
+          {m.note ? (
+            <span className="pv-note">{m.note}</span>
+          ) : m.price > 0 ? (
+            <>
+              {m.final < m.price ? (
+                <span className="pv-was">{money(m.price)}</span>
+              ) : null}
+              <span className="pv-now">{money(m.final)}</span>
+            </>
+          ) : null}
+        </div>
+        <div className="pv-act">
+          <s-button variant="primary">{add}</s-button>
+        </div>
+      </div>
+    );
+  };
 
   /** The big card of the one-click page. */
   const card = (m: (typeof all)[number], small = false) => (
