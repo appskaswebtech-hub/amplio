@@ -778,9 +778,9 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
       productTitle: first?.title ?? "",
       productImage: first?.image ?? null,
       triggerType: "ALL",
-      headline: str(f.headline, 80),
+      headline: str(f.headline, 160),
       description: str(f.description, 300),
-      buttonText: str(f.buttonText, 30) || "Add to order",
+      buttonText: str(f.buttonText, 40) || "Add to order",
       discountType: DISCOUNT_TYPES.includes(f.discountType)
         ? f.discountType
         : "PERCENTAGE",
@@ -2341,7 +2341,7 @@ export default function StrategyEditor() {
                                       <s-text-field
                                         label="Headline"
                                         value={f.headline}
-                                        maxLength={80}
+                                        maxLength={160}
                                         onInput={(e) =>
                                           set("headline", e.currentTarget.value)
                                         }
@@ -2361,7 +2361,7 @@ export default function StrategyEditor() {
                                       <s-text-field
                                         label="Button text"
                                         value={f.buttonText}
-                                        maxLength={30}
+                                        maxLength={40}
                                         onInput={(e) =>
                                           set(
                                             "buttonText",
@@ -2477,6 +2477,53 @@ export default function StrategyEditor() {
                           ) : null}
                         </s-stack>
                       </s-section>
+
+                      {/* Texts customers see */}
+                      <Card
+                        heading={
+                          f.placements.some((p) =>
+                            ["CHECKOUT", "CHECKBOX", "FREE_SHIPPING"].includes(
+                              p,
+                            ),
+                          )
+                            ? "Checkout Upsell text"
+                            : "Upsell text"
+                        }
+                        description="The heading and subheading above the product list and the text on its Add buttons. Leave blank to use the default text."
+                      >
+                        <s-text-field
+                          label="Heading"
+                          placeholder="Don't miss out on our most loved"
+                          maxLength={160}
+                          suffix={`${f.headline.length}/160`}
+                          details="One language: this text is shown to every customer as written."
+                          value={f.headline}
+                          onInput={(e) =>
+                            set("headline", e.currentTarget.value)
+                          }
+                        />
+                        <s-text-field
+                          label="Subheading"
+                          placeholder="Save up to 30% today!"
+                          maxLength={160}
+                          suffix={`${f.description.length}/160`}
+                          details="Optional. One line under the heading. Leave blank for none."
+                          value={f.description}
+                          onInput={(e) =>
+                            set("description", e.currentTarget.value)
+                          }
+                        />
+                        <s-text-field
+                          label="Button text"
+                          placeholder="Add"
+                          maxLength={40}
+                          suffix={`${f.buttonText.length}/40`}
+                          value={f.buttonText}
+                          onInput={(e) =>
+                            set("buttonText", e.currentTarget.value)
+                          }
+                        />
+                      </Card>
 
                       {/* Discount */}
                       <Card
@@ -3036,7 +3083,7 @@ export default function StrategyEditor() {
           <s-text-field
             label="Headline"
             value={f.headline}
-            maxLength={80}
+            maxLength={160}
             onInput={(e) => set("headline", e.currentTarget.value)}
           />
           <s-text-area
@@ -3049,7 +3096,7 @@ export default function StrategyEditor() {
           <s-text-field
             label="Button text"
             value={f.buttonText}
-            maxLength={30}
+            maxLength={40}
             onInput={(e) => set("buttonText", e.currentTarget.value)}
           />
         </s-stack>
