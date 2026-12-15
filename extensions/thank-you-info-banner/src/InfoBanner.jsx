@@ -38,5 +38,13 @@ function InfoBanner() {
       : da
         ? `${time} tilbage til at rette din ordre`
         : `${time} left to edit your order`;
-  return <s-banner tone="info" heading={text} />;
+  // Flat grey status bar with a small info icon (the client's design, made with props: blocks take no CSS).
+  return (
+    <s-box accessibilityRole="status" border="base" background="subdued" borderRadius="none" paddingBlock="small" paddingInline="base">
+      <s-grid gridTemplateColumns="auto 1fr" gap="base" alignItems="center">
+        <s-icon type="info" size="small" tone="neutral" />
+        <s-text>{text}</s-text>
+      </s-grid>
+    </s-box>
+  );
 }

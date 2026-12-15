@@ -35,12 +35,14 @@ function CompleteOrder() {
   if (!product && !added) return null;
 
   return (
-    <s-section heading={danish() ? "Fuldfør din ordre" : "Complete your order"}>
+    // Square grey card with a thin border (the client's design; checkout blocks take no CSS, so it's done with props).
+    <s-box border="base" background="subdued" borderRadius="none" padding="base">
       <s-stack gap="base">
+        <s-text type="strong">{danish() ? "Fuldfør din ordre" : "Complete your order"}</s-text>
         {added ? <Added added={added} payment={data.payment} onClose={() => setAdded(null)} /> : null}
         {product ? <Card key={product.id} product={product} ctx={ctx} /> : null}
       </s-stack>
-    </s-section>
+    </s-box>
   );
 }
 
@@ -48,9 +50,9 @@ function Card({ product: p, ctx }) {
   const a = useAdd(p, ctx);
   return (
     <s-stack gap="base">
-      <s-box border="base" borderRadius="base" padding="large">
+      <s-box border="base" borderRadius="none" background="base" overflow="hidden">
         {p.image ? (
-          <s-image src={p.image} alt={p.title} aspectRatio="1" objectFit="contain" />
+          <s-image src={p.image} alt={p.title} aspectRatio="1" objectFit="contain" borderRadius="none" />
         ) : (
           <s-product-thumbnail alt={p.title} size="base" />
         )}
