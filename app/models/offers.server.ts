@@ -7,7 +7,10 @@ import {
   parseConditions,
   parseMarkets,
   parseModules,
-} from "../lib/strategy-config";
+  parseRules,
+  type RuleKind,
+ OfferModule } from "../lib/strategy-config";
+import { resolveRules } from "../lib/strategy-rules.server";
 import { parseProductDiscounts } from "../lib/strategy-globals";
 import { placementFilter, type Placement } from "../lib/strategies";
 import { routeThroughTest, settleTests } from "./split-tests.server";
@@ -16,7 +19,6 @@ import {
   bestSellerIds,
   loadUpsellProducts,
 } from "../lib/thank-you-upsell.server";
-import type { OfferModule } from "../lib/strategy-config";
 export { discountedPrice } from "../lib/shared";
 
 export type { Offer };
@@ -75,10 +77,14 @@ export interface PurchaseContext {
   referenceId?: string | null; // checkout reference, keeps split test groups stable
   customerRef?: string | null; // numeric customer id: "Product Offer Behavior" remembers what they saw
   currencyCode?: string | null; // order currency, for the free-shipping threshold
+  recentIds?: string[]; // product GIDs the shopper viewed (Recently Viewed rule)
 }
 
 /** A product a strategy can offer. `freeShipping` = found by "Any product" to reach free shipping (no strategy discount). */
-export type OfferPick = OfferModule & { freeShipping?: boolean };
+export type OfferPick = OfferModule & {
+  freeShipping?: boolean;
+  rule?: RuleKind;
+};
 
 /**
  * The live strategy for a placement (highest priority first) that matches
@@ -118,8 +124,18 @@ export async function matchStrategy(
   // Automatic split test winners that are due.
   settleTests(shop).catch((e) => console.error("split test settle", e));
 
-  // Modules that aren't already in the order and aren't excluded.
+  // Modules that aren't already in the order and aren't excluded, then the
+  // products the strategy's rules pick for this order. Once per strategy.
+  const picked = new Map<string, Promise<OfferPick[]>>();
   const pickFrom = (o: Offer) => {
+    let p = picked.get(o.id);
+    if (!p) {
+      p = picksOf(o);
+      picked.set(o.id, p);
+    }
+    return p;
+  };
+  const picksOf = async (o: Offer): Promise<OfferPick[]> => {
     const modules = parseModules(o.modules);
     const candidates = modules.length
       ? modules
@@ -134,12 +150,26 @@ export async function matchStrategy(
             },
           ]
         : [];
-    return candidates.filter(
+    const fixed: OfferPick[] = candidates.filter(
       (m) =>
         m.variantId &&
         !ctx.productIds.includes(m.productId) &&
         !excluded.has(m.productId),
     );
+    const rules = parseRules(o.modules);
+    if (!rules.length) return fixed;
+    const ruled = await resolveRules(shop, rules, ctx, placement);
+    const ids = new Set(fixed.map((m) => m.productId));
+    return [
+      ...fixed,
+      ...ruled.filter(
+        (m) =>
+          !ids.has(m.productId) &&
+          !excluded.has(m.productId) &&
+          // "Upsell Products from Cart" offers what was just bought; the rest never do.
+          (m.rule === "CART" || !ctx.productIds.includes(m.productId)),
+      ),
+    ];
   };
 
   // Product Offer Behavior: products this customer was already shown, per strategy.
@@ -171,13 +201,13 @@ export async function matchStrategy(
     )
       continue;
     if (!conditionsMatch(parseConditions(strategy.conditions), ctx)) continue;
-    if (!pickFrom(strategy).length) continue;
+    if (!(await pickFrom(strategy)).length) continue;
 
     // Split test: this order may see Variant B, or nothing (holdout).
     const routed = await routeThroughTest(shop, strategy, ctx);
     if (routed === "HOLDOUT") return null;
     let o = routed ?? strategy;
-    let picks: OfferPick[] = pickFrom(o);
+    let picks: OfferPick[] = await pickFrom(o);
     if (!picks.length) return null;
 
     // Not-yet-seen products first. Once all were shown: re-show, fallback or nothing.
@@ -198,7 +228,7 @@ export async function matchStrategy(
           })
         : null;
       const fallbackPicks =
-        fallback && isLive(fallback, now) ? pickFrom(fallback) : [];
+        fallback && isLive(fallback, now) ? await pickFrom(fallback) : [];
       if (!fallback || !fallbackPicks.length) continue;
       o = fallback;
       picks = fallbackPicks;

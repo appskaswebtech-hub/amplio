@@ -25,6 +25,7 @@ import {
   PLACEMENTS,
   STATUSES,
   STATUS_LABEL,
+  PLACEMENT_LABEL,
   parsePlacements,
   type Placement,
   type Status,
@@ -33,13 +34,20 @@ import {
   parseConditions,
   parseMarkets,
   parseModules,
+  parseRules,
+  isMetafieldKey,
+  RULE_PLACEMENTS,
   utcToZoned,
   zoneLabel,
   zonedToUtc,
   type Condition,
   type ModuleKind,
   type OfferModule,
+  type OfferRule,
+  type RuleKind,
+  type SameMatch,
 } from "../lib/strategy-config";
+import { connectedIntegrations } from "../lib/integrations.server";
 import {
   parseProductDiscounts,
   type ProductDiscount,
@@ -59,6 +67,8 @@ interface StrategyForm {
   audience: "ALL" | "FILTER";
   conditions: Condition[];
   modules: OfferModule[];
+  /** Modules whose products are picked for each order. */
+  rules: OfferRule[];
   headline: string;
   description: string;
   buttonText: string;
@@ -166,15 +176,18 @@ const COLLECTION_LIMIT = 10;
 
 /**
  * "What do you want to offer?" - the module types, grouped like the reference.
- * Rows with a `warning` are shown but can't be chosen.
+ * `rule` rows pick their products for each order; `soon` rows can't be chosen;
+ * rows with `worksOn` can't be chosen when none of the strategy's placements fits.
  */
-type OfferKindKey = ModuleKind | "UPGRADE";
+type OfferKindKey = ModuleKind | RuleKind | "UPGRADE" | "BUNDLE";
 const OFFER_KINDS: {
   key: OfferKindKey;
   group: string;
   label: string;
   text: string;
-  warning?: string;
+  rule?: boolean;
+  soon?: boolean;
+  integration?: "clerk" | "relewise";
 }[] = [
   {
     key: "SINGLE",
@@ -193,7 +206,7 @@ const OFFER_KINDS: {
     group: "A specific product",
     label: "Product Upgrade",
     text: "Offer customers who bought one product an upgrade to a different product at the price difference.",
-    warning: "Not available yet - it won't show on any placement.",
+    soon: true,
   },
   {
     key: "COLLECTION",
@@ -205,7 +218,84 @@ const OFFER_KINDS: {
     key: "TAGS",
     group: "From a collection",
     label: "Product Tags",
-    text: "Show products that have a specific tag.",
+    text: "Show products carrying specific tags — and optionally hide ones carrying others. Uses the tags already on your products.",
+  },
+  {
+    key: "SEARCH",
+    group: "From a collection",
+    label: "Search Query Upsell",
+    text: "Show products based on a storefront search query.",
+  },
+  {
+    key: "ON_SALE",
+    group: "Discounted / on-sale",
+    label: "On-Sale Products",
+    text: "Show products already on sale (with a compare-at price set).",
+  },
+  {
+    key: "STORE_WIDE",
+    group: "Discounted / on-sale",
+    label: "Store-Wide Discount",
+    text: "Show all active products at a discount. No product selection needed.",
+    rule: true,
+  },
+  {
+    key: "BEST_PRODUCT",
+    group: "Let us pick the best",
+    label: "Best Product",
+    text: "Automatically show the best product that qualifies the order.",
+    rule: true,
+  },
+  {
+    key: "RECENT",
+    group: "Let us pick the best",
+    label: "Recently Viewed Products",
+    text: "Show the products the customer viewed most recently in your store. Needs the Amplio app embed enabled in your theme.",
+    rule: true,
+  },
+  {
+    key: "CART",
+    group: "Let us pick the best",
+    label: "Upsell Products from Cart",
+    text: "Upsell products customers already purchased.",
+    rule: true,
+  },
+  {
+    key: "METAFIELD",
+    group: "Let us pick the best",
+    label: "Metafields Upsell",
+    text: "Upsell the products referenced in your product metafields, e.g. accessories or related products. Set it up once and it works for your whole catalog.",
+    rule: true,
+  },
+  {
+    key: "SAME",
+    group: "Let us pick the best",
+    label: "More From the Same",
+    text: "Offer other products that share a value with what the customer bought — the same author, brand or series. Reads a metafield, the vendor or the product type. Set it up once and it works for your whole catalog.",
+    rule: true,
+  },
+  {
+    key: "CLERK",
+    group: "Let us pick the best",
+    label: "Clerk.io Recommendations",
+    text: "Let Clerk.io pick what to offer: the products your Clerk store recommends alongside what the customer bought. Connect your Clerk public key under Integrations first.",
+    rule: true,
+    integration: "clerk",
+  },
+  {
+    key: "RELEWISE",
+    group: "Let us pick the best",
+    label: "Relewise Recommendations",
+    text: "Let Relewise pick what to offer: what is usually bought together with the products in the order, from your own Relewise dataset. Connect Relewise under Integrations first.",
+    rule: true,
+    integration: "relewise",
+  },
+  {
+    key: "BUNDLE",
+    group: "A bundle upgrade",
+    label: "Bundle Upgrade",
+    text: "Offer the next-tier bundle to customers who already bought the trigger product. Detected from your Shopify automatic discounts - no per-product setup needed.",
+    soon: true,
   },
 ];
 
@@ -214,7 +304,52 @@ const MODULE_LABEL: Record<ModuleKind, string> = {
   GROUP: "Group of Products",
   COLLECTION: "Collection Upsell",
   TAGS: "Product Tags",
+  SEARCH: "Search Query Upsell",
+  ON_SALE: "On-Sale Products",
 };
+
+const RULE_LABEL: Record<RuleKind, string> = {
+  BEST_PRODUCT: "Best Product",
+  RECENT: "Recently Viewed Products",
+  CART: "Upsell Products from Cart",
+  METAFIELD: "Metafields Upsell",
+  SAME: "More From the Same",
+  CLERK: "Clerk.io Recommendations",
+  RELEWISE: "Relewise Recommendations",
+  STORE_WIDE: "Store-Wide Discount",
+};
+
+const SAME_LABEL: Record<SameMatch, string> = {
+  VENDOR: "the same vendor",
+  TYPE: "the same product type",
+  METAFIELD: "the same metafield value",
+};
+
+/** What a rule row says it does. */
+function ruleSummary(r: OfferRule) {
+  if (r.rule === "METAFIELD") return `Products referenced in ${r.metafield}`;
+  if (r.rule === "SAME")
+    return `Products with ${r.match === "METAFIELD" ? `the same ${r.metafield}` : SAME_LABEL[r.match ?? "VENDOR"]} as the order`;
+  if (r.rule === "STORE_WIDE")
+    return "Best sellers, then any active product - discount works on every product";
+  if (r.rule === "BEST_PRODUCT")
+    return "Your best sellers that aren't in the order";
+  if (r.rule === "RECENT") return "What this customer viewed last";
+  if (r.rule === "CART") return "More of what the customer just bought";
+  return "Picked for each order";
+}
+
+/** Why a row can't be chosen for these placements ("" = it can). */
+function kindWarning(key: OfferKindKey, placements: Placement[]) {
+  if (key === "UPGRADE" || key === "BUNDLE")
+    return "Not available yet - it won't show on any placement.";
+  const only = RULE_PLACEMENTS[key as RuleKind];
+  if (!only || !placements.length || placements.some((p) => only.includes(p)))
+    return "";
+  return `Won't show where this strategy is placed. Only works on: ${only
+    .map((p) => PLACEMENT_LABEL[p as Placement] ?? p)
+    .join(", ")}.`;
+}
 
 /** Scoped styles for the offer modal list (like the reference). */
 const OFFER_CSS = `
@@ -339,6 +474,9 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
     }));
   }
   const conditions = parseConditions(offer.conditions);
+  const connected = await connectedIntegrations(shop).catch(
+    () => [] as string[],
+  );
   const shopMarkets = await shopMarketCountries(admin);
   const inMarkets = new Set(shopMarkets.flatMap((m) => m.countries));
   // Variant B of a split test: link back to the test.
@@ -349,6 +487,7 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
 
   return {
     splitTest,
+    connected,
     id: offer.id,
     currency: (shopData?.currencyCode as string) || "USD",
     // Shopify Markets (each with its currency), then countries it ships to outside them.
@@ -374,6 +513,7 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
       audience: conditions.length ? "FILTER" : "ALL",
       conditions,
       modules,
+      rules: parseRules(offer.modules),
       headline: offer.headline,
       description: offer.description,
       buttonText: offer.buttonText,
@@ -419,8 +559,13 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
   const fd = await request.formData();
   const intent = String(fd.get("intent") ?? "save");
 
-  // Collection Upsell / Product Tags: matching active products become the offer's products.
-  if (intent === "collectionProducts" || intent === "tagProducts") {
+  // Collection Upsell / Product Tags / Search Query / On-Sale: matching active products become the offer's products.
+  if (
+    intent === "collectionProducts" ||
+    intent === "tagProducts" ||
+    intent === "searchProducts" ||
+    intent === "onSaleProducts"
+  ) {
     type Node = {
       id: string;
       title: string;
@@ -428,9 +573,33 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
       featuredMedia?: {
         preview?: { image?: { url: string } | null } | null;
       } | null;
-      variants: { nodes: { id: string; price: string }[] };
+      variants: {
+        nodes: { id: string; price: string; compareAtPrice?: string | null }[];
+      };
     };
-    const productFields = `id title status featuredMedia { preview { image { url } } } variants(first: 1) { nodes { id price } }`;
+    const productFields = `id title status featuredMedia { preview { image { url } } } variants(first: 1) { nodes { id price compareAtPrice } }`;
+    // Only letters, digits, spaces, - and _ so a value can't change the search syntax.
+    const clean = (v: unknown) =>
+      String(v ?? "")
+        .replace(/[^\p{L}\p{N} _-]/gu, "")
+        .trim()
+        .slice(0, 60);
+    const list = (v: unknown) =>
+      String(v ?? "")
+        .split(",")
+        .map(clean)
+        .filter(Boolean)
+        .slice(0, 10);
+    const search = async (query: string, first = 30) => {
+      const res = await admin.graphql(
+        `#graphql
+        query StrategyFindProducts($query: String!, $first: Int!) {
+          products(first: $first, query: $query) { nodes { ${productFields} } }
+        }`,
+        { variables: { query, first } },
+      );
+      return ((await res.json()).data?.products?.nodes ?? []) as Node[];
+    };
     let source = "";
     let nodes: Node[] = [];
     let kind: ModuleKind = "COLLECTION";
@@ -450,23 +619,28 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
       if (!col) return { ok: false, message: "Collection not found" };
       source = col.title;
       nodes = col.products.nodes;
-    } else {
-      // Only letters, digits, spaces, - and _ so the tag can't change the search syntax.
-      const tag = String(fd.get("tag") ?? "")
-        .replace(/[^\p{L}\p{N} _-]/gu, "")
-        .trim()
-        .slice(0, 60);
-      if (!tag) return { ok: false, message: "Enter a tag" };
-      const res = await admin.graphql(
-        `#graphql
-        query StrategyTagProducts($query: String!) {
-          products(first: 30, query: $query) { nodes { ${productFields} } }
-        }`,
-        { variables: { query: `status:active tag:'${tag}'` } },
-      );
-      source = `tag "${tag}"`;
-      nodes = ((await res.json()).data?.products?.nodes ?? []) as Node[];
+    } else if (intent === "tagProducts") {
+      const tags = list(fd.get("tags"));
+      const hide = list(fd.get("excludeTags"));
+      if (!tags.length) return { ok: false, message: "Enter a tag" };
+      const q = `status:active (${tags.map((t) => `tag:'${t}'`).join(" OR ")})${hide.map((t) => ` -tag:'${t}'`).join("")}`;
+      nodes = await search(q);
+      source = `tag${tags.length > 1 ? "s" : ""} ${tags.join(", ")}`;
       kind = "TAGS";
+    } else if (intent === "searchProducts") {
+      const term = clean(fd.get("query"));
+      if (!term) return { ok: false, message: "Enter a search query" };
+      nodes = await search(`status:active ${term}`);
+      source = `search "${term}"`;
+      kind = "SEARCH";
+    } else {
+      // Compare-at price above the price = on sale.
+      nodes = (await search("status:active", 100)).filter((p) => {
+        const v = p.variants.nodes[0];
+        return v && Number(v.compareAtPrice) > Number(v.price);
+      });
+      source = "on sale";
+      kind = "ON_SALE";
     }
     const collectionModules: OfferModule[] = nodes
       .filter((p) => p.status === "ACTIVE" && p.variants.nodes.length)
@@ -481,7 +655,13 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
         source,
       }));
     if (!collectionModules.length)
-      return { ok: false, message: `No active products found for ${source}` };
+      return {
+        ok: false,
+        message:
+          kind === "ON_SALE"
+            ? "No active products are on sale (set a compare-at price above the price)"
+            : `No active products found for ${source}`,
+      };
     return { ok: true, collectionModules };
   }
 
@@ -525,6 +705,7 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
       .trim()
       .slice(0, max);
   const modules = parseModules(JSON.stringify(f.modules ?? []));
+  const rules = parseRules(JSON.stringify(f.rules ?? []));
   const conditions =
     f.audience === "FILTER"
       ? parseConditions(JSON.stringify(f.conditions ?? []))
@@ -551,8 +732,8 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
 
   const errors: string[] = [];
   const goingLive = status === "ACTIVE" || status === "SCHEDULED";
-  if (goingLive && !modules.length)
-    errors.push("Add a product under What to offer");
+  if (goingLive && !modules.length && !rules.length)
+    errors.push("Add a module under What to offer");
   if (goingLive && !placements.length)
     errors.push("Pick at least one placement");
   if (status === "SCHEDULED" && !startsAt)
@@ -577,7 +758,7 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
       market: markets.length ? [...new Set(markets)].join(",") : "ALL",
       placements: JSON.stringify(placements),
       conditions: JSON.stringify(conditions),
-      modules: JSON.stringify(modules),
+      modules: JSON.stringify([...modules, ...rules]),
       // First module mirrors into the old single-product fields.
       productId: first?.productId ?? "",
       variantId: first?.variantId ?? "",
@@ -752,14 +933,31 @@ function Preview({
   setTab: (t: "pp" | "ty") => void;
 }) {
   const money = (n: number) => formatMoney(n, currency);
-  const items = (
-    f.productSelection === "GRID" && tab === "pp"
-      ? f.modules.slice(0, 4)
-      : f.modules.slice(0, 1)
-  ).map((m) => ({
-    ...m,
-    final: discountedPrice(m.price, f),
-  }));
+  // Products first, then the modules that pick products per order (shown as a
+  // stand-in card, as their products depend on the order).
+  const placement = tab === "pp" ? "POST_PURCHASE" : "THANK_YOU";
+  const all = [
+    ...f.modules.map((m) => ({
+      ...m,
+      final: discountedPrice(m.price, f),
+      note: "",
+    })),
+    ...f.rules
+      .filter((r) => !kindWarning(r.rule, [placement]))
+      .map((r) => ({
+        productId: `rule-${r.rule}`,
+        variantId: "",
+        title: RULE_LABEL[r.rule],
+        image: null,
+        price: 0,
+        final: 0,
+        note: `${ruleSummary(r)} - picked for each order`,
+      })),
+  ];
+  const items = all.slice(
+    0,
+    f.productSelection === "GRID" && tab === "pp" ? 4 : 1,
+  );
   const pct = f.discountType === "PERCENTAGE" ? f.discountValue : 0;
   const card = (m: (typeof items)[number] | null, small = false) => (
     <s-box
@@ -786,6 +984,7 @@ function Preview({
           <s-thumbnail alt="" size={small ? "small" : "base"} />
         )}
         <s-text type="strong">{m?.title || "Your product"}</s-text>
+        {m?.note ? <s-text color="subdued">{m.note}</s-text> : null}
         {!small && f.description ? (
           <s-text color="subdued">{f.description}</s-text>
         ) : null}
@@ -867,8 +1066,23 @@ function Preview({
             >
               {items.map((m) => card(m, true))}
             </s-grid>
+          ) : items.length ? (
+            card(items[0])
           ) : (
-            card(items[0] ?? null)
+            <s-box
+              border="base"
+              borderStyle="dashed"
+              borderRadius="base"
+              padding="large"
+            >
+              <s-paragraph color="subdued">
+                <span style={{ display: "block", textAlign: "center" }}>
+                  {f.modules.length || f.rules.length
+                    ? "These modules don't show on this placement."
+                    : "Add a product module to preview the offer."}
+                </span>
+              </s-paragraph>
+            </s-box>
           )}
         </s-stack>
       </s-box>
@@ -1000,8 +1214,54 @@ export default function StrategyEditor() {
     if (kind === "COLLECTION") void pickCollection();
     if (kind === "TAGS") {
       setTagDraft("");
+      setTagHide("");
       open("tag-modal");
     }
+    if (kind === "SEARCH") {
+      setSearchDraft("");
+      open("search-modal");
+    }
+    if (kind === "ON_SALE")
+      collectionFetcher.submit(
+        { intent: "onSaleProducts" },
+        { method: "post" },
+      );
+    const def = OFFER_KINDS.find((k) => k.key === kind);
+    if (!def?.rule) return;
+    const rule = kind as RuleKind;
+    if (def.integration && !d.connected.includes(def.integration)) {
+      shopify.toast.show(
+        `Connect ${def.label.replace(" Recommendations", "")} under Integrations first`,
+        {
+          isError: true,
+        },
+      );
+      return;
+    }
+    if (f.rules.some((r) => r.rule === rule)) {
+      shopify.toast.show(`${RULE_LABEL[rule]} is already added`);
+      return;
+    }
+    if (rule === "METAFIELD" || rule === "SAME") {
+      setRuleDraft({ rule, match: "VENDOR", metafield: "" });
+      open("rule-modal");
+      return;
+    }
+    addRule({ rule });
+  }
+
+  /** Adds (or updates) a module whose products are picked for each order. */
+  function addRule(r: OfferRule) {
+    setF((prev) => ({
+      ...prev,
+      rules: prev.rules.some((x) => x.rule === r.rule)
+        ? prev.rules.map((x) => (x.rule === r.rule ? r : x))
+        : [...prev.rules, r],
+      title:
+        prev.title && prev.title !== "Untitled Strategy"
+          ? prev.title
+          : `${RULE_LABEL[r.rule]} upsell`,
+    }));
   }
 
   function moveModule(from: number, to: number) {
@@ -1049,7 +1309,8 @@ export default function StrategyEditor() {
 
   // "Before you publish" checks.
   const issues: string[] = [];
-  if (!f.modules.length) issues.push("Add a product under What to offer.");
+  if (!f.modules.length && !f.rules.length)
+    issues.push("Add a module under What to offer.");
   if (!f.placements.length) issues.push("Pick at least one placement.");
   if (f.audience === "FILTER" && !f.conditions.length)
     issues.push("Add a filter, or show it to all customers.");
@@ -1124,6 +1385,13 @@ export default function StrategyEditor() {
   const [offerKind, setOfferKind] = useState<OfferKindKey | null>(null);
   const [offerQuery, setOfferQuery] = useState("");
   const [tagDraft, setTagDraft] = useState("");
+  const [tagHide, setTagHide] = useState("");
+  const [searchDraft, setSearchDraft] = useState("");
+  const [ruleDraft, setRuleDraft] = useState<{
+    rule: RuleKind;
+    match: SameMatch;
+    metafield: string;
+  }>({ rule: "METAFIELD", match: "VENDOR", metafield: "" });
   useEffect(() => {
     if (globalFetcher.data?.message)
       shopify.toast.show(globalFetcher.data.message, {
@@ -1412,12 +1680,19 @@ export default function StrategyEditor() {
                           />
                           <s-text>offer</s-text>
                           <SentenceChip
-                            text={f.modules[0]?.title ?? "choose an offer"}
-                            empty={!f.modules.length}
+                            text={
+                              f.modules[0]?.title ??
+                              (f.rules[0]
+                                ? RULE_LABEL[f.rules[0].rule]
+                                : "choose an offer")
+                            }
+                            empty={!f.modules.length && !f.rules.length}
                             onClick={() =>
                               f.modules.length
                                 ? pickProducts(0)
-                                : pickProducts()
+                                : f.rules.length
+                                  ? undefined
+                                  : pickProducts()
                             }
                           />
                           <s-text>to</s-text>
@@ -1935,7 +2210,71 @@ export default function StrategyEditor() {
                               </s-box>
                             </div>
                           ))}
-                          {!f.modules.length ? (
+                          {f.rules.map((r) => (
+                            <s-box
+                              key={r.rule}
+                              border="base"
+                              borderRadius="base"
+                              padding="small"
+                            >
+                              <s-grid
+                                gridTemplateColumns="auto minmax(0, 1fr) auto auto"
+                                gap="small"
+                                alignItems="center"
+                              >
+                                <s-icon type="wand" />
+                                <s-stack gap="none">
+                                  <s-stack
+                                    direction="inline"
+                                    gap="small-200"
+                                    alignItems="center"
+                                  >
+                                    <s-text type="strong">
+                                      {RULE_LABEL[r.rule]}
+                                    </s-text>
+                                    {kindWarning(r.rule, f.placements) ? (
+                                      <s-badge tone="warning">
+                                        Not on these placements
+                                      </s-badge>
+                                    ) : (
+                                      <s-badge tone="success">Active</s-badge>
+                                    )}
+                                  </s-stack>
+                                  <s-text color="subdued">
+                                    {ruleSummary(r)} · picked for each order
+                                  </s-text>
+                                </s-stack>
+                                {r.rule === "METAFIELD" || r.rule === "SAME" ? (
+                                  <s-button
+                                    onClick={() => {
+                                      setRuleDraft({
+                                        rule: r.rule,
+                                        match: r.match ?? "VENDOR",
+                                        metafield: r.metafield ?? "",
+                                      });
+                                      open("rule-modal");
+                                    }}
+                                  >
+                                    Configure
+                                  </s-button>
+                                ) : (
+                                  <span />
+                                )}
+                                <s-button
+                                  variant="tertiary"
+                                  icon="delete"
+                                  accessibilityLabel={`Remove ${RULE_LABEL[r.rule]}`}
+                                  onClick={() =>
+                                    set(
+                                      "rules",
+                                      f.rules.filter((x) => x.rule !== r.rule),
+                                    )
+                                  }
+                                />
+                              </s-grid>
+                            </s-box>
+                          ))}
+                          {!f.modules.length && !f.rules.length ? (
                             <s-box
                               border="base"
                               borderStyle="dashed"
@@ -2887,7 +3226,8 @@ export default function StrategyEditor() {
                       {shown
                         .filter((k) => k.group === g)
                         .map((k) => {
-                          const off = !!k.warning;
+                          const warning = kindWarning(k.key, f.placements);
+                          const off = !!warning;
                           const on = offerKind === k.key;
                           return (
                             <button
@@ -2907,8 +3247,8 @@ export default function StrategyEditor() {
                               <span>
                                 <span className="om-title">{k.label}</span>
                                 <span className="om-text">{k.text}</span>
-                                {k.warning ? (
-                                  <span className="om-warn">{k.warning}</span>
+                                {warning ? (
+                                  <span className="om-warn">{warning}</span>
                                 ) : null}
                               </span>
                             </button>
@@ -2947,19 +3287,28 @@ export default function StrategyEditor() {
 
       {/* Product Tags: which tag */}
       <s-modal id="tag-modal" heading="Product Tags">
-        <s-text-field
-          label="Tag"
-          details={`Active products with this tag are added (up to ${COLLECTION_LIMIT}).`}
-          value={tagDraft}
-          onInput={(e) => setTagDraft(e.currentTarget.value)}
-        />
+        <s-stack gap="base">
+          <s-text-field
+            label="Show products with these tags"
+            placeholder="e.g. accessories, summer"
+            details={`Separate tags with commas. Active products with any of them are added (up to ${COLLECTION_LIMIT}).`}
+            value={tagDraft}
+            onInput={(e) => setTagDraft(e.currentTarget.value)}
+          />
+          <s-text-field
+            label="Hide products with these tags (optional)"
+            placeholder="e.g. no-upsell"
+            value={tagHide}
+            onInput={(e) => setTagHide(e.currentTarget.value)}
+          />
+        </s-stack>
         <s-button
           slot="primary-action"
           variant="primary"
           disabled={!tagDraft.trim() || collectionFetcher.state !== "idle"}
           onClick={() => {
             collectionFetcher.submit(
-              { intent: "tagProducts", tag: tagDraft.trim() },
+              { intent: "tagProducts", tags: tagDraft, excludeTags: tagHide },
               { method: "post" },
             );
             close("tag-modal");
@@ -2970,6 +3319,115 @@ export default function StrategyEditor() {
         <s-button
           slot="secondary-actions"
           commandFor="tag-modal"
+          command="--hide"
+        >
+          Cancel
+        </s-button>
+      </s-modal>
+
+      {/* Search Query Upsell: which search */}
+      <s-modal id="search-modal" heading="Search Query Upsell">
+        <s-text-field
+          label="Search query"
+          placeholder="e.g. gift card"
+          details={`Active products matching the search (title, vendor, type or tags) are added (up to ${COLLECTION_LIMIT}).`}
+          value={searchDraft}
+          onInput={(e) => setSearchDraft(e.currentTarget.value)}
+        />
+        <s-button
+          slot="primary-action"
+          variant="primary"
+          disabled={!searchDraft.trim() || collectionFetcher.state !== "idle"}
+          onClick={() => {
+            collectionFetcher.submit(
+              { intent: "searchProducts", query: searchDraft },
+              { method: "post" },
+            );
+            close("search-modal");
+          }}
+        >
+          Add products
+        </s-button>
+        <s-button
+          slot="secondary-actions"
+          commandFor="search-modal"
+          command="--hide"
+        >
+          Cancel
+        </s-button>
+      </s-modal>
+
+      {/* Metafields Upsell / More From the Same: their settings */}
+      <s-modal id="rule-modal" heading={RULE_LABEL[ruleDraft.rule]}>
+        <s-stack gap="base">
+          {ruleDraft.rule === "SAME" ? (
+            <s-select
+              label="Products must share"
+              value={ruleDraft.match}
+              onChange={(e) =>
+                setRuleDraft({
+                  ...ruleDraft,
+                  match: e.currentTarget.value as SameMatch,
+                })
+              }
+            >
+              <s-option value="VENDOR">Vendor (brand)</s-option>
+              <s-option value="TYPE">Product type</s-option>
+              <s-option value="METAFIELD">
+                A metafield (author, series …)
+              </s-option>
+            </s-select>
+          ) : null}
+          {ruleDraft.rule === "METAFIELD" || ruleDraft.match === "METAFIELD" ? (
+            <s-text-field
+              label="Metafield"
+              placeholder={
+                ruleDraft.rule === "METAFIELD"
+                  ? "e.g. custom.related_products"
+                  : "e.g. custom.author"
+              }
+              details={
+                ruleDraft.rule === "METAFIELD"
+                  ? "namespace.key of a product reference (or list of product references) metafield."
+                  : "namespace.key of a product metafield. Turn on filtering for it in Settings → Custom data so products can be found by it."
+              }
+              value={ruleDraft.metafield}
+              error={
+                ruleDraft.metafield &&
+                !isMetafieldKey(ruleDraft.metafield.trim())
+                  ? "Use namespace.key, e.g. custom.author"
+                  : undefined
+              }
+              onInput={(e) =>
+                setRuleDraft({ ...ruleDraft, metafield: e.currentTarget.value })
+              }
+            />
+          ) : null}
+        </s-stack>
+        <s-button
+          slot="primary-action"
+          variant="primary"
+          disabled={
+            (ruleDraft.rule === "METAFIELD" ||
+              ruleDraft.match === "METAFIELD") &&
+            !isMetafieldKey(ruleDraft.metafield.trim())
+          }
+          onClick={() => {
+            const needsKey =
+              ruleDraft.rule === "METAFIELD" || ruleDraft.match === "METAFIELD";
+            addRule({
+              rule: ruleDraft.rule,
+              ...(needsKey ? { metafield: ruleDraft.metafield.trim() } : {}),
+              ...(ruleDraft.rule === "SAME" ? { match: ruleDraft.match } : {}),
+            });
+            close("rule-modal");
+          }}
+        >
+          Save
+        </s-button>
+        <s-button
+          slot="secondary-actions"
+          commandFor="rule-modal"
           command="--hide"
         >
           Cancel

@@ -9,7 +9,7 @@ import { parseModules } from "./strategy-config";
 import { placementFilter, type Placement } from "./strategies";
 import { parseFreeShipping, thresholdFor } from "./free-shipping";
 import { loadUpsellProducts } from "./thank-you-upsell.server";
-import type { CustomerOrder } from "./order-edit.server";
+import { recentlyViewed, type CustomerOrder } from "./order-edit.server";
 
 export type StrategyPlacement = Exclude<Placement, "POST_PURCHASE">;
 
@@ -107,6 +107,7 @@ export const orderContext = (order: CustomerOrder): PurchaseContext => ({
     ? (order.customerId.split("/").pop() ?? null)
     : null,
   currencyCode: order.currency,
+  recentIds: recentlyViewed(order),
 });
 
 export const strategyOffer = (
@@ -133,7 +134,9 @@ export function recordView(
   const key = `${offer.strategy.id}:${orderRef}`;
   const pending = viewsInFlight.get(key);
   if (pending) return pending;
-  const run = writeView(shop, offer, orderRef, orderTotal, customerRef).finally(() => viewsInFlight.delete(key));
+  const run = writeView(shop, offer, orderRef, orderTotal, customerRef).finally(
+    () => viewsInFlight.delete(key),
+  );
   viewsInFlight.set(key, run);
   return run;
 }

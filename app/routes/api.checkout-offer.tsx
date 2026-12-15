@@ -1,3 +1,4 @@
+import { parseModules, parseRules } from "../lib/strategy-config";
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import db from "../db.server";
 import { authenticate, unauthenticated } from "../shopify.server";
@@ -110,10 +111,20 @@ export const action = withDebug(
     const discountCode = strategy
       ? await checkoutDiscountCode(admin, strategy).catch(() => "")
       : "";
-    // Only products the code covers show a discounted price.
+    // Only products the code covers show a discounted price: the strategy's
+    // own products, or every product with a Store-Wide Discount module.
+    const covered = new Set(
+      parseModules(strategy?.modules).map((m) => m.productId),
+    );
+    const storeWide = parseRules(strategy?.modules).some(
+      (r) => r.rule === "STORE_WIDE",
+    );
     const priced = found.products.map((p) => ({
       ...p,
-      discountPercent: discountCode ? p.discountPercent : 0,
+      discountPercent:
+        discountCode && (storeWide || covered.has(p.id))
+          ? p.discountPercent
+          : 0,
     }));
 
     // Free shipping upsell: only variants whose price after the discount reaches

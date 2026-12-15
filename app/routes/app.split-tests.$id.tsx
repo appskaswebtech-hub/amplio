@@ -6,7 +6,7 @@ import { boundary } from "@shopify/shopify-app-react-router/server";
 import db from "../db.server";
 import { authenticate } from "../shopify.server";
 import { applyWinner, settleTests, testResults } from "../models/split-tests.server";
-import { parseModules } from "../lib/strategy-config";
+import { parseModules, parseRules } from "../lib/strategy-config";
 import { METRIC_LABEL, MIN_DAYS, MIN_ORDERS_PER_GROUP, type Arm, type Metric } from "../lib/split-test";
 import { formatMoney } from "../components/ui";
 
@@ -37,7 +37,7 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
       winnerDate: test.winnerDate?.toISOString().slice(0, 10) ?? null,
     },
     a: a && { id: a.id, title: a.title },
-    b: b && { id: b.id, title: b.title, ready: parseModules(b.modules).length > 0 || !!b.productId },
+    b: b && { id: b.id, title: b.title, ready: parseModules(b.modules).length > 0 || parseRules(b.modules).length > 0 || !!b.productId },
     results,
     currency,
     daysRunning: test.startedAt ? Math.floor(((test.endedAt ?? new Date()).getTime() - test.startedAt.getTime()) / 86_400_000) : 0,

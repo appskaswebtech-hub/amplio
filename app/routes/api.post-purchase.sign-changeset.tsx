@@ -5,7 +5,8 @@ import { getSettings } from "../models/settings.server";
 import { gidToId, isLive, resolveDiscount } from "../models/offers.server";
 import { isRunningVariant } from "../models/split-tests.server";
 import { lineDiscountPercent } from "../lib/shared";
-import { parseModules } from "../lib/strategy-config";
+import { parseModules, parseRules } from "../lib/strategy-config";
+import { resolveRules } from "../lib/strategy-rules.server";
 import {
   json,
   preflight,
@@ -26,7 +27,7 @@ export const action = withDebug("pp-sign:action", async ({ request }: ActionFunc
   if (request.method === "OPTIONS") return preflight(request);
 
   try {
-    const { shop } = verifyPostPurchaseToken(request);
+    const { shop, productIds: bought } = verifyPostPurchaseToken(request);
     const body = (await request.json()) as {
       referenceId: string;
       offerId: string;
@@ -55,7 +56,15 @@ export const action = withDebug("pp-sign:action", async ({ request }: ActionFunc
     if (asked.reduce((n, i) => n + i.quantity, 0) > maxQty) return json({ error: "Too many items" }, { status: 400 });
 
     const modules = parseModules(offer.modules);
-    const candidates = modules.length ? modules : [{ productId: offer.productId, variantId: offer.variantId }];
+    // Rule modules (best sellers, from the cart, …): the products they pick for this purchase.
+    const rules = parseRules(offer.modules);
+    const ruled = rules.length
+      ? await resolveRules(shop, rules, { productIds: bought }, "POST_PURCHASE").catch(() => [])
+      : [];
+    const candidates = [
+      ...(modules.length || ruled.length ? modules : [{ productId: offer.productId, variantId: offer.variantId }]),
+      ...ruled,
+    ];
     const [settings, { admin }] = await Promise.all([getSettings(shop), unauthenticated.admin(shop)]);
 
     const changes: Array<Record<string, unknown>> = [];

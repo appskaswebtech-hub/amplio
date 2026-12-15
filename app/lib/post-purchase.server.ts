@@ -31,7 +31,10 @@ interface PostPurchaseClaims {
   dest?: string;
   input_data?: {
     shop?: { domain?: string };
-    initialPurchase?: { referenceId?: string };
+    initialPurchase?: {
+      referenceId?: string;
+      lineItems?: Array<{ product?: { id?: string | number } | null } | null>;
+    };
   };
 }
 
@@ -54,7 +57,13 @@ export function verifyPostPurchaseToken(request: Request) {
   );
   if (!shop) throw json({ error: "Token has no shop" }, { status: 401 });
 
-  return { shop, referenceId: claims.input_data?.initialPurchase?.referenceId };
+  // Products of the purchase, as Shopify signed them (not what the client says).
+  const productIds = (claims.input_data?.initialPurchase?.lineItems ?? [])
+    .map((l) => l?.product?.id)
+    .filter((id): id is string | number => id !== undefined && id !== null && id !== "")
+    .map((id) => (String(id).startsWith("gid://") ? String(id) : `gid://shopify/Product/${id}`));
+
+  return { shop, referenceId: claims.input_data?.initialPurchase?.referenceId, productIds };
 }
 
 /** Signs the changeset that `applyChangeset` sends to Shopify. */

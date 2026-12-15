@@ -1,7 +1,14 @@
 /** Strategy editor data: modules, customer filters, markets, schedule. Client-safe. */
 
 /** How a product got into "What to offer" (the label shown on its row). */
-export const MODULE_KINDS = ["SINGLE", "GROUP", "COLLECTION", "TAGS"] as const;
+export const MODULE_KINDS = [
+  "SINGLE",
+  "GROUP",
+  "COLLECTION",
+  "TAGS",
+  "SEARCH",
+  "ON_SALE",
+] as const;
 export type ModuleKind = (typeof MODULE_KINDS)[number];
 
 export interface OfferModule {
@@ -11,8 +18,68 @@ export interface OfferModule {
   image: string | null;
   price: number;
   kind?: ModuleKind;
-  /** Collection title or tag, for products added from a collection or by tag. */
+  /** Collection title, tag or search, for products found that way. */
   source?: string;
+}
+
+/**
+ * Modules without fixed products: the products are picked for each order
+ * (app/lib/strategy-rules.server.ts). Stored in the same `modules` JSON as
+ * the product modules, as `{ rule, ... }` entries.
+ */
+export const RULE_KINDS = [
+  "BEST_PRODUCT",
+  "RECENT",
+  "CART",
+  "METAFIELD",
+  "SAME",
+  "CLERK",
+  "RELEWISE",
+  "STORE_WIDE",
+] as const;
+export type RuleKind = (typeof RULE_KINDS)[number];
+export const SAME_MATCHES = ["VENDOR", "TYPE", "METAFIELD"] as const;
+export type SameMatch = (typeof SAME_MATCHES)[number];
+
+export interface OfferRule {
+  rule: RuleKind;
+  /** "namespace.key" (Metafields Upsell; More From the Same by metafield). */
+  metafield?: string;
+  /** More From the Same: what the products must share. */
+  match?: SameMatch;
+}
+
+/** Rules that only work on some placements (others work everywhere). */
+export const RULE_PLACEMENTS: Partial<Record<RuleKind, readonly string[]>> = {
+  // Needs the shopper's viewed products, saved on the order by the app embed.
+  RECENT: ["THANK_YOU", "ORDER_STATUS"],
+  // Buying more of what was just bought: only right after the purchase.
+  CART: ["POST_PURCHASE"],
+};
+
+export const isMetafieldKey = (v: string) =>
+  /^[A-Za-z0-9_-]{1,64}\.[A-Za-z0-9_-]{1,64}$/.test(v);
+
+export function parseRules(json: string | null | undefined): OfferRule[] {
+  const out: OfferRule[] = [];
+  for (const r of parseArray(json).filter(isObj)) {
+    const rule = String(r.rule ?? "");
+    if (!(RULE_KINDS as readonly string[]).includes(rule)) continue;
+    if (out.some((x) => x.rule === rule)) continue; // one of each
+    const metafield = String(r.metafield ?? "").trim();
+    const match = (SAME_MATCHES as readonly string[]).includes(String(r.match))
+      ? (r.match as SameMatch)
+      : "VENDOR";
+    const needsKey =
+      rule === "METAFIELD" || (rule === "SAME" && match === "METAFIELD");
+    if (needsKey && !isMetafieldKey(metafield)) continue;
+    out.push({
+      rule: rule as RuleKind,
+      ...(needsKey ? { metafield } : {}),
+      ...(rule === "SAME" ? { match } : {}),
+    });
+  }
+  return out;
 }
 
 export type Condition =

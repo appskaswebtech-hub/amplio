@@ -2,7 +2,7 @@ import type { Offer } from "@prisma/client";
 import db from "../db.server";
 import type { unauthenticated } from "../shopify.server";
 import type { DiscountBuyerSelection } from "../types/admin.types";
-import { parseModules } from "./strategy-config";
+import { parseModules, parseRules } from "./strategy-config";
 
 type Admin = Awaited<ReturnType<typeof unauthenticated.admin>>["admin"];
 
@@ -15,13 +15,18 @@ type Admin = Awaited<ReturnType<typeof unauthenticated.admin>>["admin"];
  */
 export async function checkoutDiscountCode(admin: Admin, offer: Offer): Promise<string> {
   const productIds = parseModules(offer.modules).map((m) => m.productId);
+  // Store-Wide Discount: the code works on every product.
+  const storeWide = parseRules(offer.modules).some((r) => r.rule === "STORE_WIDE");
   const value =
     offer.discountType === "PERCENTAGE" && offer.discountValue > 0
       ? { percentage: Math.min(offer.discountValue, 100) / 100 }
       : offer.discountType === "FIXED_AMOUNT" && offer.discountValue > 0
         ? { discountAmount: { amount: offer.discountValue.toFixed(2), appliesOnEachItem: true } }
         : null;
-  const wanted = value && productIds.length ? `${offer.discountType}|${offer.discountValue}|${[...productIds].sort().join(",")}` : "";
+  const wanted =
+    value && (storeWide || productIds.length)
+      ? `${offer.discountType}|${offer.discountValue}|${storeWide ? "ALL" : [...productIds].sort().join(",")}`
+      : "";
 
   if (wanted === offer.checkoutDiscountKey && (!wanted || offer.checkoutDiscountCode)) return offer.checkoutDiscountCode;
 
@@ -57,7 +62,7 @@ export async function checkoutDiscountCode(admin: Admin, offer: Offer): Promise<
           code,
           startsAt: new Date().toISOString(),
           context: { all: "ALL" as DiscountBuyerSelection },
-          customerGets: { value, items: { products: { productsToAdd: productIds } } },
+          customerGets: { value, items: storeWide ? { all: true } : { products: { productsToAdd: productIds } } },
           combinesWith: { orderDiscounts: false, productDiscounts: false, shippingDiscounts: true },
         },
       },
