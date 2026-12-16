@@ -74,7 +74,9 @@ export default function SettingsLayout() {
                   Contact support
                 </s-button>
               )}
-              <s-tooltip id="support-tip">Set SUPPORT_EMAIL in the app&apos;s environment</s-tooltip>
+              <s-tooltip id="support-tip">
+                <s-text tone="critical">Coming soon</s-text>
+              </s-tooltip>
             </s-stack>
           </s-section>
           <Outlet />
