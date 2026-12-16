@@ -1,0 +1,1 @@
+ALTER TABLE "ShopSettings" ADD COLUMN "contactPhone" TEXT NOT NULL DEFAULT '';

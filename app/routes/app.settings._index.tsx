@@ -30,6 +30,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     offset: (shop?.timezoneOffset as string) || "+0000",
     contactName: s.contactName,
     contactEmail: s.contactEmail,
+    contactPhone: s.contactPhone,
     supportEmail: s.supportEmail,
     supportPhone: s.supportPhone,
     slackConnected: !!s.slackWebhookUrl,
@@ -54,8 +55,9 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     await updateSettings(session.shop, {
       contactName: str("contactName"),
       contactEmail: email,
+      contactPhone: str("contactPhone", 40),
     });
-    return { ok: true, message: "Contact person saved" };
+    return { ok: true, message: "Contact information saved" };
   }
   if (intent === "support") {
     const email = str("supportEmail");
@@ -155,7 +157,9 @@ export default function SettingsGeneral() {
 
   const city = d.timeZone.split("/").pop()?.replace(/_/g, " ") ?? d.timeZone;
   const contactText = d.contactName
-    ? [d.contactName, d.contactEmail].filter(Boolean).join(" · ")
+    ? [d.contactName, d.contactPhone, d.contactEmail]
+        .filter(Boolean)
+        .join(" · ")
     : "Add a contact person";
   const supportText =
     d.supportEmail || d.supportPhone
@@ -247,21 +251,39 @@ export default function SettingsGeneral() {
         />
       </SettingsCard>
 
-      <EditModal id="contact-modal" heading="Contact person" intent="contact">
+      <EditModal
+        id="contact-modal"
+        heading="Edit Contact Information"
+        intent="contact"
+      >
         <s-text color="subdued">
-          Who we contact about your store. Not shown to customers.
+          Contact information will be used for Amplio notifications and
+          won&apos;t be shown to customers.
         </s-text>
-        <s-text-field
-          name="contactName"
-          label="Name"
-          defaultValue={d.contactName}
-          autocomplete="name"
-        />
+        <s-query-container>
+          <s-grid
+            gridTemplateColumns="@container (inline-size > 420px) 1fr 1fr, 1fr"
+            gap="base"
+          >
+            <s-text-field
+              name="contactName"
+              label="Contact Name"
+              defaultValue={d.contactName}
+              autocomplete="name"
+            />
+            <s-text-field
+              name="contactPhone"
+              label="Contact Phone"
+              defaultValue={d.contactPhone}
+            />
+          </s-grid>
+        </s-query-container>
         <s-email-field
           name="contactEmail"
-          label="Email"
+          label="Mail Address"
           defaultValue={d.contactEmail}
           autocomplete="email"
+          details="Contact Phone and Email won't be shown to customers."
         />
       </EditModal>
 

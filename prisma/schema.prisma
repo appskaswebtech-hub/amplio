@@ -102,6 +102,7 @@ model ShopSettings {
   // Settings → General
   contactName          String  @default("")
   contactEmail         String  @default("")
+  contactPhone         String  @default("")
   supportEmail         String  @default("")
   supportPhone         String  @default("")
   slackWebhookUrl      String  @default("") // AES-256-GCM encrypted

@@ -4,6 +4,9 @@ import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import { IconTile } from "../components/ui";
 
+// s-button supports inlineSize="fill" at runtime; the React typings omit it.
+const FILL = { inlineSize: "fill" } as Record<string, string>;
+
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
   // eslint-disable-next-line no-undef
@@ -16,7 +19,6 @@ const NAV = [
   { href: "/app/settings/post-purchase", label: "Post-Purchase Editing", icon: "edit" },
   { href: "/app/settings/checkout", label: "Checkout", icon: "credit-card" },
   { href: "/app/settings/customize", label: "Customize", icon: "paint-brush-flat" },
-  { href: "/app/settings/tracking", label: "Tracking", icon: "info" },
   { href: "/app/settings/analytics", label: "Analytics", icon: "check-circle" },
   { href: "/app/settings/plan", label: "Plan", icon: "chevron-right" },
 ] as const;
@@ -64,11 +66,11 @@ export default function SettingsLayout() {
                 ))}
               </s-stack>
               {supportEmail ? (
-                <s-button variant="primary" href={`mailto:${supportEmail}`} target="_blank">
+                <s-button variant="primary" {...FILL} href={`mailto:${supportEmail}`} target="_blank">
                   Contact support
                 </s-button>
               ) : (
-                <s-button variant="primary" disabled interestFor="support-tip">
+                <s-button variant="primary" {...FILL} disabled interestFor="support-tip">
                   Contact support
                 </s-button>
               )}
