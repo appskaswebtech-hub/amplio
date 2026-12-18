@@ -14,13 +14,23 @@ export interface UpsellVariant {
   price: number;
   /** Price in the shop currency (for revenue and free-shipping maths). */
   shopPrice: number;
+  /** Compare-at price in the same currency as `price`, when set ("How products show"). */
+  compareAtPrice?: number | null;
+  /** Its option values, e.g. Color: Red ("Separate offers" splits on one of them). */
+  options?: Array<{ name: string; value: string }>;
+  /** The variant's own image, when it has one. */
+  image?: string | null;
 }
 
 export interface UpsellProduct {
   id: string;
+  /** Unique per card when a product is split into one offer per option value; else the product id. */
+  key?: string;
   title: string;
   image: string | null;
   currency: string;
+  /** Start of the product description, plain text ("How products show"). */
+  description?: string;
   variants: UpsellVariant[];
   /** true when the upsell discount code applies to this product */
   discounted?: boolean;
@@ -134,14 +144,21 @@ export async function loadUpsellProducts(shop: string, ids: string[], country?: 
           id
           title
           status
+          description(truncateAt: 140)
           featuredMedia { preview { image { url(transform: { maxWidth: 200, maxHeight: 200 }) } } }
           variants(first: 20) {
             nodes {
               id
               title
               price
+              compareAtPrice
               availableForSale
-              contextualPricing(context: { country: $country }) @include(if: $local) { price { amount currencyCode } }
+              selectedOptions { name value }
+              image { url(transform: { maxWidth: 200, maxHeight: 200 }) }
+              contextualPricing(context: { country: $country }) @include(if: $local) {
+                price { amount currencyCode }
+                compareAtPrice { amount }
+              }
             }
           }
         }
@@ -155,14 +172,21 @@ export async function loadUpsellProducts(shop: string, ids: string[], country?: 
     id?: string;
     title: string;
     status: string;
+    description?: string | null;
     featuredMedia?: { preview?: { image?: { url: string } | null } | null } | null;
     variants: {
       nodes: Array<{
         id: string;
         title: string;
         price: string;
+        compareAtPrice?: string | null;
         availableForSale: boolean;
-        contextualPricing?: { price: { amount: string; currencyCode: string } } | null;
+        selectedOptions?: Array<{ name: string; value: string }>;
+        image?: { url: string } | null;
+        contextualPricing?: {
+          price: { amount: string; currencyCode: string };
+          compareAtPrice?: { amount: string } | null;
+        } | null;
       }>;
     };
   };
@@ -172,15 +196,25 @@ export async function loadUpsellProducts(shop: string, ids: string[], country?: 
       id: n.id!,
       title: n.title,
       image: n.featuredMedia?.preview?.image?.url ?? null,
+      description: n.description ?? "",
       currency: n.variants.nodes.find((v) => v.contextualPricing)?.contextualPricing?.price.currencyCode ?? currency,
       variants: n.variants.nodes
         .filter((v) => v.availableForSale)
-        .map((v) => ({
-          id: v.id.split("/").pop()!,
-          title: v.title === "Default Title" ? "" : v.title,
-          price: Number(v.contextualPricing?.price.amount ?? v.price),
-          shopPrice: Number(v.price),
-        })),
+        .map((v) => {
+          // Compare-at in the same currency as the price shown.
+          const compareAt = v.contextualPricing
+            ? v.contextualPricing.compareAtPrice?.amount
+            : v.compareAtPrice;
+          return {
+            id: v.id.split("/").pop()!,
+            title: v.title === "Default Title" ? "" : v.title,
+            price: Number(v.contextualPricing?.price.amount ?? v.price),
+            shopPrice: Number(v.price),
+            compareAtPrice: compareAt ? Number(compareAt) : null,
+            options: v.selectedOptions ?? [],
+            image: v.image?.url ?? null,
+          };
+        }),
     }))
     .filter((p) => p.variants.length > 0);
 }
@@ -209,7 +243,7 @@ export async function bestSellerIds(shop: string, limit = 12): Promise<string[]>
           nodes { lineItems(first: 10) { nodes { quantity product { id } } } }
         }
       }`,
-      { variables: { after, query: `created_at:>=${since} -status:cancelled` } },
+      { variables: { after, query: `created_at:>='${since}' -status:cancelled` } },
     );
     const json: {
       data?: {

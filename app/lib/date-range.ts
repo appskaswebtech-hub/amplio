@@ -317,6 +317,34 @@ export function resolveRange(
   };
 }
 
+/** Longest range (days) the charts draw hour by hour; longer ranges stay one point per day. */
+export const HOURLY_MAX_DAYS = 93;
+
+/**
+ * Chart buckets for a range's days: every UTC hour ("2026-12-16T14") of those days
+ * (up to HOURLY_MAX_DAYS), else the days themselves. `of` gives the bucket of a
+ * Date or an ISO string (Shopify's createdAt), so both bucket the same way.
+ */
+export function chartBuckets(days: string[]) {
+  const hourly = days.length <= HOURLY_MAX_DAYS;
+  return {
+    hourly,
+    keys: hourly
+      ? days.flatMap((d) =>
+          Array.from(
+            { length: 24 },
+            (_, h) => `${d}T${String(h).padStart(2, "0")}`,
+          ),
+        )
+      : days,
+    of: (at: Date | string) =>
+      (typeof at === "string" ? at : at.toISOString()).slice(
+        0,
+        hourly ? 13 : 10,
+      ),
+  };
+}
+
 /** Ending for sentences like "No upsells …": "in the last 30 days", "yesterday", "on Black Friday 2025". */
 export function inRange(r: { key: string; label: string }) {
   if (/^(black_friday|cyber_monday)_/.test(r.key)) return `on ${r.label}`;

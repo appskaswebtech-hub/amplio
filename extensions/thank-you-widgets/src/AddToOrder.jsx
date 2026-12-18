@@ -141,8 +141,7 @@ function sectionText(key) {
 
 /**
  * Loads the editable order (or sample data in the checkout editor) and ticks the
- * edit-window countdown. Shared by the thank-you block and the Complete Your Order
- * and Info Banner blocks. `data` is null when there is nothing to show.
+ * edit-window countdown. `data` is null when there is nothing to show.
  */
 export function useOrderEdit() {
   const editor = isEditor();
@@ -343,7 +342,14 @@ function GridSection({ ctx }) {
 
   const bought = useBought(data);
   const offer = data.offer ?? null;
-  const offerProducts = (offer?.products ?? []).map((p) => ({ ...p, offerId: offer.id, buttonText: offer.buttonText }));
+  const offerProducts = (offer?.products ?? []).map((p) => ({
+    ...p,
+    offerId: offer.id,
+    buttonText: offer.buttonText,
+    display: offer.display,
+    // The strategy's Quantity settings: { start, min, max }.
+    qtyRange: offer.quantity,
+  }));
   const list = (results ?? [...offerProducts, ...(data.products ?? [])]).filter((p) => !bought.has(p.id));
   const benefit = setting("upsell_benefit");
 
@@ -356,6 +362,7 @@ function GridSection({ ctx }) {
           {offer.description ? <s-text color="subdued">{offer.description}</s-text> : null}
         </s-stack>
       ) : null}
+      {offer && !results ? <ContentBlocks blocks={offer.content} /> : null}
       <s-text-field
         label={danish() ? "Søg efter produkter" : "Search for products"}
         icon="search"
@@ -372,7 +379,7 @@ function GridSection({ ctx }) {
         <s-scroll-box overflow="hidden auto" accessibilityLabel={danish() ? "Anbefalede produkter" : "Recommended products"}>
           <s-grid gridTemplateColumns={list.map(() => CARD_WIDTH).join(" ")} gap="base" paddingBlockEnd="small">
             {list.map((p) => (
-              <ProductCard key={p.id} product={p} ctx={ctx} />
+              <ProductCard key={p.key ?? p.id} product={p} ctx={ctx} />
             ))}
           </s-grid>
         </s-scroll-box>
@@ -397,23 +404,35 @@ export function useBought(data) {
 /** Shared add-to-order logic for grid cards and list rows. */
 export function useAdd(p, ctx) {
   const [variantId, setVariantId] = useState(p.variants[0].id);
-  const [qty, setQty] = useState(1);
+  // Strategy products follow its Quantity settings; other products 1-10.
+  const range = p.qtyRange ?? { start: 1, min: 1, max: 10 };
+  const [qty, setQty] = useState(range.start);
+  // Mix and Match (strategy offers): the variants the customer ticked.
+  const [picked, setPicked] = useState(/** @type {string[]} */ ([]));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const variant = p.variants.find((v) => v.id === variantId) ?? p.variants[0];
   const pct = Number(p.discountPercent) || 0;
   const final = Math.round(variant.price * (1 - pct / 100) * 100) / 100;
+  const mix = !!p.mixMatch && !!p.offerId && p.variants.length > 1;
 
   async function add() {
     setError("");
     setBusy(true);
     try {
-      const res = await ctx.post({ type: "add", variantId: variant.id, quantity: qty, offerId: p.offerId });
-      setQty(1);
+      const chosen = p.variants.filter((v) => picked.includes(v.id));
+      const res = mix
+        ? await ctx.post({ type: "add", offerId: p.offerId, items: chosen.map((v) => ({ variantId: v.id, quantity: 1 })) })
+        : await ctx.post({ type: "add", variantId: variant.id, quantity: qty, offerId: p.offerId });
+      const editorDue = mix
+        ? chosen.reduce((sum, v) => sum + Math.round(v.price * (1 - pct / 100) * 100) / 100, 0)
+        : final * qty;
+      setQty(range.start);
+      setPicked([]);
       ctx.onAdded({
         ...res,
         title: res.title ?? p.title,
-        amountDue: ctx.editor ? final * qty : res.amountDue,
+        amountDue: ctx.editor ? editorDue : res.amountDue,
         currency: res.currency ?? p.currency,
       });
     } catch (e) {
@@ -423,16 +442,20 @@ export function useAdd(p, ctx) {
       setBusy(false);
     }
   }
-  return { variant, variantId, setVariantId, qty, setQty, busy, error, add, pct, final };
+  return { variant, variantId, setVariantId, qty, setQty, range, picked, setPicked, mix, busy, error, add, pct, final };
 }
 
 export function Price({ p, a }) {
-  return a.pct > 0 ? (
+  // Struck-through price: the price before the strategy discount, or (with
+  // "How products show → Compare-at price") the product's compare-at price.
+  const compareAt = p.display?.compareAt && a.variant.compareAtPrice > a.variant.price ? a.variant.compareAtPrice : 0;
+  const was = Math.max(a.pct > 0 ? a.variant.price : 0, compareAt);
+  return was > a.final ? (
     <s-stack direction="inline" gap="small-200">
       <s-text type="redundant" color="subdued">
-        {money(a.variant.price, p.currency)}
+        {money(was, p.currency)}
       </s-text>
-      <s-text type="strong" tone="critical">
+      <s-text type="strong" tone={a.pct > 0 ? "critical" : undefined}>
         {money(a.final, p.currency)}
       </s-text>
     </s-stack>
@@ -441,9 +464,63 @@ export function Price({ p, a }) {
   );
 }
 
+/** Content blocks from the strategy ("Products and content"), above its products. */
+function ContentBlocks({ blocks }) {
+  if (!blocks?.length) return null;
+  return (
+    <>
+      {blocks.map((b, i) => (
+        <s-stack key={i} gap="small-200">
+          {b.image ? <s-image src={b.image} alt={b.heading || ""} aspectRatio="16/9" objectFit="cover" /> : null}
+          {b.heading ? <s-text type="strong">{b.heading}</s-text> : null}
+          {b.text ? <s-text>{b.text}</s-text> : null}
+        </s-stack>
+      ))}
+    </>
+  );
+}
+
+/** Mix and Match: tick several variants, added together in one order edit. */
+function MixPicker({ p, a }) {
+  return (
+    <s-stack gap="small-300">
+      <s-text color="subdued">{danish() ? "Vælg et par stykker" : "Pick a few"}</s-text>
+      {p.variants.map((v) => (
+        <s-checkbox
+          key={v.id}
+          label={v.title || p.title}
+          checked={a.picked.includes(v.id)}
+          onChange={(e) => {
+            const on = /** @type {any} */ (e.currentTarget).checked;
+            a.setPicked((cur) => (on ? [...new Set([...cur, v.id])] : cur.filter((x) => x !== v.id)));
+          }}
+        />
+      ))}
+    </s-stack>
+  );
+}
+
+function QuantityField({ a }) {
+  return (
+    <s-number-field
+      label={danish() ? "Antal" : "Quantity"}
+      controls="stepper"
+      min={a.range.min}
+      max={a.range.max}
+      step={1}
+      value={String(a.qty)}
+      onChange={(e) => {
+        const n = Math.round(Number(/** @type {any} */ (e.currentTarget).value));
+        a.setQty(Number.isFinite(n) ? Math.min(a.range.max, Math.max(a.range.min, n)) : a.range.start);
+      }}
+    />
+  );
+}
+
 function VariantSelect({ p, a }) {
   if (p.variants.length < 2) return null;
-  const pop = `variants-${p.offerId ? "o" : "p"}-${String(p.id).replace(/\D/g, "")}`;
+  // `key` is unique per card when a product is split into one offer per option value.
+  const pop = `variants-${p.offerId ? "o" : "p"}-${String(p.key ?? p.id).replace(/[^A-Za-z0-9]/g, "")}`;
   return (
     <s-stack direction="inline">
       <s-link commandFor={pop} accessibilityLabel={`${danish() ? "Vælg variant" : "Choose option"}: ${a.variant.title}`}>
@@ -494,24 +571,20 @@ function ProductCard({ product: p, ctx }) {
         </s-box>
         <s-stack gap="small-200">
           <s-text type="strong">{p.title}</s-text>
+          {p.display?.description && p.description ? <s-text color="subdued">{p.description}</s-text> : null}
           <Price p={p} a={a} />
         </s-stack>
-        <VariantSelect p={p} a={a} />
-        <s-number-field
-          label={danish() ? "Antal" : "Quantity"}
-          controls="stepper"
-          min={1}
-          max={10}
-          step={1}
-          value={String(a.qty)}
-          onChange={(e) => {
-            const n = Math.round(Number(/** @type {any} */ (e.currentTarget).value));
-            a.setQty(Number.isFinite(n) ? Math.min(10, Math.max(1, n)) : 1);
-          }}
-        />
+        {a.mix ? (
+          <MixPicker p={p} a={a} />
+        ) : (
+          <>
+            <VariantSelect p={p} a={a} />
+            {a.range.max > a.range.min ? <QuantityField a={a} /> : null}
+          </>
+        )}
         {a.error ? <s-text tone="critical">{a.error}</s-text> : null}
       </s-stack>
-      <s-button variant="primary" inlineSize="fill" loading={a.busy} onClick={a.add}>
+      <s-button variant="primary" inlineSize="fill" loading={a.busy} disabled={a.mix && !a.picked.length} onClick={a.add}>
         {p.buttonText || (danish() ? "Tilføj til min ordre" : "Add to my order")}
       </s-button>
     </s-grid>
@@ -526,7 +599,14 @@ function ListSection({ ctx }) {
   const bought = useBought(data);
   // Without the grid, the strategy's offer leads the list.
   const offer = !(data.sections ?? []).includes("upsell-grid") && data.offer ? data.offer : null;
-  const offerProducts = (offer?.products ?? []).map((p) => ({ ...p, offerId: offer.id, buttonText: offer.buttonText }));
+  const offerProducts = (offer?.products ?? []).map((p) => ({
+    ...p,
+    offerId: offer.id,
+    buttonText: offer.buttonText,
+    display: offer.display,
+    // The strategy's Quantity settings: { start, min, max }.
+    qtyRange: offer.quantity,
+  }));
   const term = query.trim().toLowerCase();
   const list = [...offerProducts, ...(data.listProducts ?? [])]
     .filter((p) => !bought.has(p.id))
@@ -534,6 +614,7 @@ function ListSection({ ctx }) {
 
   return (
     <s-stack gap="base">
+      {offer && !term ? <ContentBlocks blocks={offer.content} /> : null}
       <s-text-field
         label={danish() ? "Søg" : "Search"}
         icon="search"
@@ -544,7 +625,7 @@ function ListSection({ ctx }) {
         <s-text color="subdued">{term ? "No products match your search." : "No products to add right now."}</s-text>
       ) : (
         list.map((p, i) => (
-          <s-stack key={p.id} gap="base">
+          <s-stack key={p.key ?? p.id} gap="base">
             {i > 0 ? <s-divider /> : null}
             <ListRow product={p} ctx={ctx} />
           </s-stack>
@@ -561,11 +642,19 @@ function ListRow({ product: p, ctx }) {
       <s-product-thumbnail src={p.image ?? undefined} alt={p.title} size="small" />
       <s-stack gap="small-300">
         <s-text>{p.title}</s-text>
+        {p.display?.description && p.description ? <s-text color="subdued">{p.description}</s-text> : null}
         <Price p={p} a={a} />
-        <VariantSelect p={p} a={a} />
+        {a.mix ? (
+          <MixPicker p={p} a={a} />
+        ) : (
+          <>
+            <VariantSelect p={p} a={a} />
+            {(p.qtyRange ? a.range.max > a.range.min : p.display?.quantity) ? <QuantityField a={a} /> : null}
+          </>
+        )}
         {a.error ? <s-text tone="critical">{a.error}</s-text> : null}
       </s-stack>
-      <s-button variant="secondary" loading={a.busy} onClick={a.add}>
+      <s-button variant="secondary" loading={a.busy} disabled={a.mix && !a.picked.length} onClick={a.add}>
         {p.buttonText || (danish() ? "Tilføj til min ordre" : "Add to my order")}
       </s-button>
     </s-grid>

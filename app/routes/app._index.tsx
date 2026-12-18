@@ -19,7 +19,7 @@ import {
   formatMoney,
 } from "../components/ui";
 import { DateRangePicker } from "../components/date-range-picker";
-import { inRange, resolveRange } from "../lib/date-range";
+import { chartBuckets, inRange, resolveRange } from "../lib/date-range";
 import { AreaChart, Sparkline, shortDate } from "../components/charts";
 import { BRAND } from "../components/theme";
 
@@ -58,10 +58,6 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const shopData = (await shopRes.json()).data?.shop;
   const host = shopData?.primaryDomain?.host ?? shop;
 
-  // Per-day buckets (UTC), oldest first, zero-filled.
-  const dayKeys = range.labels;
-  const revenue = new Map(dayKeys.map((k) => [k, 0]));
-  const editsPerDay = new Map(dayKeys.map((k) => [k, 0]));
   // Minutes saved per edit type (Settings → Analytics); types switched off count 0.
   const costs = parseSupportCosts(
     settings.supportCosts,
@@ -71,32 +67,45 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     const t = costs.types[action as EditTypeKey];
     return t?.on ? t.minutes : 0;
   };
-  const minutesPerDay = new Map(dayKeys.map((k) => [k, 0]));
-  const ordersPerDay = new Map(dayKeys.map((k) => [k, new Set<string>()]));
-  for (const a of accepts) {
-    const k = a.createdAt.toISOString().slice(0, 10);
-    if (revenue.has(k)) revenue.set(k, revenue.get(k)! + a.revenue);
-  }
-  for (const e of edits) {
-    const k = e.createdAt.toISOString().slice(0, 10);
-    if (!editsPerDay.has(k)) continue;
-    editsPerDay.set(k, editsPerDay.get(k)! + 1);
-    minutesPerDay.set(k, minutesPerDay.get(k)! + minutesFor(e.action));
-    ordersPerDay.get(k)!.add(e.orderId);
-  }
-
   const round = (n: number) => Math.round(n * 100) / 100;
+
+  /** Revenue, minutes saved, revenue per edited order and edits per bucket (UTC), oldest first, zero-filled. */
+  const seriesFor = (keys: string[], keyOf: (d: Date) => string) => {
+    const revenue = new Map(keys.map((k) => [k, 0]));
+    const editCount = new Map(keys.map((k) => [k, 0]));
+    const minutes = new Map(keys.map((k) => [k, 0]));
+    const orders = new Map(keys.map((k) => [k, new Set<string>()]));
+    for (const a of accepts) {
+      const k = keyOf(a.createdAt);
+      if (revenue.has(k)) revenue.set(k, revenue.get(k)! + a.revenue);
+    }
+    for (const e of edits) {
+      const k = keyOf(e.createdAt);
+      if (!editCount.has(k)) continue;
+      editCount.set(k, editCount.get(k)! + 1);
+      minutes.set(k, minutes.get(k)! + minutesFor(e.action));
+      orders.get(k)!.add(e.orderId);
+    }
+    return keys.map((k) => ({
+      label: k,
+      revenue: round(revenue.get(k)!),
+      minutes: minutes.get(k)!,
+      perEdit: orders.get(k)!.size
+        ? round(revenue.get(k)! / orders.get(k)!.size)
+        : 0,
+      edits: editCount.get(k)!,
+    }));
+  };
+
+  // Per day for the tabs' sparklines and the table; the chart is hour by hour
+  // (hourly keys "2026-12-16T14") for ranges up to ~3 months.
+  const series = seriesFor(range.labels, (d) => d.toISOString().slice(0, 10));
+  const buckets = chartBuckets(range.labels);
+  const chartSeries = buckets.hourly
+    ? seriesFor(buckets.keys, buckets.of)
+    : series;
   const totalRevenue = round(accepts.reduce((n, a) => n + a.revenue, 0));
   const editedOrders = new Set(edits.map((e) => e.orderId)).size;
-  const series = dayKeys.map((k) => ({
-    label: k,
-    revenue: round(revenue.get(k)!),
-    minutes: minutesPerDay.get(k)!,
-    perEdit: ordersPerDay.get(k)!.size
-      ? round(revenue.get(k)! / ordersPerDay.get(k)!.size)
-      : 0,
-    edits: editsPerDay.get(k)!,
-  }));
 
   const steps = [
     {
@@ -188,6 +197,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       editedOrders,
     },
     series,
+    chartSeries,
     steps,
     alerts,
     welcomeDismissed: settings.welcomeDismissed,
@@ -250,6 +260,7 @@ export default function Dashboard() {
     trackingUrl,
     totals,
     series,
+    chartSeries,
     steps,
     alerts,
     welcomeDismissed,
@@ -313,7 +324,12 @@ export default function Dashboard() {
     },
   ];
   const current = metrics.find((m) => m.key === metric)!;
+  // Days for the table; the chart's points are hourly for ranges up to ~3 months.
   const points = series.map((s) => ({ label: s.label, value: s[metric] }));
+  const chartPoints = chartSeries.map((s) => ({
+    label: s.label,
+    value: s[metric],
+  }));
   const hasData = points.some((p) => p.value > 0);
 
   const dismissed = fetcher.formData
@@ -509,7 +525,7 @@ export default function Dashboard() {
             {hasData ? (
               <s-stack gap="small">
                 <AreaChart
-                  data={points}
+                  data={chartPoints}
                   format={current.format}
                   axisFormat={current.axis}
                   label={`${current.label}, ${inRange(range)}`}

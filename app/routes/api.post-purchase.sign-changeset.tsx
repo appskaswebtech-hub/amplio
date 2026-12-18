@@ -4,7 +4,7 @@ import { unauthenticated } from "../shopify.server";
 import { getSettings } from "../models/settings.server";
 import { gidToId, isLive, resolveDiscount } from "../models/offers.server";
 import { isRunningVariant } from "../models/split-tests.server";
-import { lineDiscountPercent } from "../lib/shared";
+import { lineDiscountPercent, quantityRange } from "../lib/shared";
 import { parseModules, parseRules } from "../lib/strategy-config";
 import { resolveRules } from "../lib/strategy-rules.server";
 import {
@@ -54,6 +54,10 @@ export const action = withDebug("pp-sign:action", async ({ request }: ActionFunc
     // Maximum quantity per order: across every product added.
     const maxQty = Math.max(1, Math.min(5, offer.maxQuantity ?? 5));
     if (asked.reduce((n, i) => n + i.quantity, 0) > maxQty) return json({ error: "Too many items" }, { status: 400 });
+    // Each product's quantity within the strategy's Quantity settings (at least / exactly / at most).
+    const range = quantityRange(offer, true, maxQty);
+    if (asked.some((i) => i.quantity < range.min || i.quantity > range.max))
+      return json({ error: "Quantity not allowed" }, { status: 400 });
 
     const modules = parseModules(offer.modules);
     // Rule modules (best sellers, from the cart, …): the products they pick for this purchase.

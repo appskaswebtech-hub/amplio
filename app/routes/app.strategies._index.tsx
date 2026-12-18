@@ -11,7 +11,7 @@ import { STATUSES, STATUS_LABEL, parsePlacements, typeLabel, type Status } from 
 import { Card, KpiCard, StatusBadge, formatMoney } from "../components/ui";
 import { MultiAreaChart } from "../components/charts";
 import { DateRangePicker } from "../components/date-range-picker";
-import { inRange, resolveRange } from "../lib/date-range";
+import { chartBuckets, inRange, resolveRange } from "../lib/date-range";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session, admin } = await authenticate.admin(request);
@@ -62,7 +62,12 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const acceptsPerDay = new Map(labels.map((l) => [l, 0]));
   const orderSumPerDay = new Map(labels.map((l) => [l, 0]));
   const viewsPerDay = new Map(labels.map((l) => [l, 0]));
+  // The chart's own buckets: every hour for ranges up to ~3 months, else days.
+  const buckets = chartBuckets(labels);
+  const perBucket = new Map(buckets.keys.map((k) => [k, 0]));
   for (const a of accepts) {
+    const b = buckets.of(a.createdAt);
+    if (perBucket.has(b)) perBucket.set(b, perBucket.get(b)! + a.revenue);
     const k = a.createdAt.toISOString().slice(0, 10);
     if (!perDay.has(k)) continue;
     perDay.set(k, perDay.get(k)! + a.revenue);
@@ -100,9 +105,10 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       conversion: labels.map((l) => (viewsPerDay.get(l)! ? (acceptsPerDay.get(l)! / viewsPerDay.get(l)!) * 100 : 0)),
       views: labels.map((l) => viewsPerDay.get(l)!),
     },
+    // Hourly keys ("2026-12-16T14") make the chart hover hour by hour.
     chart: {
-      labels,
-      postPurchase: labels.map((l) => round(perDay.get(l)!)),
+      labels: buckets.keys,
+      postPurchase: buckets.keys.map((k) => round(perBucket.get(k)!)),
     },
     strategies: offers.map((o) => {
       const s = stats[o.id] ?? emptyStats();
@@ -336,12 +342,13 @@ export default function Strategies() {
                 <s-text type="strong">Upsell revenue over time</s-text>
                 <s-text type="strong">{money(totalShown)}</s-text>
               </s-stack>
+              {/* Hour by hour (hover shows "Dec 16, 14:00") with days on the axis; daily for long ranges. */}
               <MultiAreaChart
                 labels={chart.labels}
                 series={[{ key: "post", label: "Post Purchase", values: chart.postPurchase }]}
                 format={money}
                 axisFormat={moneyAxis}
-                label={`Post-purchase upsell revenue per day, ${inRange(range)}`}
+                label={`Post-purchase upsell revenue over time, ${inRange(range)}`}
               />
             </s-stack>
           </Card>

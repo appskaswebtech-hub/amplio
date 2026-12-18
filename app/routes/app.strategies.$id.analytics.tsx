@@ -6,7 +6,7 @@ import { authenticate } from "../shopify.server";
 import { STATUSES, STATUS_LABEL, parsePlacements, typeLabel, type Status } from "../lib/strategies";
 import { KpiCard, formatMoney, timeAgo } from "../components/ui";
 import { DateRangePicker } from "../components/date-range-picker";
-import { inRange, resolveRange } from "../lib/date-range";
+import { chartBuckets, inRange, resolveRange } from "../lib/date-range";
 import { AreaChart, shortDate } from "../components/charts";
 
 /** Performance of one strategy (opened from the chart icon on the Strategies list). */
@@ -36,7 +36,9 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   ]);
   const currency = ((await shopRes.json()).data?.shop?.currencyCode as string) || "USD";
 
-  const labels = range.labels;
+  // Chart buckets: every UTC hour ("2026-12-16T14") for ranges up to ~3 months, else days.
+  const buckets = chartBuckets(range.labels);
+  const labels = buckets.keys;
   const revenue = new Map(labels.map((l) => [l, 0]));
   const views = new Map(labels.map((l) => [l, 0]));
   let viewCount = 0;
@@ -45,7 +47,7 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   let revenueTotal = 0;
   const withTotal: number[] = [];
   for (const e of events) {
-    const k = e.createdAt.toISOString().slice(0, 10);
+    const k = buckets.of(e.createdAt);
     if (e.type === "VIEW") {
       viewCount++;
       if (views.has(k)) views.set(k, views.get(k)! + 1);
@@ -193,9 +195,9 @@ export default function StrategyAnalytics() {
           </s-grid>
         </s-query-container>
 
-        <s-section heading={`Upsell revenue per day (${currency})`}>
+        <s-section heading={`Upsell revenue over time (${currency})`}>
           {revenueSeries.some((p) => p.value > 0) ? (
-            <AreaChart data={revenueSeries} format={money} axisFormat={moneyAxis} label={`${strategy.name}: revenue per day`} />
+            <AreaChart data={revenueSeries} format={money} axisFormat={moneyAxis} label={`${strategy.name}: revenue over time`} />
           ) : (
             <s-box padding="large-200">
               <s-stack alignItems="center">
@@ -205,9 +207,9 @@ export default function StrategyAnalytics() {
           )}
         </s-section>
 
-        <s-section heading="Views per day">
+        <s-section heading="Views over time">
           {viewSeries.some((p) => p.value > 0) ? (
-            <AreaChart data={viewSeries} format={(n) => `${n} views`} label={`${strategy.name}: views per day`} />
+            <AreaChart data={viewSeries} format={(n) => `${n} views`} label={`${strategy.name}: views over time`} />
           ) : (
             <s-box padding="large-200">
               <s-stack alignItems="center">

@@ -180,15 +180,24 @@ model Offer {
   modules          String @default("[]") // JSON [{productId,variantId,title,image,price}], first match not in the order is offered
   discountCode     String @default("") // name customers see
   stackWithSale    Boolean @default(false) // true = discount on top of a sale price, false = never discount twice
+  // "Combines with" for the checkout discount code (defaults = shipping discounts only)
+  combineProduct   Boolean @default(false)
+  combineOrder     Boolean @default(false)
+  combineShipping  Boolean @default(true)
   buyQty           Int     @default(1) // Buy X, get Y
   getQty           Int     @default(1)
   getPercent       Float   @default(100) // % off the Y items (100 = free)
   maxQuantity      Int?   // per order, null = no limit
+  quantityAdded    Int    @default(1) // Quantity: what the picker starts at ("this many" below)
+  quantityRule     String @default("ANY") // ANY | MIN (at least) | EXACT | MAX (at most) this many
   offerBehavior    String @default("RESHOW") // RESHOW | FALLBACK | NONE
   fallbackOfferId  String @default("")
   countdownMinutes Int?   // one-click timer, null = no timer
   productSelection String @default("FIRST") // FIRST | GRID
   freeShippingPick String @default("ANY") // SELECTED | ANY
+  splitOption      String @default("") // Group of Products "Separate offers": option name (e.g. Color) shown as one offer per value; "" = don't split
+  content          String @default("[]") // JSON [{heading,text,image}]: content blocks shown above the products
+  display          String @default("{}") // JSON {compareAt,description,quantity}: "How products show" switches
 
   // Checkout placement: Shopify discount code applied when a product is added
   checkoutDiscountId   String @default("")

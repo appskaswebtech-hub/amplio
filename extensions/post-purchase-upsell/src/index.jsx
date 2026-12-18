@@ -68,10 +68,12 @@ export function App() {
   const products = offer ? (offer.products?.length ? offer.products : [offer]) : [];
   const grid = !!offer?.grid && products.length > 1;
   const maxQty = offer?.maxQuantity || 5;
+  // The strategy's Quantity settings per product: start, at least, at most.
+  const range = offer?.quantity ?? { start: 1, min: 1, max: maxQty };
 
-  // Quantity per variant. Single product: 1. Grid: the customer picks (0 = not added).
+  // Quantity per variant. Single product: the start. Grid: the customer picks (0 = not added).
   const [quantities, setQuantities] = useState(() =>
-    Object.fromEntries(products.map((p, i) => [p.variantId, grid ? (i === 0 ? 1 : 0) : 1])),
+    Object.fromEntries(products.map((p, i) => [p.variantId, grid ? (i === 0 ? range.start : 0) : range.start])),
   );
   const [calculated, setCalculated] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -194,8 +196,13 @@ export function App() {
   const taxes = calc?.addedTaxLines?.reduce((sum, line) => sum + Number(line.priceSet.presentmentMoney.amount), 0);
   const totalDue = calc?.totalOutstandingSet?.presentmentMoney?.amount ?? shownLine;
   const bestPct = Math.max(...products.map((p) => linePercent(p, 1)));
-  const qtyOptions = (from, to = maxQty) =>
-    Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => i + from).map((n) => ({ label: String(n), value: String(n) }));
+  // Quantities within the strategy's range (and up to `to`); the grid also offers 0 = not added.
+  const qtyOptions = (withZero, to = maxQty) => {
+    const top = Math.min(to, range.max);
+    const list = withZero ? [0] : [];
+    for (let n = range.min; n <= top; n++) list.push(n);
+    return list.map((n) => ({ label: String(n), value: String(n) }));
+  };
   const setQty = (variantId, n) => {
     setError("");
     setQuantities((q) => ({ ...q, [variantId]: n }));
@@ -277,7 +284,7 @@ export function App() {
                     label="Quantity"
                     value={String(mine)}
                     onChange={(value) => setQty(p.variantId, Number(value))}
-                    options={qtyOptions(0, room)}
+                    options={qtyOptions(true, room)}
                   />
                 </Layout>
               </BlockStack>
@@ -315,9 +322,9 @@ export function App() {
             </TextContainer>
             <Select
               label="Quantity"
-              value={String(quantities[products[0].variantId] || 1)}
+              value={String(quantities[products[0].variantId] || range.start)}
               onChange={(value) => setQty(products[0].variantId, Number(value))}
-              options={qtyOptions(1)}
+              options={qtyOptions(false)}
             />
             {totals}
             {actions}

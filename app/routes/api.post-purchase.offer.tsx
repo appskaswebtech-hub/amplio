@@ -1,7 +1,7 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { unauthenticated } from "../shopify.server";
 import { gidToId, matchStrategy, resolveDiscount } from "../models/offers.server";
-import { lineDiscountPercent } from "../lib/shared";
+import { fillVariables, lineDiscountPercent, quantityRange } from "../lib/shared";
 import { json, preflight, verifyPostPurchaseToken } from "../lib/post-purchase.server";
 import { withDebug } from "../lib/debug-log.server";
 
@@ -42,6 +42,9 @@ export const action = withDebug("pp-offer:action", async ({ request }: ActionFun
       currencyCode: typeof body.currencyCode === "string" ? body.currencyCode.toUpperCase() : null,
       quantities,
       variantIds,
+      // First order filter: count the initial purchase as placed, so a
+      // first-time buyer is never hidden whether or not Shopify counted it yet.
+      placed: true,
     }, "POST_PURCHASE");
     if (!found) return json({ offer: null });
     const { strategy: offer, settings } = found;
@@ -111,16 +114,24 @@ export const action = withDebug("pp-offer:action", async ({ request }: ActionFun
       })
       .filter((p): p is NonNullable<typeof p> => !!p);
     if (!products.length) return json({ offer: null });
+    // Message variables ({product_name} …) from the first product.
+    const vars = {
+      product_name: products[0].productTitle,
+      product_price: products[0].originalPrice.toFixed(2),
+      discount: products[0].discountValue ? `${Math.round(products[0].discountValue)}%` : "",
+    };
 
     return json({
       offer: {
         // The first product's fields stay at the top level for older extension builds.
         ...products[0],
         id: offer.id,
-        headline: offer.headline,
-        description: offer.description,
-        buttonText: offer.buttonText,
+        headline: fillVariables(offer.headline, vars),
+        description: fillVariables(offer.description, vars),
+        buttonText: fillVariables(offer.buttonText, vars),
         maxQuantity: maxQty,
+        // Per product: where the quantity starts and what it allows (Quantity settings, up to 5).
+        quantity: quantityRange(offer, true, maxQty),
         grid: grid && products.length > 1,
         products,
         countdownMinutes: offer.countdownMinutes ?? null,

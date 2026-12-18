@@ -94,7 +94,7 @@ function parseTyped(text: string): string | null {
 }
 
 const CSS = `
-.dp-trigger{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 6px 0 8px;border:0;border-radius:10px;background:#ebebeb;color:#303030;font:inherit;font-size:12px;line-height:16px;font-weight:600;cursor:pointer}
+.dp-trigger{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 8px 0 10px;border:0;border-radius:999px;background:#ebebeb;color:#303030;font:inherit;font-size:12px;line-height:16px;font-weight:600;cursor:pointer}
 .dp-trigger:hover{background:#e3e3e3}
 .dp-trigger:focus-visible,.dp-item:focus-visible,.dp-day:focus-visible,.dp-btn:focus-visible,.dp-nav:focus-visible{outline:2px solid #005bd3;outline-offset:1px}
 .dp-panel{position:fixed;top:0;left:0;z-index:520;display:flex;width:700px;max-width:calc(100vw - 24px);max-height:calc(100vh - 32px);background:#fff;border-radius:var(--p-border-radius-400,14px);box-shadow:var(--p-shadow-600,0 .125rem .25rem -.0625rem rgba(0,0,0,.06),0 .1875rem .375rem -.125rem rgba(0,0,0,.06),0 .375rem .75rem -.1875rem rgba(0,0,0,.06),0 .75rem 1rem -.25rem rgba(0,0,0,.06),0 0 0 .0625rem rgba(0,0,0,.08));overflow:auto;color:#101010;font-family:var(--p-font-family-sans,Inter,-apple-system,BlinkMacSystemFont,"San Francisco","Segoe UI",Roboto,"Helvetica Neue",sans-serif);font-size:12px;font-weight:400}

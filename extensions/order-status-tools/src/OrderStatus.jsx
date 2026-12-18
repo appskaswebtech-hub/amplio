@@ -204,6 +204,21 @@ function StrategyOffer({ offer, orderId, onAdded }) {
         {offer.description ? (
           <s-text color="subdued">{offer.description}</s-text>
         ) : null}
+        {(offer.content ?? []).map((b, i) => (
+          // Content blocks from the strategy ("Products and content").
+          <s-stack key={`content-${i}`} gap="small-200">
+            {b.image ? (
+              <s-image
+                src={b.image}
+                alt={b.heading || ""}
+                aspectRatio="16/9"
+                objectFit="cover"
+              />
+            ) : null}
+            {b.heading ? <s-text type="strong">{b.heading}</s-text> : null}
+            {b.text ? <s-text>{b.text}</s-text> : null}
+          </s-stack>
+        ))}
         {paid ? (
           <s-banner
             tone="success"
@@ -230,7 +245,8 @@ function StrategyOffer({ offer, orderId, onAdded }) {
           </s-banner>
         ) : null}
         {offer.products.map((p, i) => (
-          <s-stack key={p.id} gap="base">
+          // `key` is unique per card when a product is split into one offer per option value.
+          <s-stack key={p.key ?? p.id} gap="base">
             {i > 0 ? <s-divider /> : null}
             <OfferRow
               product={p}
@@ -249,13 +265,29 @@ function StrategyOffer({ offer, orderId, onAdded }) {
 }
 
 function OfferRow({ product: p, offer, orderId, onAdded }) {
+  // "How products show" switches from the strategy (all off = plain rows).
+  const display = offer.display ?? {};
   const [variantId, setVariantId] = useState(p.variants[0]?.id ?? "");
+  // The strategy's Quantity settings: where the picker starts and what it allows.
+  const range = offer.quantity ?? { start: 1, min: 1, max: 10 };
+  const canPick = offer.quantity ? range.max > range.min : !!display.quantity;
+  const [qty, setQty] = useState(range.start);
+  // Mix and Match: the variants the customer ticked.
+  const [picked, setPicked] = useState(/** @type {string[]} */ ([]));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const variant = p.variants.find((v) => v.id === variantId) ?? p.variants[0];
   if (!variant) return null;
   const pct = p.discountPercent || 0;
   const price = variant.price * (1 - pct / 100);
+  const mix = !!p.mixMatch && p.variants.length > 1;
+  // Struck-through price: before the strategy discount, or the compare-at price.
+  const was = Math.max(
+    pct > 0 ? variant.price : 0,
+    display.compareAt && variant.compareAtPrice > variant.price
+      ? variant.compareAtPrice
+      : 0,
+  );
 
   async function add() {
     setBusy(true);
@@ -263,14 +295,25 @@ function OfferRow({ product: p, offer, orderId, onAdded }) {
     try {
       const r = await api("/api/order-status", {
         method: "POST",
-        body: JSON.stringify({
-          orderId,
-          type: "add",
-          offerId: offer.id,
-          variantId: variant.id,
-          quantity: 1,
-        }),
+        body: JSON.stringify(
+          mix
+            ? {
+                orderId,
+                type: "add",
+                offerId: offer.id,
+                items: picked.map((id) => ({ variantId: id, quantity: 1 })),
+              }
+            : {
+                orderId,
+                type: "add",
+                offerId: offer.id,
+                variantId: variant.id,
+                quantity: canPick ? qty : range.start,
+              },
+        ),
       });
+      setPicked([]);
+      setQty(range.start);
       onAdded(r);
     } catch (e) {
       reportError("add-offer", e);
@@ -289,12 +332,15 @@ function OfferRow({ product: p, offer, orderId, onAdded }) {
       )}
       <s-stack gap="small">
         <s-text type="strong">{p.title}</s-text>
+        {display.description && p.description ? (
+          <s-text color="subdued">{p.description}</s-text>
+        ) : null}
         <s-stack direction="inline" gap="small-200">
           <s-text>{formatOfferMoney(price, p.currency)}</s-text>
-          {pct > 0 ? (
+          {was > price ? (
             <s-text color="subdued">
               <s-text type="redundant">
-                {formatOfferMoney(variant.price, p.currency)}
+                {formatOfferMoney(was, p.currency)}
               </s-text>
             </s-text>
           ) : null}
@@ -302,7 +348,26 @@ function OfferRow({ product: p, offer, orderId, onAdded }) {
             <s-badge tone="critical">-{Math.round(pct)}%</s-badge>
           ) : null}
         </s-stack>
-        {p.variants.length > 1 ? (
+        {mix ? (
+          <s-stack gap="small-300">
+            <s-text color="subdued">Pick a few</s-text>
+            {p.variants.map((v) => (
+              <s-checkbox
+                key={v.id}
+                label={v.title || p.title}
+                checked={picked.includes(v.id)}
+                onChange={(e) => {
+                  const on = /** @type {any} */ (e.currentTarget).checked;
+                  setPicked((cur) =>
+                    on
+                      ? [...new Set([...cur, v.id])]
+                      : cur.filter((x) => x !== v.id),
+                  );
+                }}
+              />
+            ))}
+          </s-stack>
+        ) : p.variants.length > 1 ? (
           <s-select
             label="Option"
             value={variantId}
@@ -317,8 +382,29 @@ function OfferRow({ product: p, offer, orderId, onAdded }) {
             ))}
           </s-select>
         ) : null}
+        {canPick && !mix ? (
+          <s-number-field
+            label="Quantity"
+            controls="stepper"
+            min={range.min}
+            max={range.max}
+            step={1}
+            value={String(qty)}
+            onChange={(e) => {
+              const n = Math.round(
+                Number(/** @type {any} */ (e.currentTarget).value),
+              );
+              setQty(Number.isFinite(n) ? Math.min(range.max, Math.max(range.min, n)) : range.start);
+            }}
+          />
+        ) : null}
         {error ? <s-text tone="critical">{error}</s-text> : null}
-        <s-button variant="secondary" loading={busy} onClick={add}>
+        <s-button
+          variant="secondary"
+          loading={busy}
+          disabled={mix && !picked.length}
+          onClick={add}
+        >
           {offer.buttonText || "Add to my order"}
         </s-button>
       </s-stack>

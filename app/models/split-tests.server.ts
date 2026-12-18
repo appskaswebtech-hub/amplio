@@ -33,15 +33,23 @@ const COPY_FIELDS = [
   "modules",
   "discountCode",
   "stackWithSale",
+  "combineProduct",
+  "combineOrder",
+  "combineShipping",
   "buyQty",
   "getQty",
   "getPercent",
   "maxQuantity",
+  "quantityAdded",
+  "quantityRule",
   "offerBehavior",
   "fallbackOfferId",
   "countdownMinutes",
   "productSelection",
   "freeShippingPick",
+  "splitOption",
+  "content",
+  "display",
 ] as const satisfies ReadonlyArray<keyof Offer>;
 
 export function copyStrategy(o: Offer) {

@@ -1,0 +1,3 @@
+-- AlterTable
+ALTER TABLE "Offer" ADD COLUMN "quantityAdded" INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE "Offer" ADD COLUMN "quantityRule" TEXT NOT NULL DEFAULT 'ANY';

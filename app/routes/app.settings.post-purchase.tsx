@@ -38,7 +38,7 @@ async function recentChannels(admin: Admin, shop: string) {
           nodes { sourceName app { name } }
         }
       }`,
-      { variables: { after, query: `created_at:>=${since}` } },
+      { variables: { after, query: `created_at:>='${since}'` } },
     );
     const data:
       | {

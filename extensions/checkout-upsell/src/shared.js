@@ -47,17 +47,33 @@ export const offerRequest = (ctx, placement) => ({
 export const formatMoney = (n, currency) => safe(() => shopify.i18n.formatCurrency(n, { currency }), `${n.toFixed(2)} ${currency}`);
 
 /** Adds a variant and the strategy's discount code, and logs the accept. */
-export async function addOfferLine(offer, variant, pct, ctx) {
-  const r = await shopify.applyCartLinesChange({
-    type: "addCartLine",
-    merchandiseId: `gid://shopify/ProductVariant/${variant.id}`,
-    quantity: 1,
-  });
-  if (r.type === "error") throw new Error(r.message);
+export function addOfferLine(offer, variant, pct, ctx, quantity = 1) {
+  return addOfferLines(offer, [{ variant, quantity }], pct, ctx);
+}
+
+/**
+ * Adds one or more variants (Mix and Match: every ticked variant), then the
+ * strategy's discount code once, and logs one accept for all of them.
+ * @param {any} offer
+ * @param {Array<{ variant: any, quantity: number }>} items
+ * @param {number} pct
+ * @param {any} ctx
+ */
+export async function addOfferLines(offer, items, pct, ctx) {
+  let revenue = 0;
+  for (const { variant, quantity } of items) {
+    const r = await shopify.applyCartLinesChange({
+      type: "addCartLine",
+      merchandiseId: `gid://shopify/ProductVariant/${variant.id}`,
+      quantity,
+    });
+    if (r.type === "error") throw new Error(r.message);
+    revenue += (variant.shopPrice ?? variant.price) * quantity * (1 - pct / 100);
+  }
   const codes = (shopify.discountCodes.value ?? []).map((c) => c.code.toUpperCase());
   if (offer.discountCode && !codes.includes(offer.discountCode.toUpperCase())) {
     const d = await shopify.applyDiscountCodeChange({ type: "addDiscountCode", code: offer.discountCode });
     if (d.type === "error") console.warn("[Amplio] discount code", d.message);
   }
-  api({ type: "accept", offerId: offer.id, revenue: (variant.shopPrice ?? variant.price) * (1 - pct / 100), checkoutToken: ctx.token, total: ctx.total }).catch(() => {});
+  api({ type: "accept", offerId: offer.id, revenue, checkoutToken: ctx.token, total: ctx.total }).catch(() => {});
 }

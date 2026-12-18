@@ -184,6 +184,7 @@ async function findOrder(
       customerRef: o.customer?.id
         ? (o.customer.id.split("/").pop() ?? null)
         : null,
+      placed: true,
     },
     items: o.lineItems.nodes
       .filter((l: { currentQuantity: number }) => l.currentQuantity > 0)

@@ -1,0 +1,4 @@
+-- AlterTable
+ALTER TABLE "Offer" ADD COLUMN "combineProduct" BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE "Offer" ADD COLUMN "combineOrder" BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE "Offer" ADD COLUMN "combineShipping" BOOLEAN NOT NULL DEFAULT true;

@@ -52,6 +52,8 @@ export interface CustomerOrder {
     image: string | null;
     /** Unit price is 0 (gift, mystery bag item). */
     free: boolean;
+    /** Bought with a selling plan (subscription). */
+    subscription?: boolean;
   }>;
 }
 
@@ -100,6 +102,7 @@ export async function loadOrder(admin: Admin, orderId: string): Promise<Customer
             currentQuantity
             product { id }
             variant { id }
+            sellingPlan { name }
             originalUnitPriceSet { shopMoney { amount } presentmentMoney { amount } }
             image { url(transform: { maxWidth: 160, maxHeight: 160 }) }
           }
@@ -143,6 +146,7 @@ export async function loadOrder(admin: Admin, orderId: string): Promise<Customer
           product?: { id: string } | null;
           variant?: { id: string } | null;
           image?: { url: string } | null;
+          sellingPlan?: { name: string } | null;
           originalUnitPriceSet?: { shopMoney: { amount: string }; presentmentMoney: { amount: string } } | null;
         }) => ({
           id: l.id,
@@ -155,6 +159,7 @@ export async function loadOrder(admin: Admin, orderId: string): Promise<Customer
           quantity: l.currentQuantity,
           image: l.image?.url ?? null,
           free: Number(l.originalUnitPriceSet?.shopMoney.amount ?? 1) === 0,
+          subscription: !!l.sellingPlan,
         }),
       ),
   };
@@ -349,13 +354,30 @@ export function recentlyViewed(order: CustomerOrder): string[] {
  * Adds a variant to the customer's order and commits the edit. A
  * `discountPercent` (from an upsell strategy) is applied to the new line.
  */
-export async function addToOrder(
+export function addToOrder(
   admin: Admin,
   order: CustomerOrder,
   variantId: string,
   quantity: number,
   discount?: { percent: number; description: string },
 ) {
+  return addLinesToOrder(admin, order, [{ variantId, quantity, discount }]);
+}
+
+/**
+ * Adds several variants in one order edit (one payment for the customer), e.g.
+ * the variants ticked in a Mix and Match offer. Each line keeps its own discount.
+ */
+export async function addLinesToOrder(
+  admin: Admin,
+  order: CustomerOrder,
+  lines: Array<{
+    variantId: string;
+    quantity: number;
+    discount?: { percent: number; description: string };
+  }>,
+) {
+  if (!lines.length) return { ok: false as const, error: "Choose a product." };
   const begin = await admin.graphql(
     `#graphql
     mutation CustomerAddBegin($id: ID!) {
@@ -371,42 +393,50 @@ export async function addToOrder(
   const calculatedId = beginJson.data?.orderEditBegin?.calculatedOrder?.id;
   if (beginErr || !calculatedId) return { ok: false as const, error: beginErr || "Could not start the edit." };
 
-  const add = await admin.graphql(
-    `#graphql
-    mutation CustomerAddVariant($id: ID!, $variantId: ID!, $quantity: Int!) {
-      orderEditAddVariant(id: $id, variantId: $variantId, quantity: $quantity, allowDuplicates: true) {
-        calculatedLineItem { id title variantTitle }
-        userErrors { field message }
-      }
-    }`,
-    { variables: { id: calculatedId, variantId, quantity } },
-  );
-  const addJson = await add.json();
-  const addErr = userError(addJson.data?.orderEditAddVariant?.userErrors);
-  const line = addJson.data?.orderEditAddVariant?.calculatedLineItem;
-  if (addErr || !line) return { ok: false as const, error: addErr || "Could not add the product." };
-
-  if (discount && discount.percent > 0) {
-    const disc = await admin.graphql(
+  const titles: string[] = [];
+  const details: string[] = [];
+  for (const { variantId, quantity, discount } of lines) {
+    const add = await admin.graphql(
       `#graphql
-      mutation CustomerAddDiscount($id: ID!, $lineItemId: ID!, $discount: OrderEditAppliedDiscountInput!) {
-        orderEditAddLineItemDiscount(id: $id, lineItemId: $lineItemId, discount: $discount) {
-          calculatedLineItem { id }
+      mutation CustomerAddVariant($id: ID!, $variantId: ID!, $quantity: Int!) {
+        orderEditAddVariant(id: $id, variantId: $variantId, quantity: $quantity, allowDuplicates: true) {
+          calculatedLineItem { id title variantTitle }
           userErrors { field message }
         }
       }`,
-      {
-        variables: {
-          id: calculatedId,
-          lineItemId: line.id,
-          discount: { percentValue: Math.min(100, discount.percent), description: discount.description.slice(0, 100) },
-        },
-      },
+      { variables: { id: calculatedId, variantId, quantity } },
     );
-    const discJson = await disc.json();
-    const discErr = userError(discJson.data?.orderEditAddLineItemDiscount?.userErrors);
-    // Never add the item at full price when the customer was promised a discount.
-    if (discErr) return { ok: false as const, error: discErr };
+    const addJson = await add.json();
+    const addErr = userError(addJson.data?.orderEditAddVariant?.userErrors);
+    const line = addJson.data?.orderEditAddVariant?.calculatedLineItem;
+    // Nothing is committed yet, so a failed line leaves the order unchanged.
+    if (addErr || !line) return { ok: false as const, error: addErr || "Could not add the product." };
+
+    if (discount && discount.percent > 0) {
+      const disc = await admin.graphql(
+        `#graphql
+        mutation CustomerAddDiscount($id: ID!, $lineItemId: ID!, $discount: OrderEditAppliedDiscountInput!) {
+          orderEditAddLineItemDiscount(id: $id, lineItemId: $lineItemId, discount: $discount) {
+            calculatedLineItem { id }
+            userErrors { field message }
+          }
+        }`,
+        {
+          variables: {
+            id: calculatedId,
+            lineItemId: line.id,
+            discount: { percentValue: Math.min(100, discount.percent), description: discount.description.slice(0, 100) },
+          },
+        },
+      );
+      const discJson = await disc.json();
+      const discErr = userError(discJson.data?.orderEditAddLineItemDiscount?.userErrors);
+      // Never add the item at full price when the customer was promised a discount.
+      if (discErr) return { ok: false as const, error: discErr };
+    }
+    const title = `${line.title}${line.variantTitle && line.variantTitle !== "Default Title" ? ` (${line.variantTitle})` : ""}`;
+    titles.push(title);
+    details.push(`${quantity} × ${title}`);
   }
 
   const commit = await admin.graphql(
@@ -428,12 +458,11 @@ export async function addToOrder(
   const committed = commitJson.data?.orderEditCommit?.order;
   if (commitErr || !committed) return { ok: false as const, error: commitErr || "Could not save the order." };
 
-  const title = `${line.title}${line.variantTitle && line.variantTitle !== "Default Title" ? ` (${line.variantTitle})` : ""}`;
   const due = committed.totalOutstandingSet?.presentmentMoney;
   return {
     ok: true as const,
-    details: `${quantity} × ${title}`,
-    title,
+    details: details.join(", "),
+    title: titles.join(", "),
     amountDue: Number(due?.amount ?? 0),
     currency: (due?.currencyCode as string) ?? null,
     paymentUrl:

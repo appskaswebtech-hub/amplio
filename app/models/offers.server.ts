@@ -4,17 +4,25 @@ import { getSettings } from "./settings.server";
 import { parseExcludedProducts, parseStrings } from "../lib/edit-rules";
 import {
   conditionsMatch,
+  marketMatches,
   parseConditions,
   parseMarkets,
   parseModules,
   parseRules,
+  segmentIdsOf,
+  CUSTOMER_FILTERS,
   FACT_FILTERS,
   type Condition,
+  type CustomerFacts,
   type OfferModule,
   type OrderFacts,
   type RuleKind,
 } from "../lib/strategy-config";
-import { orderFacts, resolveRules } from "../lib/strategy-rules.server";
+import {
+  customerFacts,
+  orderFacts,
+  resolveRules,
+} from "../lib/strategy-rules.server";
 import { parseProductDiscounts } from "../lib/strategy-globals";
 import { placementFilter, type Placement } from "../lib/strategies";
 import { routeThroughTest, settleTests } from "./split-tests.server";
@@ -85,6 +93,11 @@ export interface PurchaseContext {
   variantIds?: string[]; // variant GIDs in the order, when known (filters on sizes/colours)
   quantities?: Record<string, number>; // units per product GID, when known (quantity filters)
   discountCodes?: string[]; // codes used on the order, when known (Discount Code Used filter)
+  orderTags?: string[]; // tags on the placed order (Order tags filter)
+  attributes?: Array<{ key: string; value: string | null }>; // order attributes (Cart attribute filter)
+  subscription?: boolean; // a line has a selling plan (Subscription in cart filter)
+  placed?: boolean; // the order exists, so the customer's order count includes it (First order filter)
+  firstName?: string | null; // the customer's first name, for the {first_name} message variable
 }
 
 /** A product a strategy can offer. `freeShipping` = found by "Any product" to reach free shipping (no strategy discount). */
@@ -209,16 +222,34 @@ export async function matchStrategy(
         }))
       : null;
 
+  // The shopper's tags, order count and segments: looked up once, if a filter needs them.
+  const segmentIds = segmentIdsOf(
+    offers.flatMap((o) => parseConditions(o.conditions)),
+  );
+  let customer: Promise<CustomerFacts | null> | null = null;
+  const customerFor = (conditions: Condition[]) =>
+    conditions.some((c) => CUSTOMER_FILTERS.includes(c.type))
+      ? (customer ??= customerFacts(shop, ctx.customerRef, segmentIds).catch(
+          (e) => {
+            console.error("strategy customer facts", e);
+            return null;
+          },
+        ))
+      : null;
+
   for (const strategy of offers) {
-    const markets = parseMarkets(strategy.market);
     // Market-limited strategies need a known shipping country inside the market.
-    if (
-      markets.length &&
-      (!ctx.countryCode || !markets.includes(ctx.countryCode.toUpperCase()))
-    )
+    if (!marketMatches(parseMarkets(strategy.market), ctx.countryCode))
       continue;
     const conditions = parseConditions(strategy.conditions);
-    if (!conditionsMatch(conditions, ctx, await factsFor(conditions)))
+    if (
+      !conditionsMatch(
+        conditions,
+        ctx,
+        await factsFor(conditions),
+        await customerFor(conditions),
+      )
+    )
       continue;
     if (!(await pickFrom(strategy)).length) continue;
 

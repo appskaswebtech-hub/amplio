@@ -5,33 +5,35 @@ name = "Amplio-test"
 application_url = "https://amplio.onrender.com"
 embedded = true
 
+[build]
+automatically_update_urls_on_dev = true
+
 [webhooks]
 api_version = "2027-01"
 
   [[webhooks.subscriptions]]
-  topics = [ "app/uninstalled" ]
-  uri = "/webhooks/app/uninstalled"
-
-  [[webhooks.subscriptions]]
-  topics = [ "app/scopes_update" ]
   uri = "/webhooks/app/scopes_update"
+  topics = [ "app/scopes_update" ]
 
-  # Mandatory privacy (GDPR) webhooks.
   [[webhooks.subscriptions]]
-  compliance_topics = [ "customers/data_request" ]
   uri = "/webhooks/customers/data_request"
+  compliance_topics = [ "customers/data_request" ]
 
   [[webhooks.subscriptions]]
-  compliance_topics = [ "customers/redact" ]
   uri = "/webhooks/customers/redact"
+  compliance_topics = [ "customers/redact" ]
 
   [[webhooks.subscriptions]]
-  compliance_topics = [ "shop/redact" ]
   uri = "/webhooks/shop/redact"
+  compliance_topics = [ "shop/redact" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/app/uninstalled"
+  topics = [ "app/uninstalled" ]
 
 [access_scopes]
 # Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
-scopes = "read_customers,read_orders,read_products,write_app_proxy,write_discounts,write_order_edits,write_orders,write_store_credit_account_transactions,read_markets"
+scopes = "read_customers,read_markets,read_orders,read_products,read_shopify_payments_accounts,read_themes,unauthenticated_read_product_listings,write_app_proxy,write_discounts,write_order_edits,write_orders,write_store_credit_account_transactions"
 
 [auth]
 redirect_urls = [
@@ -40,21 +42,10 @@ redirect_urls = [
   "https://amplio.onrender.com/api/auth/callback"
 ]
 
-[build]
-automatically_update_urls_on_dev = true
-
-# Storefront order tracking page:
-#   https://<store>/apps/track  →  <app url>/proxy  (app/routes/proxy.tsx)
-# `npm run dev` rewrites the host to the tunnel URL automatically.
 [app_proxy]
 url = "https://amplio.onrender.com/proxy"
 subpath = "track"
 prefix = "apps"
 
-# Storefront network access (required from Dec 8, 2026 for apps with an app proxy).
-# The tracking page is served from the store's own domain through the app proxy
-# and only shows Shopify-hosted images, so it calls no external servers.
-# Carrier "Track with carrier" links go to many different hosts; they're left
-# out on purpose (customers see Shopify's exit notice before leaving).
 [network_access]
-allowed_sources = []
+allowed_sources = [ ]

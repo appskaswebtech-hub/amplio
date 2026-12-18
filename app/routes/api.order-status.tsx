@@ -1,5 +1,6 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { authenticate, unauthenticated } from "../shopify.server";
+import { clampQuantity } from "../lib/shared";
 import { getSettings, markBlockSeen } from "../models/settings.server";
 import { normalizeShop } from "../lib/shopify-data.server";
 import {
@@ -10,7 +11,7 @@ import {
   logEdit,
   updateAddress,
   updateQuantities,
-  addToOrder,
+  addLinesToOrder,
 } from "../lib/order-edit.server";
 import { recordAccept, recordView, strategyOffer } from "../lib/strategy-offer.server";
 import { withDebug } from "../lib/debug-log.server";
@@ -67,6 +68,9 @@ export const loader = withDebug("order-status:loader", async ({ request }: Loade
             description: offer.strategy.description,
             buttonText: offer.strategy.buttonText,
             maxQuantity: offer.strategy.maxQuantity,
+            content: offer.content,
+            display: offer.display,
+            quantity: offer.quantity,
             products: offer.products,
           }
         : null,
@@ -84,6 +88,8 @@ export const action = withDebug("order-status:action", async ({ request }: Actio
     offerId?: string;
     variantId?: string;
     quantity?: number;
+    /** Mix and Match: several variants added in one order edit. */
+    items?: Array<{ variantId?: string; quantity?: number }>;
     address?: Address;
     changes?: Array<{ lineItemId: string; quantity: number }>;
     reason?: string;
@@ -129,22 +135,36 @@ export const action = withDebug("order-status:action", async ({ request }: Actio
   }
 
   if (body.type === "add") {
-    // A product from the order status strategy, at the strategy's discount.
-    const vid = String(body.variantId ?? "").split("/").pop() ?? "";
-    if (!/^\d+$/.test(vid)) return fail("Choose a product.");
+    // Products from the order status strategy, at the strategy's discount:
+    // one variant, or several ticked in a Mix and Match offer (one order edit).
+    // Mix and Match adds one of each ticked variant; one product follows the strategy's Quantity settings.
+    const mix = Array.isArray(body.items) && body.items.length > 0;
+    const wanted = (mix && Array.isArray(body.items) ? body.items : [{ variantId: body.variantId, quantity: body.quantity }])
+      .slice(0, 10)
+      .map((i) => ({
+        vid: String(i?.variantId ?? "").split("/").pop() ?? "",
+        quantity: Math.min(Math.max(Math.floor(Number(i?.quantity) || 1), 1), 10),
+      }));
+    if (!wanted.length || wanted.some((i) => !/^\d+$/.test(i.vid))) return fail("Choose a product.");
     const offer = eligibility.locked ? null : await strategyOffer(shop, order, "ORDER_STATUS");
-    const product = offer && offer.strategy.id === body.offerId ? offer.products.find((p) => p.variants.some((v) => v.id === vid)) : null;
-    if (!offer || !product) return fail("This offer is no longer available.");
-    let quantity = Math.min(Math.max(Math.floor(Number(body.quantity) || 1), 1), 10);
-    if (offer.strategy.maxQuantity) quantity = Math.min(quantity, offer.strategy.maxQuantity);
-    const discount = product.discountPercent
-      ? { percent: product.discountPercent, description: offer.strategy.discountCode || offer.strategy.title || "Upsell discount" }
-      : undefined;
-    const result = await addToOrder(admin, order, `gid://shopify/ProductVariant/${vid}`, quantity, discount);
+    if (!offer || offer.strategy.id !== body.offerId) return fail("This offer is no longer available.");
+    const lines = [];
+    let revenue = 0;
+    for (const w of wanted) {
+      const product = offer.products.find((p) => p.variants.some((v) => v.id === w.vid));
+      if (!product) return fail("This offer is no longer available.");
+      const quantity = mix ? 1 : clampQuantity(w.quantity, offer.quantity);
+      const discount = product.discountPercent
+        ? { percent: product.discountPercent, description: offer.strategy.discountCode || offer.strategy.title || "Upsell discount" }
+        : undefined;
+      lines.push({ variantId: `gid://shopify/ProductVariant/${w.vid}`, quantity, discount });
+      const price = product.variants.find((v) => v.id === w.vid)!.shopPrice; // revenue in shop currency
+      revenue += price * quantity * (1 - (discount?.percent ?? 0) / 100);
+    }
+    const result = await addLinesToOrder(admin, order, lines);
     if (!result.ok) return fail(result.error);
     await logEdit(shop, order, "PRODUCT", result.details);
-    const price = product.variants.find((v) => v.id === vid)!.shopPrice; // revenue in shop currency
-    await recordAccept(shop, offer.strategy.id, order.id, Math.round(price * quantity * (1 - (discount?.percent ?? 0) / 100) * 100) / 100, order.total);
+    await recordAccept(shop, offer.strategy.id, order.id, Math.round(revenue * 100) / 100, order.total);
     return cors(
       Response.json({ ok: true, amountDue: result.amountDue, currency: result.currency, paymentUrl: result.paymentUrl ?? null }),
     );

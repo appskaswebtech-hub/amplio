@@ -3,15 +3,84 @@ import {
   isLive,
   matchStrategy,
   resolveDiscount,
+  type OfferPick,
   type PurchaseContext,
 } from "../models/offers.server";
-import { parseModules } from "./strategy-config";
+import { parseContent, parseDisplay, parseModules } from "./strategy-config";
+import { fillVariables, quantityRange } from "./shared";
 import { placementFilter, type Placement } from "./strategies";
 import { parseFreeShipping, thresholdFor } from "./free-shipping";
-import { loadUpsellProducts } from "./thank-you-upsell.server";
+import {
+  loadUpsellProducts,
+  type UpsellProduct,
+} from "./thank-you-upsell.server";
 import { recentlyViewed, type CustomerOrder } from "./order-edit.server";
 
 export type StrategyPlacement = Exclude<Placement, "POST_PURCHASE">;
+
+/** A product of a strategy offer, with its discount. */
+type OfferProduct = UpsellProduct & {
+  mixMatch: boolean;
+  discountPercent: number;
+};
+
+/** Most cards one offer shows once products are split. */
+const SPLIT_LIMIT = 24;
+
+/**
+ * Group of Products → "Separate offers": a group product whose variants have
+ * `option` (e.g. Color) in two or more values becomes one offer per value
+ * ("Hydrogen - Red"), with only that value's variants (titled by their other
+ * options). It keeps the product id, so adding (by variant), "already bought"
+ * and stats work as before; `key` tells the cards apart.
+ */
+export function splitByOption(
+  products: OfferProduct[],
+  picks: OfferPick[],
+  option: string,
+): OfferProduct[] {
+  const name = option.trim().toLowerCase();
+  const isOption = (o: { name: string }) => o.name.toLowerCase() === name;
+  const out: OfferProduct[] = [];
+  for (const p of products) {
+    const pick = picks.find((x) => x.productId === p.id);
+    const values =
+      name && pick?.kind === "GROUP"
+        ? [
+            ...new Set(
+              p.variants
+                .map((v) => v.options?.find(isOption)?.value)
+                .filter((v): v is string => !!v),
+            ),
+          ]
+        : [];
+    if (values.length < 2) {
+      out.push({ ...p, key: p.id });
+      continue;
+    }
+    for (const value of values) {
+      const variants = p.variants
+        .filter((v) =>
+          v.options?.some((o) => isOption(o) && o.value === value),
+        )
+        .map((v) => ({
+          ...v,
+          title: (v.options ?? [])
+            .filter((o) => !isOption(o))
+            .map((o) => o.value)
+            .join(" / "),
+        }));
+      out.push({
+        ...p,
+        key: `${p.id}::${value}`,
+        title: `${p.title} - ${value}`,
+        image: variants.find((v) => v.image)?.image ?? p.image,
+        variants,
+      });
+    }
+  }
+  return out.slice(0, SPLIT_LIMIT);
+}
 
 /**
  * The upsell strategy for a placement (Strategies → Placement): its texts and
@@ -43,22 +112,64 @@ export async function strategyOfferFor(
     ctx.countryCode,
   );
   if (!products.length) return null;
+  const priced: OfferProduct[] = products.map((p) => {
+    const pick = picks.find((x) => x.productId === p.id);
+    // Mix and Match: customers tick several variants and add them together.
+    const mixMatch = pick?.kind === "MIX_MATCH";
+    // Products found only to reach free shipping get no strategy discount.
+    if (pick?.freeShipping) return { ...p, mixMatch, discountPercent: 0 };
+    const rule = resolveDiscount(strategy, p.id, settings);
+    return {
+      ...p,
+      mixMatch,
+      discountPercent:
+        rule.discountType === "PERCENTAGE"
+          ? Math.max(0, Math.min(100, rule.discountValue))
+          : 0,
+    };
+  });
+  // Message variables ({product_name} …) from the first product offered.
+  const first = priced[0];
+  const price = first?.variants[0]?.price;
+  const vars = {
+    product_name: first?.title,
+    product_price:
+      price != null
+        ? (() => {
+            try {
+              return new Intl.NumberFormat("en", {
+                style: "currency",
+                currency: ctx.currencyCode || "USD",
+              }).format(price);
+            } catch {
+              return price.toFixed(2);
+            }
+          })()
+        : "",
+    discount: first?.discountPercent ? `${Math.round(first.discountPercent)}%` : "",
+    first_name: ctx.firstName ?? "",
+  };
+  const texts = {
+    headline: fillVariables(strategy.headline, vars),
+    description: fillVariables(strategy.description, vars),
+    buttonText: fillVariables(strategy.buttonText, vars),
+  };
+  // "Separate offers" applies on the Thank you and Order status pages.
+  const split =
+    (placement === "THANK_YOU" || placement === "ORDER_STATUS") &&
+    !!strategy.splitOption.trim();
   return {
-    strategy,
+    // Texts with their variables filled in.
+    strategy: { ...strategy, ...texts },
     freeShippingGap,
-    products: products.map((p) => {
-      // Products found only to reach free shipping get no strategy discount.
-      if (picks.find((x) => x.productId === p.id)?.freeShipping)
-        return { ...p, discountPercent: 0 };
-      const rule = resolveDiscount(strategy, p.id, settings);
-      return {
-        ...p,
-        discountPercent:
-          rule.discountType === "PERCENTAGE"
-            ? Math.max(0, Math.min(100, rule.discountValue))
-            : 0,
-      };
-    }),
+    // "Products and content": blocks above the products, and how products show.
+    content: parseContent(strategy.content),
+    display: parseDisplay(strategy.display),
+    // Quantity picker: where it starts and what it allows ("Shoppers can change it" = display.quantity).
+    quantity: quantityRange(strategy, parseDisplay(strategy.display).quantity),
+    products: split
+      ? splitByOption(priced, picks, strategy.splitOption)
+      : priced,
   };
 }
 
@@ -107,6 +218,7 @@ export const orderContext = (order: CustomerOrder): PurchaseContext => ({
     ? (order.customerId.split("/").pop() ?? null)
     : null,
   currencyCode: order.currency,
+  firstName: order.shippingAddress?.firstName ?? null,
   recentIds: recentlyViewed(order),
   variantIds: order.lineItems
     .map((l) => l.variantId)
@@ -116,6 +228,10 @@ export const orderContext = (order: CustomerOrder): PurchaseContext => ({
     return q;
   }, {}),
   discountCodes: order.discountCodes,
+  orderTags: order.tags,
+  attributes: order.attributes,
+  subscription: order.lineItems.some((l) => l.subscription),
+  placed: true,
 });
 
 export const strategyOffer = (
@@ -126,9 +242,9 @@ export const strategyOffer = (
 
 /** One VIEW per order and strategy, however often the page reloads. */
 /**
- * Views being written right now, per strategy + order. Several thank-you blocks
- * (thank-you, Complete Your Order, Info Banner) load at the same moment; without
- * this they would all miss the "seen" check and count one order several times.
+ * Views being written right now, per strategy + order. When the thank-you block
+ * loads more than once at the same moment (e.g. placed twice), the loads would
+ * all miss the "seen" check without this and count one order several times.
  */
 const viewsInFlight = new Map<string, Promise<void>>();
 
@@ -169,7 +285,8 @@ async function writeView(
         orderRef,
         orderTotal,
         customerRef,
-        productIds: offer.products.map((p) => p.id).join(","),
+        // One id per product, also when it's split into several offers.
+        productIds: [...new Set(offer.products.map((p) => p.id))].join(","),
       },
     })
     .catch((e) => console.error("strategy view event", e));

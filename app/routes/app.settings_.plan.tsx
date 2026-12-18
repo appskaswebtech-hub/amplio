@@ -21,7 +21,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     const res = await admin.graphql(
       `#graphql
       query PlanVolume($query: String) { ordersCount(query: $query, limit: null) { count } }`,
-      { variables: { query: `created_at:>=${since}` } },
+      { variables: { query: `created_at:>='${since}'` } },
     );
     orders = (await res.json()).data?.ordersCount?.count ?? null;
   } catch (e) {

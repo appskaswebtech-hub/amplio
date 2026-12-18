@@ -1,7 +1,7 @@
 api_version = "2026-10"
 
 [[extensions]]
-name = "Amplio thank-you"
+name = "Amplio Upsell"
 handle = "thank-you-widgets"
 uid = "389967ce-dc1c-dda6-aca8-55e647577f57d44a1c9e"
 type = "ui_extension"

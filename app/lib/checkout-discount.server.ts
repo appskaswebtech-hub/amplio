@@ -23,9 +23,12 @@ export async function checkoutDiscountCode(admin: Admin, offer: Offer): Promise<
       : offer.discountType === "FIXED_AMOUNT" && offer.discountValue > 0
         ? { discountAmount: { amount: offer.discountValue.toFixed(2), appliesOnEachItem: true } }
         : null;
+  // "Combines with" from the strategy. In the key only when changed from the
+  // defaults (shipping only), so codes made before this setting aren't remade.
+  const combine = `${+offer.combineProduct}${+offer.combineOrder}${+offer.combineShipping}`;
   const wanted =
     value && (storeWide || productIds.length)
-      ? `${offer.discountType}|${offer.discountValue}|${storeWide ? "ALL" : [...productIds].sort().join(",")}`
+      ? `${offer.discountType}|${offer.discountValue}|${storeWide ? "ALL" : [...productIds].sort().join(",")}${combine === "001" ? "" : `|C${combine}`}`
       : "";
 
   if (wanted === offer.checkoutDiscountKey && (!wanted || offer.checkoutDiscountCode)) return offer.checkoutDiscountCode;
@@ -63,7 +66,11 @@ export async function checkoutDiscountCode(admin: Admin, offer: Offer): Promise<
           startsAt: new Date().toISOString(),
           context: { all: "ALL" as DiscountBuyerSelection },
           customerGets: { value, items: storeWide ? { all: true } : { products: { productsToAdd: productIds } } },
-          combinesWith: { orderDiscounts: false, productDiscounts: false, shippingDiscounts: true },
+          combinesWith: {
+            productDiscounts: offer.combineProduct,
+            orderDiscounts: offer.combineOrder,
+            shippingDiscounts: offer.combineShipping,
+          },
         },
       },
     },

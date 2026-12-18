@@ -1,11 +1,12 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { authenticate, unauthenticated } from "../shopify.server";
+import { clampQuantity } from "../lib/shared";
 import { getSettings, parseJsonArray, type ShopSettings } from "../models/settings.server";
 import { normalizeShop } from "../lib/shopify-data.server";
 import {
   type Address,
   type CustomerOrder,
-  addToOrder,
+  addLinesToOrder,
   cancelOrder,
   editEligibility,
   loadOrder,
@@ -126,6 +127,9 @@ export const loader = withDebug("ty-edit:loader", async ({ request }: LoaderFunc
             headline: offer.strategy.headline,
             description: offer.strategy.description,
             buttonText: offer.strategy.buttonText,
+            content: offer.content,
+            display: offer.display,
+            quantity: offer.quantity,
             products: offer.products,
           }
         : null,
@@ -214,6 +218,8 @@ export const action = withDebug("ty-edit:action", async ({ request }: ActionFunc
     variantId?: string;
     quantity?: number;
     offerId?: string;
+    /** Mix and Match (strategy offers only): several variants added in one order edit. */
+    items?: Array<{ variantId?: string; quantity?: number }>;
     type?: "add" | "contact" | "address" | "quantity" | "options" | "discount" | "cancel";
     code?: string;
     email?: string;
@@ -312,37 +318,49 @@ export const action = withDebug("ty-edit:action", async ({ request }: ActionFunc
     return fail("Adding products isn't available for your order.", 403);
   }
 
-  const numericVariant =
-    String(body.variantId ?? "")
-      .split("/")
-      .pop() ?? "";
-  if (!/^\d+$/.test(numericVariant)) return fail("Choose a product.");
-  const variantGid = `gid://shopify/ProductVariant/${numericVariant}`;
-  let quantity = Math.min(Math.max(Math.floor(Number(body.quantity) || 1), 1), 10);
+  // One variant, or (strategy offers only) several ticked in a Mix and Match offer.
+  // Mix and Match adds one of each ticked variant; one product follows the strategy's Quantity settings.
+  const mix = !!body.offerId && Array.isArray(body.items) && body.items.length > 0;
+  const wanted = (mix && Array.isArray(body.items)
+    ? body.items
+    : [{ variantId: body.variantId, quantity: body.quantity }]
+  )
+    .slice(0, 10)
+    .map((i) => ({
+      vid: String(i?.variantId ?? "").split("/").pop() ?? "",
+      quantity: Math.min(Math.max(Math.floor(Number(i?.quantity) || 1), 1), 10),
+    }));
+  if (!wanted.length || wanted.some((i) => !/^\d+$/.test(i.vid))) return fail("Choose a product.");
 
-  // From the strategy: check it still applies to this order and offers this variant.
-  let discount: { percent: number; description: string } | undefined;
-  let fromOffer: { id: string; price: number } | null = null;
+  const lines: Array<{ variantId: string; quantity: number; discount?: { percent: number; description: string } }> = [];
+  let fromOffer: { id: string; revenue: number } | null = null;
   if (body.offerId) {
+    // From the strategy: check it still applies to this order and offers these variants.
     const offer = await strategyOffer(shop, found.order, "THANK_YOU");
-    const product =
-      offer?.strategy.id === body.offerId ? offer.products.find((p) => p.variants.some((v) => v.id === numericVariant)) : null;
-    if (!offer || !product) return fail("This offer is no longer available.");
-    if (offer.strategy.maxQuantity) quantity = Math.min(quantity, offer.strategy.maxQuantity);
-    discount = product.discountPercent
-      ? { percent: product.discountPercent, description: offer.strategy.discountCode || offer.strategy.title || "Upsell discount" }
-      : undefined;
-    fromOffer = { id: offer.strategy.id, price: product.variants.find((v) => v.id === numericVariant)!.shopPrice };
-  } else if (!(await canOfferVariant(shop, settings, variantGid))) {
-    return fail("This product can't be added.");
+    if (!offer || offer.strategy.id !== body.offerId) return fail("This offer is no longer available.");
+    fromOffer = { id: offer.strategy.id, revenue: 0 };
+    for (const w of wanted) {
+      const product = offer.products.find((p) => p.variants.some((v) => v.id === w.vid));
+      if (!product) return fail("This offer is no longer available.");
+      const quantity = mix ? 1 : clampQuantity(w.quantity, offer.quantity);
+      const discount = product.discountPercent
+        ? { percent: product.discountPercent, description: offer.strategy.discountCode || offer.strategy.title || "Upsell discount" }
+        : undefined;
+      lines.push({ variantId: `gid://shopify/ProductVariant/${w.vid}`, quantity, discount });
+      const price = product.variants.find((v) => v.id === w.vid)!.shopPrice;
+      fromOffer.revenue += price * quantity * (1 - (discount?.percent ?? 0) / 100);
+    }
+  } else {
+    const variantGid = `gid://shopify/ProductVariant/${wanted[0].vid}`;
+    if (!(await canOfferVariant(shop, settings, variantGid))) return fail("This product can't be added.");
+    lines.push({ variantId: variantGid, quantity: wanted[0].quantity });
   }
 
-  const result = await addToOrder(found.admin, found.order, variantGid, quantity, discount);
+  const result = await addLinesToOrder(found.admin, found.order, lines);
   if (!result.ok) return fail(result.error);
   await logEdit(shop, found.order, "PRODUCT", result.details);
   if (fromOffer) {
-    const revenue = Math.round(fromOffer.price * quantity * (1 - (discount?.percent ?? 0) / 100) * 100) / 100;
-    await recordAccept(shop, fromOffer.id, found.order.id, revenue, found.order.total);
+    await recordAccept(shop, fromOffer.id, found.order.id, Math.round(fromOffer.revenue * 100) / 100, found.order.total);
   }
   return cors(
     Response.json({

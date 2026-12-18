@@ -7,7 +7,7 @@ import { getSettings, updateSettings } from "../models/settings.server";
 import { parseSupportCosts, type EditTypeKey } from "../lib/support-costs";
 import { BigNumber, Card, DashedLabel, KpiCard, formatMoney } from "../components/ui";
 import { DateRangePicker } from "../components/date-range-picker";
-import { inRange, resolveRange } from "../lib/date-range";
+import { chartBuckets, inRange, resolveRange } from "../lib/date-range";
 import { AreaChart, Donut, MultiAreaChart, type Slice } from "../components/charts";
 
 /** Shopify only lets apps read the last 60 days of orders without read_all_orders. */
@@ -15,13 +15,13 @@ const ORDER_PAGES = 8;
 
 type Admin = Awaited<ReturnType<typeof authenticate.admin>>["admin"];
 
-/** Orders per day (UTC) for the range, cached for 10 minutes per shop and range. */
-const orderCache = new Map<string, { at: number; perDay: Record<string, number>; capped: boolean }>();
-async function ordersPerDay(admin: Admin, shop: string, since: Date, until: Date) {
+/** Orders per UTC hour ("2026-12-16T14") for the range, cached for 10 minutes per shop and range. */
+const orderCache = new Map<string, { at: number; perHour: Record<string, number>; capped: boolean }>();
+async function ordersPerHour(admin: Admin, shop: string, since: Date, until: Date) {
   const key = `${shop}:${since.toISOString().slice(0, 10)}:${until.toISOString().slice(0, 10)}`;
   const hit = orderCache.get(key);
   if (hit && Date.now() - hit.at < 600_000) return hit;
-  const perDay: Record<string, number> = {};
+  const perHour: Record<string, number> = {};
   let after: string | null = null;
   let capped = false;
   for (let page = 0; page < ORDER_PAGES; page++) {
@@ -33,21 +33,21 @@ async function ordersPerDay(admin: Admin, shop: string, since: Date, until: Date
           nodes { createdAt }
         }
       }`,
-      { variables: { after, query: `created_at:>=${since.toISOString()} created_at:<${until.toISOString()}` } },
+      { variables: { after, query: `created_at:>='${since.toISOString()}' created_at:<'${until.toISOString()}'` } },
     );
     const data: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: { createdAt: string }[] } | undefined = (
       await res.json()
     ).data?.orders;
     if (!data) break;
     for (const o of data.nodes) {
-      const k = o.createdAt.slice(0, 10);
-      perDay[k] = (perDay[k] ?? 0) + 1;
+      const k = o.createdAt.slice(0, 13);
+      perHour[k] = (perHour[k] ?? 0) + 1;
     }
     if (!data.pageInfo.hasNextPage) break;
     after = data.pageInfo.endCursor;
     if (page === ORDER_PAGES - 1) capped = true;
   }
-  const entry = { at: Date.now(), perDay, capped };
+  const entry = { at: Date.now(), perHour, capped };
   orderCache.set(key, entry);
   return entry;
 }
@@ -91,16 +91,24 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     }),
     admin.graphql(`#graphql
       query AnalyticsShop { shop { currencyCode } }`),
-    ordersPerDay(admin, shop, since, until).catch((e) => {
+    ordersPerHour(admin, shop, since, until).catch((e) => {
       console.error("analytics orders query failed", e);
-      return { perDay: {} as Record<string, number>, capped: false };
+      return { perHour: {} as Record<string, number>, capped: false };
     }),
   ]);
   const shopData = (await shopRes.json()).data?.shop;
 
-  const labels = range.labels;
+  // Chart buckets: every UTC hour ("2026-12-16T14") for ranges up to ~3 months, else days.
+  // Every series below is per bucket, so the charts hover hour by hour.
+  const buckets = chartBuckets(range.labels);
+  const labels = buckets.keys;
   const blank = () => new Map(labels.map((l) => [l, 0]));
-  const day = (d: Date) => d.toISOString().slice(0, 10);
+  const day = buckets.of;
+  const ordersIn = new Map<string, number>();
+  for (const [hour, n] of Object.entries(orders.perHour)) {
+    const b = buckets.of(hour);
+    ordersIn.set(b, (ordersIn.get(b) ?? 0) + n);
+  }
   const round = (n: number) => Math.round(n * 100) / 100;
   const pct = (a: number, b: number) => (b ? Math.min(100, (a / b) * 100) : 0);
 
@@ -182,7 +190,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     }
   }
   const editedOrders = new Set(edits.map((e) => e.orderId)).size;
-  const orderTotal = labels.reduce((n, l) => n + (orders.perDay[l] ?? 0), 0);
+  const orderTotal = labels.reduce((n, l) => n + (ordersIn.get(l) ?? 0), 0);
   const avgUpsell = acceptTotal ? revenueTotal / acceptTotal : 0;
   const series = (f: (l: string) => number) => labels.map((l) => round(f(l)));
 
@@ -212,12 +220,12 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       minutes: series((l) => minutesPerDay.get(l)!),
       perEdit: series((l) => (editedPerDay.get(l)!.size ? revenue.get(l)! / editedPerDay.get(l)!.size : 0)),
       editedOrders: series((l) => editedPerDay.get(l)!.size),
-      conversion: series((l) => pct(accepts.get(l)!, orders.perDay[l] ?? 0)),
+      conversion: series((l) => pct(accepts.get(l)!, ordersIn.get(l) ?? 0)),
       capture: series((l) => pct(accepts.get(l)!, accepts.get(l)! + declines.get(l)!)),
       editToUpsell: series((l) => pct(accepts.get(l)!, editedPerDay.get(l)!.size)),
       upsellVsAov: series((l) => (totalSum.get(l)! ? (upsellSum.get(l)! / totalSum.get(l)!) * 100 : 0)),
       avgUpsell: series((l) => (accepts.get(l)! ? revenue.get(l)! / accepts.get(l)! : 0)),
-      editRate: series((l) => pct(editedPerDay.get(l)!.size, orders.perDay[l] ?? 0)),
+      editRate: series((l) => pct(editedPerDay.get(l)!.size, ordersIn.get(l) ?? 0)),
       supportCost: series((l) => costPerDay.get(l)!),
     },
     topProducts: [...products.entries()]
@@ -346,7 +354,7 @@ function ChartCard({
           data={labels.map((l, i) => ({ label: l, value: data[i] ?? 0 }))}
           format={format}
           axisFormat={axis}
-          label={`${title} per day`}
+          label={`${title} over time`}
           height={200}
           tone={tone}
           peakLabel={false}
@@ -453,7 +461,7 @@ export default function Analytics() {
               series={[{ key: "post", label: "Post Purchase", values: lines.revenue }]}
               format={money}
               axisFormat={moneyAxis}
-              label="Post-purchase upsell revenue per day"
+              label="Post-purchase upsell revenue over time"
             />
           </Card>
 

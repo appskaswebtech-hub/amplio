@@ -9,7 +9,14 @@ import { readdirSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const fromArg = process.argv[2];
-const url = (fromArg || process.env.SHOPIFY_APP_URL || "").replace(/\/+$/, "");
+// `shopify app dev` passes the tunnel URL as HOST (vite.config.ts copies it to
+// SHOPIFY_APP_URL later, after this script has run).
+const url = (
+  fromArg ||
+  process.env.SHOPIFY_APP_URL ||
+  process.env.HOST ||
+  ""
+).replace(/\/+$/, "");
 
 if (!/^https:\/\/[^\s/]+/.test(url)) {
   if (fromArg) {

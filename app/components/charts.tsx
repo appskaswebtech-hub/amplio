@@ -1,4 +1,11 @@
-import { useSyncExternalStore, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { DonutChart, LineChart, SparkLineChart } from "@shopify/polaris-viz";
 import { BRAND, SERIES } from "./theme";
 
@@ -45,6 +52,9 @@ const compact = (n: number) =>
     maximumFractionDigits: 1,
   }).format(n);
 const num = (v: string | number | null) => Number(v ?? 0);
+/** Hourly chart keys look like "2026-12-16T14" (see chartBuckets in lib/date-range). */
+const isHourly = (keys: string[]) =>
+  keys.length > 0 && keys[0].length === 13 && keys[0][10] === "T";
 const date = (v: string | number | null) => shortDate(String(v ?? ""));
 
 const noop = () => () => {};
@@ -106,6 +116,19 @@ export function AreaChart({
   /** Unused with Polaris Viz (the tooltip shows every value). */
   peakLabel?: boolean;
 }) {
+  // Hourly points ("YYYY-MM-DDTHH"): hover by hour, days on the axis.
+  if (isHourly(data.map((p) => p.label)))
+    return (
+      <HourlyAreaChart
+        hours={data.map((p) => p.label)}
+        series={[{ key: "value", label, values: data.map((p) => p.value) }]}
+        format={format}
+        axisFormat={axisFormat}
+        label={label}
+        height={height}
+        showLegend={false}
+      />
+    );
   return (
     <Frame height={height} filled>
       <LineChart
@@ -162,6 +185,17 @@ export function MultiAreaChart({
   axisFormat?: (n: number) => string;
   label: string;
 }) {
+  // Hourly points ("YYYY-MM-DDTHH"): hover by hour, days on the axis.
+  if (isHourly(labels))
+    return (
+      <HourlyAreaChart
+        hours={labels}
+        series={series}
+        format={format}
+        axisFormat={axisFormat}
+        label={label}
+      />
+    );
   return (
     <Frame height={280} filled>
       <LineChart
@@ -181,6 +215,173 @@ export function MultiAreaChart({
         skipLinkText={`Skip ${label}`}
       />
     </Frame>
+  );
+}
+
+/** "2026-12-16T14" → "Dec 16, 14:00" (UTC, like the days). */
+const hourTitle = (v: string | number | null) => {
+  const s = String(v ?? "");
+  const [day, hour = "00"] = s.split("T");
+  return `${shortDate(day)}, ${hour.padStart(2, "0")}:00`;
+};
+
+/** Plot area of a Polaris Viz chart inside `box`: a horizontal grid line spans exactly it (theme: horizontalOverflow off). */
+function usePlotArea(box: RefObject<HTMLDivElement | null>) {
+  const [plot, setPlot] = useState<{ left: number; width: number } | null>(
+    null,
+  );
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    let raf = 0;
+    const measure = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const line = el.querySelector("svg line[x2]");
+        if (!line) return;
+        const a = el.getBoundingClientRect();
+        const b = line.getBoundingClientRect();
+        if (!b.width) return;
+        const next = { left: b.left - a.left, width: b.width };
+        setPlot((p) =>
+          p &&
+          Math.abs(p.left - next.left) < 0.5 &&
+          Math.abs(p.width - next.width) < 0.5
+            ? p
+            : next,
+        );
+      });
+    };
+    const mo = new MutationObserver(measure);
+    mo.observe(el, { childList: true, subtree: true });
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    measure();
+    return () => {
+      mo.disconnect();
+      ro.disconnect();
+      cancelAnimationFrame(raf);
+    };
+  }, [box]);
+  return plot;
+}
+
+/** Fewest pixels between two day labels under the hourly chart. */
+const DAY_LABEL_GAP = 56;
+
+/**
+ * One point per hour (`hours` = "YYYY-MM-DDTHH", 24 per day from 00), so hovering moves
+ * hour by hour ("Dec 16, 14:00"), with only the days on the x-axis. Polaris Viz would
+ * label every Nth hour, so its x-axis is hidden and the day labels are placed here,
+ * under the plot area measured from the chart.
+ */
+export function HourlyAreaChart({
+  hours,
+  series,
+  format,
+  axisFormat = compact,
+  label,
+  height = 280,
+  showLegend = true,
+}: {
+  hours: string[];
+  series: Series[];
+  format: (n: number) => string;
+  axisFormat?: (n: number) => string;
+  label: string;
+  /** Whole chart: plot + day labels (+ legend). */
+  height?: number;
+  showLegend?: boolean;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const plot = usePlotArea(box);
+  const ready = useHydrated();
+  const days = hours.filter((_, i) => i % 24 === 0).map((h) => h.slice(0, 10));
+  const last = Math.max(hours.length - 1, 1);
+  // Every k-th day, so the labels don't touch.
+  const step = plot
+    ? Math.max(1, Math.ceil(DAY_LABEL_GAP / ((24 / last) * plot.width)))
+    : 1;
+  return (
+    <div ref={box} style={{ position: "relative" }}>
+      <Frame height={height - 20 - (showLegend ? 24 : 0)} filled label={label}>
+        <LineChart
+          data={series.map((s, i) => ({
+            name: s.label,
+            // Colour follows the series position, never its rank.
+            color: SERIES[i],
+            data: hours.map((h, i) => ({ key: h, value: s.values[i] ?? 0 })),
+            styleOverride: { line: { hasArea: true } },
+          }))}
+          showLegend={false}
+          xAxisOptions={{ hide: true }}
+          yAxisOptions={{ labelFormatter: (v) => axisFormat(num(v)) }}
+          tooltipOptions={{
+            titleFormatter: hourTitle,
+            valueFormatter: (v) => format(num(v)),
+          }}
+          skipLinkText={`Skip ${label}`}
+        />
+      </Frame>
+      {/* Day labels, under the hour each day starts at. */}
+      <div aria-hidden="true" style={{ position: "relative", height: 20 }}>
+        {plot
+          ? days.map((d, i) =>
+              i % step ? null : (
+                <span
+                  key={d}
+                  style={{
+                    position: "absolute",
+                    top: 4,
+                    left: plot.left + ((24 * i) / last) * plot.width,
+                    transform: "translateX(-50%)",
+                    fontSize: 11,
+                    lineHeight: "16px",
+                    color: "#616161",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {shortDate(d)}
+                </span>
+              ),
+            )
+          : null}
+      </div>
+      {/* Legend, like Polaris Viz's. */}
+      {!showLegend ? null : ready ? (
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "center",
+            gap: 16,
+            paddingTop: 4,
+            fontSize: 12,
+            lineHeight: "20px",
+            color: "#303030",
+          }}
+        >
+          {series.map((s, i) => (
+            <span
+              key={s.key}
+              style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
+            >
+              <span
+                aria-hidden="true"
+                style={{
+                  width: 12,
+                  height: 2,
+                  borderRadius: 1,
+                  background: SERIES[i],
+                }}
+              />
+              {s.label}
+            </span>
+          ))}
+        </div>
+      ) : (
+        <div style={{ height: 24 }} />
+      )}
+    </div>
   );
 }
 

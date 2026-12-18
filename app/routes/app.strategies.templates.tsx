@@ -1,20 +1,30 @@
+import { useEffect, useState } from "react";
 import type {
   ActionFunctionArgs,
   HeadersFunction,
   LoaderFunctionArgs,
 } from "react-router";
-import { redirect, useFetcher } from "react-router";
+import { useFetcher, useLoaderData, useNavigate } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import db from "../db.server";
 import { authenticate } from "../shopify.server";
 import type { Placement } from "../lib/strategies";
+import { shopifyPaymentsOn } from "../lib/shopify-payments.server";
 import { Card } from "../components/ui";
+import {
+  ONE_CLICK_CHOICE,
+  PLACEMENT_CHOICES,
+  PlacementCards,
+  type PlacementChoiceKey,
+} from "../components/placement-cards";
 
 /**
  * Strategies → Create strategy → Templates.
- * "Create custom" starts an empty draft; each template starts a draft with
- * its placements, texts and options already filled in.
+ * "Create custom" asks where the strategy should show (One-click upsell only
+ * with Shopify Payments on), then starts an empty draft with that placement; each template starts a draft with its
+ * placements, texts and options already filled in.
  */
+
 
 type Template = {
   key: string;
@@ -141,15 +151,23 @@ const TEMPLATES: Template[] = [
 ];
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  await authenticate.admin(request);
-  return null;
+  const { admin } = await authenticate.admin(request);
+  // The One-click upsell (post-purchase page) needs Shopify Payments.
+  return { shopifyPayments: await shopifyPaymentsOn(admin) };
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
-  const { session } = await authenticate.admin(request);
+  const { session, admin } = await authenticate.admin(request);
   const fd = await request.formData();
   const template = TEMPLATES.find((t) => t.key === String(fd.get("template")));
   const p = template?.preset;
+  // "Create custom": the placement picked in the "Where should this show?" modal.
+  const start = [...PLACEMENT_CHOICES, ONE_CLICK_CHOICE].find(
+    (o) => o.key === String(fd.get("start")),
+  );
+  // Greyed out without Shopify Payments; checked again here.
+  if (start?.key === ONE_CLICK_CHOICE.key && !(await shopifyPaymentsOn(admin)))
+    return { error: "One-click upsell needs Shopify Payments." };
 
   const offer = await db.offer.create({
     data: {
@@ -160,7 +178,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       productTitle: "",
       status: "DRAFT",
       active: false,
-      placements: JSON.stringify(p?.placements ?? []),
+      placements: JSON.stringify(p?.placements ?? start?.placements ?? []),
       ...(p
         ? {
             headline: p.headline,
@@ -174,17 +192,51 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         : {}),
     },
   });
-  return redirect(`/app/strategies/${offer.id}`);
+  // The page opens the editor itself (after closing its popup).
+  return { id: offer.id };
 };
 
 export default function Templates() {
-  const fetcher = useFetcher();
+  const { shopifyPayments } = useLoaderData<typeof loader>();
+  const fetcher = useFetcher<typeof action>();
+  const navigate = useNavigate();
+  // Draft created: close the "Create strategy" popup, then open the editor.
+  const createdId =
+    fetcher.data && "id" in fetcher.data ? fetcher.data.id : null;
+  useEffect(() => {
+    if (!createdId) return;
+    (
+      document.getElementById("start-modal") as
+        | (HTMLElement & { hideOverlay?: () => void })
+        | null
+    )?.hideOverlay?.();
+    navigate(`/app/strategies/${createdId}`);
+  }, [createdId, navigate]);
+  // "Creating…" until the editor opens.
   const busy =
     fetcher.state !== "idle"
       ? String(fetcher.formData?.get("template") ?? "")
-      : null;
+      : createdId
+        ? "opening"
+        : null;
   const create = (template: string) =>
     fetcher.submit({ template }, { method: "post" });
+  // "Create custom" → which placement the new draft starts with.
+  const [start, setStart] = useState<
+    PlacementChoiceKey | typeof ONE_CLICK_CHOICE.key | null
+  >(null);
+  // One-click upsell first (left), then the Thank you / Order status cards.
+  const startChoices = [
+    {
+      ...ONE_CLICK_CHOICE,
+      tag: shopifyPayments
+        ? { label: "Available", tone: "success" as const }
+        : { label: "Not available", tone: "neutral" as const },
+      disabled: !shopifyPayments,
+      note: "Needs Shopify Payments",
+    },
+    ...PLACEMENT_CHOICES,
+  ];
 
   return (
     <s-page heading="Templates">
@@ -214,9 +266,9 @@ export default function Templates() {
             </s-stack>
             <s-button
               variant="primary"
-              onClick={() => create("")}
-              loading={busy === ""}
-              disabled={busy !== null && busy !== ""}
+              commandFor="start-modal"
+              command="--show"
+              disabled={busy !== null}
             >
               Create custom
             </s-button>
@@ -267,6 +319,41 @@ export default function Templates() {
           </s-stack>
         </Card>
       </s-stack>
+
+      {/* Create custom → where should it show? (one card per choice, pick one) */}
+      <s-modal id="start-modal" heading="Create strategy" size="large">
+        <s-stack gap="base">
+          <PlacementCards
+            question="Where should this strategy show?"
+            choices={startChoices}
+            value={start}
+            onChange={setStart}
+          />
+          {fetcher.data && "error" in fetcher.data ? (
+            <s-text tone="critical">{fetcher.data.error}</s-text>
+          ) : null}
+        </s-stack>
+        <s-button
+          slot="primary-action"
+          variant="primary"
+          disabled={!start || (busy !== null && busy !== "")}
+          loading={busy === ""}
+          onClick={() =>
+            start &&
+            fetcher.submit({ template: "", start }, { method: "post" })
+          }
+        >
+          Continue
+        </s-button>
+        <s-button
+          slot="secondary-actions"
+          icon="arrow-left"
+          commandFor="start-modal"
+          command="--hide"
+        >
+          Back
+        </s-button>
+      </s-modal>
     </s-page>
   );
 }
