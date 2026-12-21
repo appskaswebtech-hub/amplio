@@ -11,6 +11,7 @@ import { authenticate } from "../shopify.server";
 import type { Placement } from "../lib/strategies";
 import { shopifyPaymentsOn } from "../lib/shopify-payments.server";
 import { Card } from "../components/ui";
+import { DIALOG_CSS } from "../components/app-dialog";
 import {
   ONE_CLICK_CHOICE,
   PLACEMENT_CHOICES,
@@ -205,11 +206,8 @@ export default function Templates() {
     fetcher.data && "id" in fetcher.data ? fetcher.data.id : null;
   useEffect(() => {
     if (!createdId) return;
-    (
-      document.getElementById("start-modal") as
-        | (HTMLElement & { hideOverlay?: () => void })
-        | null
-    )?.hideOverlay?.();
+    const dialog = document.getElementById("start-modal");
+    if (dialog instanceof HTMLDialogElement) dialog.close();
     navigate(`/app/strategies/${createdId}`);
   }, [createdId, navigate]);
   // "Creating…" until the editor opens.
@@ -221,6 +219,15 @@ export default function Templates() {
         : null;
   const create = (template: string) =>
     fetcher.submit({ template }, { method: "post" });
+  // The "Create strategy" popup (the app's own <dialog>, like the reference).
+  const openStart = () => {
+    const d = document.getElementById("start-modal");
+    if (d instanceof HTMLDialogElement && !d.open) d.showModal();
+  };
+  const closeStart = () => {
+    const d = document.getElementById("start-modal");
+    if (d instanceof HTMLDialogElement) d.close();
+  };
   // "Create custom" → which placement the new draft starts with.
   const [start, setStart] = useState<
     PlacementChoiceKey | typeof ONE_CLICK_CHOICE.key | null
@@ -243,7 +250,7 @@ export default function Templates() {
       <s-link slot="breadcrumb-actions" href="/app/strategies">
         Strategies
       </s-link>
-      <style>{TPL_CSS}</style>
+      <style>{DIALOG_CSS + TPL_CSS}</style>
 
       <s-stack gap="base">
         <Card padding={16}>
@@ -266,8 +273,7 @@ export default function Templates() {
             </s-stack>
             <s-button
               variant="primary"
-              commandFor="start-modal"
-              command="--show"
+              onClick={openStart}
               disabled={busy !== null}
             >
               Create custom
@@ -320,9 +326,31 @@ export default function Templates() {
         </Card>
       </s-stack>
 
-      {/* Create custom → where should it show? (one card per choice, pick one) */}
-      <s-modal id="start-modal" heading="Create strategy" size="large">
-        <s-stack gap="base">
+      {/* Create custom → where should it show? (one card per choice, pick one).
+          A click on the backdrop closes it; Esc is the keyboard way (built into <dialog>). */}
+      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions */}
+      <dialog
+        id="start-modal"
+        className="ap-dialog st-dialog"
+        aria-labelledby="start-heading"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) e.currentTarget.close();
+        }}
+      >
+        <div className="ap-head">
+          <h2 id="start-heading" className="ap-heading">
+            Create strategy
+          </h2>
+          <button
+            type="button"
+            className="ap-close"
+            aria-label="Close"
+            onClick={closeStart}
+          >
+            <s-icon type="x" />
+          </button>
+        </div>
+        <div className="ap-body">
           <PlacementCards
             question="Where should this strategy show?"
             choices={startChoices}
@@ -330,30 +358,30 @@ export default function Templates() {
             onChange={setStart}
           />
           {fetcher.data && "error" in fetcher.data ? (
-            <s-text tone="critical">{fetcher.data.error}</s-text>
+            <p className="st-error" role="alert">
+              {fetcher.data.error}
+            </p>
           ) : null}
-        </s-stack>
-        <s-button
-          slot="primary-action"
-          variant="primary"
-          disabled={!start || (busy !== null && busy !== "")}
-          loading={busy === ""}
-          onClick={() =>
-            start &&
-            fetcher.submit({ template: "", start }, { method: "post" })
-          }
-        >
-          Continue
-        </s-button>
-        <s-button
-          slot="secondary-actions"
-          icon="arrow-left"
-          commandFor="start-modal"
-          command="--hide"
-        >
-          Back
-        </s-button>
-      </s-modal>
+        </div>
+        <div className="ap-foot">
+          <button type="button" className="ap-btn" onClick={closeStart}>
+            <s-icon type="arrow-left" size="small" />
+            Back
+          </button>
+          <button
+            type="button"
+            className="ap-btn primary"
+            disabled={!start || busy !== null}
+            aria-busy={busy === "" || busy === "opening"}
+            onClick={() =>
+              start &&
+              fetcher.submit({ template: "", start }, { method: "post" })
+            }
+          >
+            {busy === "" || busy === "opening" ? "Creating…" : "Continue"}
+          </button>
+        </div>
+      </dialog>
     </s-page>
   );
 }

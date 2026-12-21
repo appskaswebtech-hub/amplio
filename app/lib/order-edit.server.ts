@@ -255,6 +255,32 @@ export async function updateAddress(admin: Admin, order: CustomerOrder, address:
 }
 
 /**
+ * A content block's answer (Checkbox, Text box, Surveys), saved as one of the
+ * order's Additional details. orderUpdate replaces the whole list, so the
+ * order's other lines are sent along; an empty value removes the line.
+ */
+export async function saveOrderAttribute(admin: Admin, order: CustomerOrder, key: string, value: string) {
+  const others = order.attributes
+    .filter((a) => a.key.trim().toLowerCase() !== key.toLowerCase())
+    .map((a) => ({ key: a.key, value: a.value ?? "" }));
+  const customAttributes = value ? [...others, { key, value }] : others;
+  const res = await admin.graphql(
+    `#graphql
+    mutation ContentBlockAnswer($input: OrderInput!) {
+      orderUpdate(input: $input) {
+        order { id }
+        userErrors { field message }
+      }
+    }`,
+    { variables: { input: { id: order.id, customAttributes } } },
+  );
+  const { data } = await res.json();
+  const err = userError(data?.orderUpdate?.userErrors);
+  if (err) return { ok: false as const, error: err };
+  return { ok: true as const, details: value ? `${key}: ${value}`.slice(0, 300) : `${key}: cleared` };
+}
+
+/**
  * Lowers quantities (or removes items) with the order editing API.
  * Increasing quantities is not offered because it would need extra payment.
  */

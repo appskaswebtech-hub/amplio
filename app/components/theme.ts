@@ -32,6 +32,10 @@ export const AMPLIO_VIZ_THEME: PartialTheme = {
     backgroundColor: "transparent",
     padding: "0",
     borderRadius: "0",
+    // Polaris Viz makes every chart at least 200px tall; ours fill the box
+    // they are given (Frame in charts.tsx), so a shorter chart never spills
+    // over the date labels under it.
+    minHeight: 0,
   },
   grid: { horizontalOverflow: false, color: "#ebebeb" },
   xAxis: { labelColor: "#616161" },

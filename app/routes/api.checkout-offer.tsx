@@ -10,6 +10,7 @@ import {
   strategyOfferFor,
 } from "../lib/strategy-offer.server";
 import { checkoutDiscountCode } from "../lib/checkout-discount.server";
+import { deviceOf } from "../lib/content-blocks.server";
 
 /**
  * Backend for the checkout extension: the upsell block ("Checkout" placement),
@@ -93,6 +94,7 @@ export const action = withDebug(
             : null,
         referenceId: ref,
         customerRef,
+        device: deviceOf(request),
       },
       placement,
     ).catch((e) => {

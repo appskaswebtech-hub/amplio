@@ -33,7 +33,7 @@ api_version = "2027-01"
 
 [access_scopes]
 # Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
-scopes = "read_customers,read_markets,read_orders,read_products,read_shopify_payments_accounts,read_themes,unauthenticated_read_product_listings,write_app_proxy,write_discounts,write_order_edits,write_orders,write_store_credit_account_transactions"
+scopes = "read_checkout_and_accounts_configurations,read_customers,read_files,read_markets,read_orders,read_products,read_shopify_payments_accounts,read_themes,unauthenticated_read_product_listings,write_app_proxy,write_discounts,write_files,write_order_edits,write_orders,write_store_credit_account_transactions"
 
 [auth]
 redirect_urls = [

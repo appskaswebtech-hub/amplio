@@ -14,6 +14,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     db.orderEditLog.deleteMany({ where: { shop } }),
     db.thankYouUpsellEvent.deleteMany({ where: { shop } }),
     db.trackingLookup.deleteMany({ where: { shop } }),
+    db.savedBlock.deleteMany({ where: { shop } }),
     db.shopSettings.deleteMany({ where: { shop } }),
     db.session.deleteMany({ where: { shop } }),
   ]);

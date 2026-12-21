@@ -12,7 +12,9 @@ import {
   updateAddress,
   updateQuantities,
   addLinesToOrder,
+  saveOrderAttribute,
 } from "../lib/order-edit.server";
+import { answerFor, deviceOf } from "../lib/content-blocks.server";
 import { recordAccept, recordView, strategyOffer } from "../lib/strategy-offer.server";
 import { withDebug } from "../lib/debug-log.server";
 
@@ -42,7 +44,7 @@ export const loader = withDebug("order-status:loader", async ({ request }: Loade
   const eligibility = editEligibility(order, settings);
   // Strategies with the "Order Status Page" placement, while the order can still be edited.
   const offer = eligibility.open && !eligibility.locked
-    ? await strategyOffer(shop, order, "ORDER_STATUS").catch((e) => {
+    ? await strategyOffer(shop, order, "ORDER_STATUS", deviceOf(request)).catch((e) => {
         console.error("order status strategy failed", e);
         return null;
       })
@@ -84,7 +86,10 @@ export const loader = withDebug("order-status:loader", async ({ request }: Loade
 export const action = withDebug("order-status:action", async ({ request }: ActionFunctionArgs) => {
   const body = (await request.json().catch(() => ({}))) as {
     orderId?: string;
-    type?: "address" | "quantity" | "cancel" | "add";
+    type?: "address" | "quantity" | "cancel" | "add" | "answer";
+    /** answer: the block's Additional details name and the shopper's answer. */
+    key?: string;
+    value?: string;
     offerId?: string;
     variantId?: string;
     quantity?: number;
@@ -134,6 +139,18 @@ export const action = withDebug("order-status:action", async ({ request }: Actio
     return cors(Response.json({ ok: true }));
   }
 
+  if (body.type === "answer") {
+    // A content block's answer (Checkbox, Text box, Surveys): only for a block of
+    // the strategy offer this order is shown, saved as an Additional details line.
+    const offer = eligibility.locked ? null : await strategyOffer(shop, order, "ORDER_STATUS", deviceOf(request));
+    if (!offer) return fail("This question is no longer available.");
+    const a = answerFor(offer.content, body.key, body.value);
+    if (!a.ok) return fail(a.error);
+    const result = await saveOrderAttribute(admin, order, a.key, a.value);
+    if (!result.ok) return fail(result.error);
+    return cors(Response.json({ ok: true, value: a.value }));
+  }
+
   if (body.type === "add") {
     // Products from the order status strategy, at the strategy's discount:
     // one variant, or several ticked in a Mix and Match offer (one order edit).
@@ -146,7 +163,7 @@ export const action = withDebug("order-status:action", async ({ request }: Actio
         quantity: Math.min(Math.max(Math.floor(Number(i?.quantity) || 1), 1), 10),
       }));
     if (!wanted.length || wanted.some((i) => !/^\d+$/.test(i.vid))) return fail("Choose a product.");
-    const offer = eligibility.locked ? null : await strategyOffer(shop, order, "ORDER_STATUS");
+    const offer = eligibility.locked ? null : await strategyOffer(shop, order, "ORDER_STATUS", deviceOf(request));
     if (!offer || offer.strategy.id !== body.offerId) return fail("This offer is no longer available.");
     const lines = [];
     let revenue = 0;

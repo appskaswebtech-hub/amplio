@@ -196,7 +196,7 @@ model Offer {
   productSelection String @default("FIRST") // FIRST | GRID
   freeShippingPick String @default("ANY") // SELECTED | ANY
   splitOption      String @default("") // Group of Products "Separate offers": option name (e.g. Color) shown as one offer per value; "" = don't split
-  content          String @default("[]") // JSON [{heading,text,image}]: content blocks shown above the products
+  content          String @default("[]") // JSON [{type,...}]: content blocks shown above the products (app/lib/content-blocks.ts)
   display          String @default("{}") // JSON {compareAt,description,quantity}: "How products show" switches
 
   // Checkout placement: Shopify discount code applied when a product is added
@@ -299,6 +299,23 @@ model SplitTest {
   updatedAt  DateTime  @updatedAt
 
   @@index([shop, status])
+}
+
+/// A content block (Strategy editor → Products and content). Strategies link to
+/// it from their `content` ([{ref}]), so editing it updates every strategy that
+/// uses it. `block` is the block's JSON (app/lib/content-blocks.ts).
+model SavedBlock {
+  id        String   @id @default(cuid())
+  shop      String
+  name      String // up to 200 characters; only the merchant sees it
+  type      String   @default("") // TRUST_BADGES, REVIEW, …
+  block     String
+  status    String   @default("ACTIVE") // ACTIVE | DRAFT (drafts don't show to shoppers)
+  devices   String   @default("ALL") // ALL | DESKTOP | MOBILE ("Show on")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+
+  @@index([shop, createdAt])
 }
 
 /// Credentials for a third-party integration (Klaviyo, Clerk.io, carriers…).

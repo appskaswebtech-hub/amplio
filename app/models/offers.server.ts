@@ -98,6 +98,9 @@ export interface PurchaseContext {
   subscription?: boolean; // a line has a selling plan (Subscription in cart filter)
   placed?: boolean; // the order exists, so the customer's order count includes it (First order filter)
   firstName?: string | null; // the customer's first name, for the {first_name} message variable
+  subtotal?: number; // placed order: line items before shipping and taxes, store currency (Rewards bar)
+  shopperCurrency?: string | null; // the currency the shopper pays in, when it isn't currencyCode (Rewards bar)
+  device?: "MOBILE" | "DESKTOP"; // the shopper's device (content blocks' "Show on")
 }
 
 /** A product a strategy can offer. `freeShipping` = found by "Any product" to reach free shipping (no strategy discount). */

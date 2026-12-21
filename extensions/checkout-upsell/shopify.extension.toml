@@ -28,3 +28,6 @@ target = "purchase.checkout.reductions.render-before"
 api_access = true
 # Needed to call the Amplio backend (Partner Dashboard → API access → Allow network access).
 network_access = true
+# Content block "Checkbox" set as required: shoppers can't pay until it's ticked.
+# The merchant allows it in the checkout editor (block settings → Allow to block checkout).
+block_progress = true

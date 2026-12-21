@@ -12,8 +12,10 @@ import {
   loadOrder,
   logEdit,
   recentlyViewed,
+  saveOrderAttribute,
   updateAddress,
 } from "../lib/order-edit.server";
+import { answerFor, deviceOf } from "../lib/content-blocks.server";
 import { canOfferVariant, searchProducts, suggestedProducts } from "../lib/add-to-order.server";
 import { withDebug } from "../lib/debug-log.server";
 import { bestSellerIds, loadUpsellProducts } from "../lib/thank-you-upsell.server";
@@ -30,6 +32,7 @@ import { recordAccept, recordView, strategyOffer, strategyProductIds } from "../
  * GET  ?q=                 → { products } (search)
  * GET  ?preview=1          → { products } (checkout editor: the merchant's picks, no order)
  * POST { orderId, number, variantId, quantity } → adds the item to the order
+ * POST { orderId, number, type: "answer", key, value } → saves a content block's answer on the order
  *
  * The checkout session token doesn't name the order, so the request must also
  * carry the order's confirmation number, which only the buyer sees.
@@ -101,7 +104,7 @@ export const loader = withDebug("ty-edit:loader", async ({ request }: LoaderFunc
         })
       : [],
     sections.includes("upsell-grid") || sections.includes("upsell-list")
-      ? strategyOffer(shop, order, "THANK_YOU").catch((e) => {
+      ? strategyOffer(shop, order, "THANK_YOU", deviceOf(request)).catch((e) => {
           console.error("thank-you strategy failed", e);
           return null;
         })
@@ -220,7 +223,10 @@ export const action = withDebug("ty-edit:action", async ({ request }: ActionFunc
     offerId?: string;
     /** Mix and Match (strategy offers only): several variants added in one order edit. */
     items?: Array<{ variantId?: string; quantity?: number }>;
-    type?: "add" | "contact" | "address" | "quantity" | "options" | "discount" | "cancel";
+    type?: "add" | "contact" | "address" | "quantity" | "options" | "discount" | "cancel" | "answer";
+    /** answer: the block's Additional details name and the shopper's answer. */
+    key?: string;
+    value?: string;
     code?: string;
     email?: string;
     phone?: string;
@@ -313,6 +319,21 @@ export const action = withDebug("ty-edit:action", async ({ request }: ActionFunc
     return cors(Response.json({ ok: true }));
   }
 
+  if (type === "answer") {
+    // A content block's answer (Checkbox, Text box, Surveys): only for a block of
+    // the strategy offer this order is shown, saved as an Additional details line.
+    if (!sections.includes("upsell-grid") && !sections.includes("upsell-list")) {
+      return fail("This question isn't available for your order.", 403);
+    }
+    const offer = await strategyOffer(shop, found.order, "THANK_YOU", deviceOf(request));
+    if (!offer) return fail("This question is no longer available.");
+    const a = answerFor(offer.content, body.key, body.value);
+    if (!a.ok) return fail(a.error);
+    const r = await saveOrderAttribute(found.admin, found.order, a.key, a.value);
+    if (!r.ok) return fail(r.error);
+    return cors(Response.json({ ok: true, value: a.value }));
+  }
+
   // Adding a product: from the grid, the list or a strategy.
   if (!sections.includes("upsell-grid") && !sections.includes("upsell-list")) {
     return fail("Adding products isn't available for your order.", 403);
@@ -336,7 +357,7 @@ export const action = withDebug("ty-edit:action", async ({ request }: ActionFunc
   let fromOffer: { id: string; revenue: number } | null = null;
   if (body.offerId) {
     // From the strategy: check it still applies to this order and offers these variants.
-    const offer = await strategyOffer(shop, found.order, "THANK_YOU");
+    const offer = await strategyOffer(shop, found.order, "THANK_YOU", deviceOf(request));
     if (!offer || offer.strategy.id !== body.offerId) return fail("This offer is no longer available.");
     fromOffer = { id: offer.strategy.id, revenue: 0 };
     for (const w of wanted) {

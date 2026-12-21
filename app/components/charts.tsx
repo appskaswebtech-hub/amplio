@@ -116,12 +116,14 @@ export function AreaChart({
   /** Unused with Polaris Viz (the tooltip shows every value). */
   peakLabel?: boolean;
 }) {
+  const keys = data.map((p) => p.label);
+  const series = [{ key: "value", label, values: data.map((p) => p.value) }];
   // Hourly points ("YYYY-MM-DDTHH"): hover by hour, days on the axis.
-  if (isHourly(data.map((p) => p.label)))
+  if (isHourly(keys))
     return (
       <HourlyAreaChart
-        hours={data.map((p) => p.label)}
-        series={[{ key: "value", label, values: data.map((p) => p.value) }]}
+        hours={keys}
+        series={series}
         format={format}
         axisFormat={axisFormat}
         label={label}
@@ -129,27 +131,20 @@ export function AreaChart({
         showLegend={false}
       />
     );
+  // One point per day. The dates are drawn under the plot: in small cards
+  // Polaris Viz's own date row could land on the line.
   return (
-    <Frame height={height} filled>
-      <LineChart
-        data={[
-          {
-            name: label,
-            color: BRAND.blue,
-            data: data.map((p) => ({ key: p.label, value: p.value })),
-            styleOverride: { line: { hasArea: true } },
-          },
-        ]}
-        showLegend={false}
-        xAxisOptions={{ labelFormatter: date }}
-        yAxisOptions={{ labelFormatter: (v) => axisFormat(num(v)) }}
-        tooltipOptions={{
-          titleFormatter: date,
-          valueFormatter: (v) => format(num(v)),
-        }}
-        skipLinkText={`Skip ${label}`}
-      />
-    </Frame>
+    <OwnAxisAreaChart
+      keys={keys}
+      ticks={keys.map((k, index) => ({ index, text: shortDate(k) }))}
+      titleFormatter={date}
+      series={series}
+      format={format}
+      axisFormat={axisFormat}
+      label={label}
+      height={height}
+      showLegend={false}
+    />
   );
 }
 
@@ -271,9 +266,7 @@ const DAY_LABEL_GAP = 56;
 
 /**
  * One point per hour (`hours` = "YYYY-MM-DDTHH", 24 per day from 00), so hovering moves
- * hour by hour ("Dec 16, 14:00"), with only the days on the x-axis. Polaris Viz would
- * label every Nth hour, so its x-axis is hidden and the day labels are placed here,
- * under the plot area measured from the chart.
+ * hour by hour ("Dec 16, 14:00"), with only the days on the x-axis.
  */
 export function HourlyAreaChart({
   hours,
@@ -293,14 +286,59 @@ export function HourlyAreaChart({
   height?: number;
   showLegend?: boolean;
 }) {
+  return (
+    <OwnAxisAreaChart
+      keys={hours}
+      ticks={hours.flatMap((h, index) =>
+        index % 24 === 0 ? [{ index, text: shortDate(h.slice(0, 10)) }] : [],
+      )}
+      titleFormatter={hourTitle}
+      series={series}
+      format={format}
+      axisFormat={axisFormat}
+      label={label}
+      height={height}
+      showLegend={showLegend}
+    />
+  );
+}
+
+/**
+ * Area chart whose x-axis labels are drawn here, in a row under the plot area
+ * measured from the chart (Polaris Viz's own x-axis is hidden), so they never
+ * touch the line. `ticks` are the points that may get a label; every k-th one
+ * is shown so labels stay DAY_LABEL_GAP apart.
+ */
+function OwnAxisAreaChart({
+  keys,
+  ticks,
+  titleFormatter,
+  series,
+  format,
+  axisFormat = compact,
+  label,
+  height = 280,
+  showLegend = true,
+}: {
+  keys: string[];
+  ticks: { index: number; text: string }[];
+  titleFormatter: (v: string | number | null) => string;
+  series: Series[];
+  format: (n: number) => string;
+  axisFormat?: (n: number) => string;
+  label: string;
+  /** Whole chart: plot + labels (+ legend). */
+  height?: number;
+  showLegend?: boolean;
+}) {
   const box = useRef<HTMLDivElement>(null);
   const plot = usePlotArea(box);
   const ready = useHydrated();
-  const days = hours.filter((_, i) => i % 24 === 0).map((h) => h.slice(0, 10));
-  const last = Math.max(hours.length - 1, 1);
-  // Every k-th day, so the labels don't touch.
+  const last = Math.max(keys.length - 1, 1);
+  // Points between two ticks, then every k-th tick so the labels don't touch.
+  const apart = ticks.length > 1 ? ticks[1].index - ticks[0].index : 1;
   const step = plot
-    ? Math.max(1, Math.ceil(DAY_LABEL_GAP / ((24 / last) * plot.width)))
+    ? Math.max(1, Math.ceil(DAY_LABEL_GAP / ((apart / last) * plot.width)))
     : 1;
   return (
     <div ref={box} style={{ position: "relative" }}>
@@ -310,30 +348,31 @@ export function HourlyAreaChart({
             name: s.label,
             // Colour follows the series position, never its rank.
             color: SERIES[i],
-            data: hours.map((h, i) => ({ key: h, value: s.values[i] ?? 0 })),
+            data: keys.map((k, i) => ({ key: k, value: s.values[i] ?? 0 })),
             styleOverride: { line: { hasArea: true } },
           }))}
           showLegend={false}
           xAxisOptions={{ hide: true }}
           yAxisOptions={{ labelFormatter: (v) => axisFormat(num(v)) }}
           tooltipOptions={{
-            titleFormatter: hourTitle,
+            titleFormatter,
             valueFormatter: (v) => format(num(v)),
           }}
           skipLinkText={`Skip ${label}`}
         />
       </Frame>
-      {/* Day labels, under the hour each day starts at. */}
+      {/* x-axis labels, under the point each one belongs to. */}
       <div aria-hidden="true" style={{ position: "relative", height: 20 }}>
         {plot
-          ? days.map((d, i) =>
-              i % step ? null : (
+          ? ticks.map((t, i) =>
+              // The very last point's label would stick out past the chart.
+              i % step || (t.index === last && ticks.length > 1) ? null : (
                 <span
-                  key={d}
+                  key={t.index}
                   style={{
                     position: "absolute",
                     top: 4,
-                    left: plot.left + ((24 * i) / last) * plot.width,
+                    left: plot.left + (t.index / last) * plot.width,
                     transform: "translateX(-50%)",
                     fontSize: 11,
                     lineHeight: "16px",
@@ -341,7 +380,7 @@ export function HourlyAreaChart({
                     whiteSpace: "nowrap",
                   }}
                 >
-                  {shortDate(d)}
+                  {t.text}
                 </span>
               ),
             )

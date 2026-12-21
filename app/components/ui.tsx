@@ -3,12 +3,13 @@ import { BRAND, TONE_TINT, type TileTone } from "./theme";
 
 /** Small shared building blocks for the admin pages. */
 
-export function formatMoney(amount: number, currency = "USD") {
+/** `exact`: always keep the cents (product prices); otherwise amounts from 1,000 are rounded (totals). */
+export function formatMoney(amount: number, currency = "USD", exact = false) {
   try {
     return new Intl.NumberFormat(undefined, {
       style: "currency",
       currency,
-      maximumFractionDigits: amount >= 1000 ? 0 : 2,
+      maximumFractionDigits: !exact && amount >= 1000 ? 0 : 2,
     }).format(amount);
   } catch {
     return amount.toFixed(2);

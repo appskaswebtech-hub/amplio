@@ -19,6 +19,7 @@ import {
   useActionData,
   useFetcher,
   useLoaderData,
+  useNavigate,
   useNavigation,
   useSubmit,
 } from "react-router";
@@ -54,7 +55,6 @@ import {
 } from "../lib/strategies";
 import {
   parseConditions,
-  parseContent,
   parseDisplay,
   parseMarkets,
   parseModules,
@@ -109,7 +109,21 @@ import {
 } from "../lib/strategy-globals";
 import { parseExcludedProducts, type ExcludedProduct } from "../lib/edit-rules";
 import { formatMoney } from "../components/ui";
+import {
+  BlockTile,
+  BlockView,
+  CONTENT_CSS,
+  ContentBlockDialog,
+  type SavedBlockItem,
+} from "../components/content-blocks-ui";
+import {
+  blockSummary,
+  parseRefs,
+  TEMPLATE_BY_TYPE,
+} from "../lib/content-blocks";
+import { blockLibrary, moveInlineBlocks } from "../lib/content-blocks.server";
 import { DateField } from "../components/date-range-picker";
+import { DIALOG_CSS } from "../components/app-dialog";
 
 /* ------------------------------------------------------------------ form */
 
@@ -124,8 +138,8 @@ interface StrategyForm {
   modules: OfferModule[];
   /** Modules whose products are picked for each order. */
   rules: OfferRule[];
-  /** Text / image blocks shown above the products. */
-  content: ContentBlock[];
+  /** Saved blocks shown above the products (their ids, in order). */
+  content: string[];
   /** "How products show" switches. */
   display: Display;
   headline: string;
@@ -566,8 +580,8 @@ type FilterIcon =
   | "product-add"
   | "collection"
   | "hashtag"
-  | "text-font"
-  | "list-bulleted"
+  | "text"
+  | "catalog-product"
   | "order-first"
   | "person-segment"
   | "receipt-dollar"
@@ -593,9 +607,9 @@ const FILTER_KINDS: {
   { key: "NOT_COLLECTION", tab: "Products", label: "Products not in collection", text: "No items from your collections", icon: "collection", not: true },
   { key: "ORDER_TAGS", tab: "Products", label: "Product tags", text: "Any item with your tags", icon: "hashtag" },
   { key: "NO_TAGS", tab: "Products", label: "Product tags not in cart", text: "No item with your tags", icon: "hashtag", not: true },
-  { key: "TITLE_CONTAINS", tab: "Products", label: "Product title contains", text: "Any item title with your word", icon: "text-font" },
-  { key: "TYPE", tab: "Products", label: "Product type in cart", text: "Any item of your types", icon: "list-bulleted" },
-  { key: "NOT_TYPE", tab: "Products", label: "Product type not in cart", text: "No items of your types", icon: "list-bulleted", not: true },
+  { key: "TITLE_CONTAINS", tab: "Products", label: "Product title contains", text: "Any item title with your word", icon: "text" },
+  { key: "TYPE", tab: "Products", label: "Product type in cart", text: "Any item of your types", icon: "catalog-product" },
+  { key: "NOT_TYPE", tab: "Products", label: "Product type not in cart", text: "No items of your types", icon: "catalog-product", not: true },
   { key: "PRODUCT_QTY", tab: "Products", label: "Product quantity", text: "How many of one product", icon: "product-add", hidden: true },
   { key: "FIRST_ORDER", tab: "Customer", label: "First order", text: "Customer's first order with you", icon: "order-first" },
   { key: "CUSTOMER_TAGS", tab: "Customer", label: "Customer tags", text: "Any or all of your tags", icon: "hashtag" },
@@ -1812,35 +1826,53 @@ function ConditionFields({
   );
 }
 
-/** "Add source" modal (like the reference): section headings, rounded lists, rows with an icon tile and a chevron. */
+/** Products and content → "Use it", "Products", "Source", "Content block": grey pills (like the
+ * reference) that get clearly darker on hover. */
+const PC_BTN_CSS = `
+.pc-btn{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:4px;height:28px;padding:0 12px;border-radius:999px;background:#e3e3e3;box-shadow:none;font-family:inherit;font-size:12px;line-height:16px;font-weight:650;color:#303030;white-space:nowrap;cursor:pointer}
+.pc-btn:hover{background:#d4d4d4}
+.pc-btn:active{background:#c9c9c9}
+.pc-btn:focus-visible{outline:2px solid #005bd3;outline-offset:1px}
+.pc-btn:disabled{background:#f1f1f1;color:#b5b5b5;cursor:default}
+`;
+
+/** "Add source" popup (like the reference): section headings, rounded lists with inset dividers,
+ * rows with a 40px icon tile and a chevron. Uses DIALOG_CSS for the box. */
 const SRC_CSS = `
-.src-head{display:flex;align-items:center;gap:8px;font-size:14px;line-height:20px;font-weight:650;color:#303030}
-.src-list{border:1px solid #e3e3e3;border-radius:12px;overflow:hidden}
-.src-row{all:unset;box-sizing:border-box;width:100%;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 14px;border-bottom:1px solid #ebebeb;cursor:pointer;font-size:13px;line-height:20px;color:#303030}
+.src-body{padding:22px 20px 16px}
+.src-section + .src-section{margin-top:18px}
+.src-back{margin-bottom:12px}
+.src-head{display:flex;align-items:center;gap:8px;margin-bottom:16px;font-size:15px;line-height:24px;font-weight:550;color:#303030}
+.src-list{border:1px solid #ebebeb;border-radius:16px;overflow:hidden}
+.src-row{all:unset;position:relative;box-sizing:border-box;width:100%;display:grid;grid-template-columns:auto minmax(0,1fr) auto;column-gap:16px;align-items:center;padding:12.5px 14px;cursor:pointer;font-family:inherit;font-size:13px;line-height:20px;color:#303030}
+.src-row + .src-row::before{content:"";position:absolute;top:0;left:14px;right:14px;border-top:1px solid #ebebeb}
 .src-row.plain{grid-template-columns:minmax(0,1fr) auto}
-.src-row:last-child{border-bottom:0}
 .src-row:hover:not([aria-disabled="true"]){background:#f7f7f7}
 .src-row:focus-visible{outline:2px solid #005bd3;outline-offset:-2px}
 .src-row[aria-disabled="true"]{cursor:default;color:#8a8a8a}
 .src-title,.src-text,.src-warn{display:block}
-.src-title{font-weight:650}
+.src-title{font-weight:550}
 .src-badge{display:inline-block;margin-left:6px;padding:0 6px;border-radius:6px;background:#cdfee1;color:#0c5132;font-size:11px;line-height:18px;font-weight:550;vertical-align:1px}
 .src-text{color:#616161}
 .src-warn{color:#b28400;font-size:12px;line-height:16px;margin-top:2px}
 `;
 
-/** "Add filter" modal (like the reference): pill tabs, grouped rows with an icon tile; a row click adds the filter. */
+
+/** "Add filter" popup (like the reference): pill tabs over a full-width divider, then an
+ * edge-to-edge list of grouped rows with an icon tile. Uses DIALOG_CSS for the box. */
 const FILTER_CSS = `
-.af-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.af-tab{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 10px;border-radius:8px;font-size:13px;line-height:20px;font-weight:550;color:#303030;cursor:pointer}
+.af-bar{flex:none;display:flex;align-items:center;gap:2px;flex-wrap:wrap;padding:12px 14px 11px 16px;border-bottom:1px solid #e3e3e3}
+.af-tab{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 12px;border-radius:10px;font-family:inherit;font-size:12px;line-height:16px;font-weight:500;color:#303030;cursor:pointer}
+.af-tab-ic{padding-left:6px}
 .af-tab:hover{background:#f1f1f1}
 .af-tab[aria-selected="true"]{background:#ebebeb}
 .af-tab:focus-visible,.af-find:focus-visible{outline:2px solid #005bd3;outline-offset:1px}
 .af-find{all:unset;box-sizing:border-box;margin-left:auto;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;cursor:pointer;background:#f1f1f1}
-.af-find[aria-pressed="true"]{background:#e3e3e3}
-.af-list{border:1px solid #e3e3e3;border-radius:8px;max-height:400px;overflow:auto}
-.af-group{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:6px;padding:6px 16px;background:#f7f7f7;border-bottom:1px solid #e3e3e3;font-size:12px;line-height:16px;font-weight:600;color:#616161}
-.af-row{all:unset;box-sizing:border-box;width:100%;display:grid;grid-template-columns:28px minmax(0,1fr);gap:12px;align-items:center;padding:8px 16px;border-bottom:1px solid #ebebeb;cursor:pointer;font-size:13px;line-height:20px;color:#303030}
+.af-find:hover,.af-find[aria-pressed="true"]{background:#e3e3e3}
+.af-search{flex:none;padding:10px 12px;border-bottom:1px solid #e3e3e3}
+.af-list{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain}
+.af-group{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:6px;padding:6px 14px;background:#f7f7f7;border-bottom:1px solid #e3e3e3;font-size:12px;line-height:16px;font-weight:600;color:#616161}
+.af-row{all:unset;box-sizing:border-box;width:100%;display:grid;grid-template-columns:28px minmax(0,1fr);gap:12px;align-items:center;padding:6px 16px;border-bottom:1px solid #ebebeb;cursor:pointer;font-family:inherit;font-size:13px;line-height:19.5px;color:#303030}
 .af-list > div:last-child .af-row:last-child{border-bottom:0}
 .af-row:hover{background:#f7f7f7}
 .af-row:focus-visible{outline:2px solid #005bd3;outline-offset:-2px}
@@ -1875,22 +1907,38 @@ const MARKET_CSS = `
 .mk-empty{padding:16px 12px;color:#616161;font-size:13px}
 `;
 
-/** "Select products" (the app's own picker, like the reference): chip row, thumbnails, prices. Uses MARKET_CSS for the list. */
+/** "Select products" (the app's own picker, like the reference): search + Filter, chip row, a rounded
+ * list with thumbnails and prices, count, then Cancel / Select. Uses DIALOG_CSS for the box and MARKET_CSS for the list. */
 const PICKER_CSS = `
-.pk-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.pk-chip{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;height:24px;padding:0 8px;border-radius:8px;background:#f1f1f1;font-size:12px;line-height:16px;font-weight:550;color:#616161;cursor:pointer}
+.pk-dialog{height:min(600px,calc(100vh - 32px))}
+.pk-body{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;padding:4px 20px 0}
+.pk-top{flex:none;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
+.pk-search{box-sizing:border-box;height:30px;display:flex;align-items:center;gap:4px;padding:0 10px 0 8px;border:1px solid #cccccc;border-radius:12px;background:#fff;cursor:text}
+.pk-search:focus-within{border-color:#303030;outline:2px solid #005bd3;outline-offset:1px}
+.pk-search input{all:unset;flex:1;min-width:0;font-family:inherit;font-size:13px;line-height:20px;color:#303030}
+.pk-search input::placeholder{color:#616161;opacity:1}
+.pk-filter{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:2px;height:28px;padding:0 12px 0 6px;border-radius:10px;background:#e3e3e3;font-family:inherit;font-size:12px;line-height:16px;font-weight:550;color:#303030;cursor:pointer}
+.pk-filter:hover,.pk-filter[aria-pressed="true"]{background:#d4d4d4}
+.pk-filters{flex:none;margin-top:12px}
+.pk-bar{flex:none;display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:12px}
+.pk-chip{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:8px;background:#f1f1f1;font-family:inherit;font-size:12px;line-height:16px;font-weight:550;color:#303030;cursor:pointer}
 .pk-chip:hover{background:#e3e3e3}
-.pk-chip[aria-pressed="true"]{background:#e3e3e3;color:#303030}
-.pk-sep{width:1px;height:16px;background:#e3e3e3;margin:0 2px}
-.pk-tag{display:inline-flex;align-items:center;gap:2px;height:24px;padding:0 2px 0 8px;box-sizing:border-box;border:1px solid #c9c9c9;border-radius:8px;font-size:12px;line-height:16px;font-weight:550;color:#303030}
-.pk-x{all:unset;box-sizing:border-box;width:18px;height:18px;display:grid;place-items:center;border-radius:4px;cursor:pointer}
-.pk-x:hover{background:#f1f1f1}
-.pk-chip:focus-visible,.pk-x:focus-visible{outline:2px solid #005bd3;outline-offset:1px}
-.pk-thumb{flex:none;width:36px;height:36px;box-sizing:border-box;border:1px solid #e3e3e3;border-radius:8px;overflow:hidden;background:#f7f7f7;display:grid;place-items:center}
-.pk-thumb img{width:100%;height:100%;object-fit:cover}
+.pk-chip:disabled{background:#f7f7f7;color:#b5b5b5;cursor:default}
+.pk-sep{width:1px;height:20px;background:#e3e3e3;margin:0 4px}
+.pk-tag{display:inline-flex;align-items:center;gap:2px;height:20px;padding:0 4px 0 8px;box-sizing:border-box;border-radius:8px;background:#f1f1f1;font-size:12px;line-height:16px;font-weight:550;color:#303030}
+.pk-x{all:unset;box-sizing:border-box;width:16px;height:16px;display:grid;place-items:center;border-radius:4px;cursor:pointer}
+.pk-x:hover{background:#e3e3e3}
+.pk-chip:focus-visible,.pk-x:focus-visible,.pk-filter:focus-visible{outline:2px solid #005bd3;outline-offset:1px}
+.pk-list{flex:0 1 auto;min-height:0;max-height:none;margin-top:14px;overscroll-behavior:contain}
+.pk-list .mk-all{gap:12px}
+.pk-list .mk-row{gap:12px;padding:8px 16px 8px 12px}
+.pk-list .mk-box{margin-right:2px;border-radius:5px}
+.pk-list [aria-checked="false"]>.mk-box{border-color:#b5b5b5}
+.pk-thumb{flex:none;width:40px;height:40px;box-sizing:border-box;border:1px solid #e3e3e3;border-radius:8px;overflow:hidden;background:#fff;display:grid;place-items:center}
+.pk-thumb img{width:100%;height:100%;object-fit:contain}
 .pk-main{flex:1;min-width:0}
 .pk-title{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pk-sub{display:block;font-size:12px;line-height:16px;color:#616161}
+.pk-sub{display:block;margin-top:2px;font-size:13px;line-height:20px;color:#616161}
 .pk-out{color:#8e1f0b}
 .pk-price{flex:none;padding-left:12px;white-space:nowrap;text-align:right}
 .pk-list .mk-row:last-child{border-bottom:1px solid #ebebeb}
@@ -1898,7 +1946,8 @@ const PICKER_CSS = `
 .pk-vt{all:unset;display:inline-flex;align-items:center;gap:2px;border-radius:4px;cursor:pointer}
 .pk-vt:hover{text-decoration:underline}
 .pk-vt:focus-visible{outline:2px solid #005bd3;outline-offset:1px}
-.pk-vrow{padding-left:46px;background:#fafafa}
+.pk-list .pk-vrow{padding-left:54px;background:#fafafa}
+.pk-count{flex:none;margin-top:12px;font-size:13px;line-height:20px;color:#616161}
 `;
 
 /** The store's active Shopify Markets: name, currency and countries. Empty if Markets can't be read. */
@@ -2169,9 +2218,23 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
     where: { shop, variantId: offer.id, status: { in: ["DRAFT", "RUNNING"] } },
     select: { id: true, name: true, status: true },
   });
+  // Content blocks are shared saved blocks the strategy links ({ ref }); ones
+  // stored in the strategy itself (saved before) move to the library first.
+  const contentJson = await moveInlineBlocks(shop, offer.id, offer.content);
+  const savedBlocks: SavedBlockItem[] = (await blockLibrary(shop, 200)).map(
+    (b) => ({
+      id: b.id,
+      name: b.name,
+      block: b.block,
+      status: b.status,
+      usedBy: b.usedBy.length,
+    }),
+  );
+  const known = new Set(savedBlocks.map((b) => b.id));
 
   return {
     splitTest,
+    savedBlocks,
     connected,
     productOptions,
     variantTitles,
@@ -2210,7 +2273,7 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
       conditions,
       modules,
       rules: parseRules(offer.modules),
-      content: parseContent(offer.content),
+      content: parseRefs(contentJson).filter((id) => known.has(id)),
       display: parseDisplay(offer.display),
       headline: offer.headline,
       description: offer.description,
@@ -2373,6 +2436,14 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
     return { ok: true, collectionModules };
   }
 
+  if (intent === "deleteSavedBlock") {
+    // Strategies that link it skip it from now on (and drop it when next saved).
+    await db.savedBlock.deleteMany({
+      where: { id: String(fd.get("id") ?? ""), shop },
+    });
+    return { ok: true, intent, message: "Block deleted" };
+  }
+
   if (intent === "delete") {
     await endTestsFor(shop, [String(params.id)]);
     await db.offer.deleteMany({ where: { id: params.id, shop } });
@@ -2455,6 +2526,22 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
     errors.push("Discount can't be more than 100%");
   if (errors.length) return { ok: false, message: errors[0], errors };
 
+  // Content blocks: links to this shop's saved blocks, in order.
+  const wantedBlocks = [
+    ...new Set((Array.isArray(f.content) ? f.content : []).map(String)),
+  ].slice(0, MAX_CONTENT_BLOCKS);
+  const ownBlocks = new Set(
+    (
+      await db.savedBlock.findMany({
+        where: { shop, id: { in: wantedBlocks } },
+        select: { id: true },
+      })
+    ).map((b) => b.id),
+  );
+  const contentRefs = wantedBlocks
+    .filter((id) => ownBlocks.has(id))
+    .map((ref) => ({ ref }));
+
   const first = modules[0];
   await db.offer.updateMany({
     where: { id: params.id, shop },
@@ -2467,7 +2554,7 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
       placements: JSON.stringify(placements),
       conditions: JSON.stringify(conditions),
       modules: JSON.stringify([...modules, ...rules]),
-      content: JSON.stringify(parseContent(JSON.stringify(f.content ?? []))),
+      content: JSON.stringify(contentRefs),
       display: JSON.stringify(parseDisplay(JSON.stringify(f.display ?? {}))),
       // First module mirrors into the old single-product fields.
       productId: first?.productId ?? "",
@@ -3230,8 +3317,42 @@ function SourceQuantityRow({
   );
 }
 
+/** Sparkles (the reference's "Automatic" icon; s-icon has no such glyph). */
+function SparkleIcon() {
+  return (
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 20 20"
+      fill="none"
+      aria-hidden="true"
+      style={{ flex: "none" }}
+    >
+      <path
+        d="M12.5 6.25c.38 2.47 1.78 3.87 4.25 4.25-2.47.38-3.87 1.78-4.25 4.25-.38-2.47-1.78-3.87-4.25-4.25 2.47-.38 3.87-1.78 4.25-4.25Z"
+        stroke="#303030"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M5.75 3c.19 1.08.67 1.56 1.75 1.75-1.08.19-1.56.67-1.75 1.75C5.56 5.42 5.08 4.94 4 4.75 5.08 4.56 5.56 4.08 5.75 3Z"
+        fill="#303030"
+      />
+      <circle cx="3.75" cy="8.75" r="1" fill="#303030" />
+    </svg>
+  );
+}
+
 /** Icon tile for sources (like the reference); automatic sources get a ✦ badge. Inline styles: also used inside modals. */
-function SourceTile({ icon, auto = false }: { icon: SourceIcon; auto?: boolean }) {
+function SourceTile({
+  icon,
+  auto = false,
+  size = 36,
+}: {
+  icon: SourceIcon;
+  auto?: boolean;
+  size?: number;
+}) {
   return (
     <span
       aria-hidden="true"
@@ -3239,8 +3360,8 @@ function SourceTile({ icon, auto = false }: { icon: SourceIcon; auto?: boolean }
         position: "relative",
         display: "grid",
         placeItems: "center",
-        width: 36,
-        height: 36,
+        width: size,
+        height: size,
         border: "1px solid #e3e3e3",
         borderRadius: 10,
         background: "#fff",
@@ -3485,6 +3606,7 @@ function BagSketch() {
 
 function Preview({
   f,
+  blocks: contentBlocks,
   currency,
   tab,
   setTab,
@@ -3493,6 +3615,8 @@ function Preview({
   variantTitles,
 }: {
   f: StrategyForm;
+  /** The strategy's content blocks that shoppers see (Active ones, in order). */
+  blocks: ContentBlock[];
   currency: string;
   tab: PreviewTab;
   setTab: (t: PreviewTab) => void;
@@ -3614,25 +3738,14 @@ function Preview({
     </s-box>
   );
 
-  // Content blocks ("Products and content"), shown above the products.
-  const blocks = f.content.length ? (
-    <s-stack gap="small">
-      {f.content.map((b, i) => (
-        <s-stack key={i} gap="small-200">
-          {b.image ? (
-            <s-image
-              src={b.image}
-              alt=""
-              aspectRatio="16/9"
-              objectFit="cover"
-              borderRadius="base"
-            />
-          ) : null}
-          {b.heading ? <s-text type="strong">{b.heading}</s-text> : null}
-          {b.text ? <s-text color="subdued">{b.text}</s-text> : null}
-        </s-stack>
+  // Content blocks ("Products and content"), shown above the products as checkout draws them.
+  // (The One-click page doesn't show them.)
+  const blocks = contentBlocks.length ? (
+    <div className="pv-blocks">
+      {contentBlocks.map((b, i) => (
+        <BlockView key={`${b.type}-${i}`} b={b} currency={currency} demo />
       ))}
-    </s-stack>
+    </div>
   ) : null;
 
   const sampleNote = sample ? (
@@ -3761,7 +3874,6 @@ function Preview({
             Offer expires in: <b>{clock(timerLeft)}</b>
           </div>
         ) : null}
-        {blocks}
         {items.length
           ? items.map((m) => {
               const priced = !m.note && m.price > 0;
@@ -3988,16 +4100,23 @@ export default function StrategyEditor() {
   const dirty = value !== JSON.stringify(d.form);
 
   const money = (n: number) => formatMoney(n, d.currency);
-  const open = (id: string) =>
-    (
-      document.getElementById(id) as
-        (HTMLElement & { showOverlay?: () => void }) | null
-    )?.showOverlay?.();
-  const close = (id: string) =>
-    (
-      document.getElementById(id) as
-        (HTMLElement & { hideOverlay?: () => void }) | null
-    )?.hideOverlay?.();
+  // Shopify's modals (s-modal) and the app's own <dialog>s (Select products, Add filter).
+  const open = (id: string) => {
+    const el = document.getElementById(id);
+    if (el instanceof HTMLDialogElement) {
+      if (!el.open) el.showModal();
+      // Each opening starts at the top, with the cursor in its search field (if any).
+      el.querySelectorAll<HTMLElement>(".ap-body").forEach((b) => (b.scrollTop = 0));
+      el.querySelector<HTMLElement>("[data-autofocus]")?.focus();
+    } else
+      (el as (HTMLElement & { showOverlay?: () => void }) | null)?.showOverlay?.();
+  };
+  const close = (id: string) => {
+    const el = document.getElementById(id);
+    if (el instanceof HTMLDialogElement) el.close();
+    else
+      (el as (HTMLElement & { hideOverlay?: () => void }) | null)?.hideOverlay?.();
+  };
   const ready = f.placements.length > 0;
   // One-click Free Shipping, Checkout Offers and One-click upsell strategies stay on
   // their placement (set when created), so they don't get the Placement card.
@@ -4703,36 +4822,67 @@ export default function StrategyEditor() {
     f.display.quantity,
   ].filter(Boolean).length;
   const howSummary = howOn ? `${howOn} on` : "All off";
-  // Content block being added (index null) or edited.
-  const [contentDraft, setContentDraft] = useState<ContentBlock>({
-    heading: "",
-    text: "",
-    image: "",
+  // Content blocks: the strategy links shared saved blocks (by id, in order).
+  const blocksById = new Map(d.savedBlocks.map((b) => [b.id, b]));
+  const contentBlocks = f.content.flatMap((id) => {
+    const b = blocksById.get(id);
+    return b ? [b] : [];
   });
-  const [contentIndex, setContentIndex] = useState<number | null>(null);
+  // "Add content block" popup: a new nonce starts it over.
+  const [contentNonce, setContentNonce] = useState(0);
+  const navigate = useNavigate();
+  // A block page asked for while the strategy has unsaved changes: save them, then go.
+  const [pendingPage, setPendingPage] = useState<string | null>(null);
+  const sawSubmit = useRef(false);
+  useEffect(() => {
+    if (!pendingPage) return;
+    if (navigation.state !== "idle") {
+      sawSubmit.current = true;
+      return;
+    }
+    if (!sawSubmit.current) return;
+    sawSubmit.current = false;
+    const go = pendingPage;
+    setPendingPage(null);
+    if (result?.ok) navigate(go);
+  }, [navigation.state, pendingPage, result, navigate]);
+  const openBlockPage = (url: string) => {
+    close("content-modal");
+    if (!dirty) {
+      navigate(url);
+      return;
+    }
+    sawSubmit.current = false;
+    setPendingPage(url);
+    formRef.current?.requestSubmit();
+  };
+  // Add: the popup (templates and saved blocks). Edit: the block's own page.
   const editContent = (i: number | null) => {
-    setContentIndex(i);
-    setContentDraft(
-      i === null ? { heading: "", text: "", image: "" } : { ...f.content[i] },
-    );
+    const b = i === null ? undefined : blocksById.get(f.content[i]);
+    if (b) {
+      openBlockPage(`/app/blocks/${b.id}?strategy=${d.id}`);
+      return;
+    }
+    setContentNonce((n) => n + 1);
     open("content-modal");
   };
-  const contentImageOk =
-    !contentDraft.image.trim() ||
-    /^https:\/\/\S+$/.test(contentDraft.image.trim());
-  const saveContent = () => {
-    const block: ContentBlock = {
-      heading: contentDraft.heading.trim(),
-      text: contentDraft.text.trim(),
-      image: contentDraft.image.trim(),
-    };
-    set(
-      "content",
-      contentIndex === null
-        ? [...f.content, block].slice(0, MAX_CONTENT_BLOCKS)
-        : f.content.map((b, j) => (j === contentIndex ? block : b)),
-    );
+  // Saved blocks are deleted on their own (shared by every strategy that uses them).
+  const blockFetcher = useFetcher<typeof action>();
+  const linkBlock = (id: string) => {
+    if (!f.content.includes(id))
+      set("content", [...f.content, id].slice(0, MAX_CONTENT_BLOCKS));
     close("content-modal");
+  };
+  useEffect(() => {
+    const r = blockFetcher.data;
+    if (r?.message) shopify.toast.show(r.message, { isError: !r.ok });
+  }, [blockFetcher.data, shopify]);
+  const moveContent = (i: number, d: number) => {
+    const j = i + d;
+    if (j < 0 || j >= f.content.length) return;
+    const next = [...f.content];
+    [next[i], next[j]] = [next[j], next[i]];
+    set("content", next);
   };
   // Collection / Keyword Search dialogs: the source being added or edited.
   const [sourceDraft, setSourceDraft] = useState<SourceDraft | null>(null);
@@ -5606,6 +5756,7 @@ export default function StrategyEditor() {
                         tipId="offer-tip"
                         tip="The first product that isn't already in the order is offered first. Drag products to reorder."
                       >
+                        <style>{PC_BTN_CSS}</style>
                         <s-stack gap="base">
                           {!f.rules.some((r) => r.rule === "RELATED") ? (
                             <s-box
@@ -5634,86 +5785,116 @@ export default function StrategyEditor() {
                                     Similar items, from Search &amp; Discovery
                                   </s-text>
                                 </s-stack>
-                                <s-button
+                                <button
+                                  type="button"
+                                  className="pc-btn"
                                   onClick={() => openRelatedSource("RELATED")}
                                 >
                                   Use it
-                                </s-button>
+                                </button>
                               </s-grid>
                             </s-box>
                           ) : null}
                           <s-stack direction="inline" gap="small-200">
-                            <s-button
-                              icon="product"
+                            <button
+                              type="button"
+                              className="pc-btn"
                               onClick={startGroup}
                             >
+                              <s-icon type="product" size="small" />
                               Products
-                            </s-button>
-                            <s-button
-                              icon="layout-section"
+                            </button>
+                            <button
+                              type="button"
+                              className="pc-btn"
                               onClick={() => {
                                 setSourceView("MAIN");
                                 open("source-modal");
                               }}
                             >
+                              <s-icon type="layout-section" size="small" />
                               Source
-                            </s-button>
-                            <s-button
-                              icon="layout-block"
+                            </button>
+                            <button
+                              type="button"
+                              className="pc-btn"
                               disabled={f.content.length >= MAX_CONTENT_BLOCKS}
                               onClick={() => editContent(null)}
                             >
+                              <s-icon type="layout-block" size="small" />
                               Content block
-                            </s-button>
+                            </button>
                           </s-stack>
-                          {f.content.map((b, i) => (
-                            <s-box
-                              key={`content-${i}`}
-                              border="base"
-                              borderRadius="base"
-                              padding="small"
-                            >
-                              <s-grid
-                                gridTemplateColumns="auto minmax(0, 1fr) auto auto"
-                                gap="small"
-                                alignItems="center"
+                          {f.content.map((id, i) => {
+                            const saved = blocksById.get(id);
+                            if (!saved) return null;
+                            const b = saved.block;
+                            const title = saved.name || TEMPLATE_BY_TYPE[b.type].title;
+                            return (
+                              <s-box
+                                key={`content-${i}`}
+                                border="base"
+                                borderRadius="base"
+                                padding="small"
                               >
-                                {b.image ? (
-                                  <s-thumbnail src={b.image} alt="" size="small" />
-                                ) : (
-                                  <s-icon type="layout-block" />
-                                )}
-                                <s-stack gap="none">
-                                  <s-text type="strong">
-                                    {b.heading || "Content block"}
-                                  </s-text>
-                                  <s-text color="subdued">
-                                    {b.text
-                                      ? b.text.length > 80
-                                        ? `${b.text.slice(0, 80)}…`
-                                        : b.text
-                                      : b.image
-                                        ? "Image"
+                                <s-grid
+                                  gridTemplateColumns="auto minmax(0, 1fr) auto auto auto auto"
+                                  gap="small"
+                                  alignItems="center"
+                                >
+                                  <BlockTile type={b.type} />
+                                  <s-stack gap="none">
+                                    <s-stack
+                                      direction="inline"
+                                      gap="small-200"
+                                      alignItems="center"
+                                    >
+                                      <s-text type="strong">{title}</s-text>
+                                      {saved.status === "DRAFT" ? (
+                                        <s-badge>Draft</s-badge>
+                                      ) : null}
+                                    </s-stack>
+                                    <s-text color="subdued">
+                                      {TEMPLATE_BY_TYPE[b.type].title}
+                                      {saved.usedBy > 1
+                                        ? ` · used by ${saved.usedBy} strategies`
                                         : ""}
-                                  </s-text>
-                                </s-stack>
-                                <s-button onClick={() => editContent(i)}>
-                                  Edit
-                                </s-button>
-                                <s-button
-                                  variant="tertiary"
-                                  icon="delete"
-                                  accessibilityLabel={`Remove ${b.heading || "content block"}`}
-                                  onClick={() =>
-                                    set(
-                                      "content",
-                                      f.content.filter((_, j) => j !== i),
-                                    )
-                                  }
-                                />
-                              </s-grid>
-                            </s-box>
-                          ))}
+                                      {" · "}
+                                      {blockSummary(b)}
+                                    </s-text>
+                                  </s-stack>
+                                  <s-button
+                                    variant="tertiary"
+                                    icon="arrow-up"
+                                    accessibilityLabel={`Move ${title} up`}
+                                    disabled={i === 0}
+                                    onClick={() => moveContent(i, -1)}
+                                  />
+                                  <s-button
+                                    variant="tertiary"
+                                    icon="arrow-down"
+                                    accessibilityLabel={`Move ${title} down`}
+                                    disabled={i === f.content.length - 1}
+                                    onClick={() => moveContent(i, 1)}
+                                  />
+                                  <s-button onClick={() => editContent(i)}>
+                                    Edit
+                                  </s-button>
+                                  <s-button
+                                    variant="tertiary"
+                                    icon="delete"
+                                    accessibilityLabel={`Remove ${title}`}
+                                    onClick={() =>
+                                      set(
+                                        "content",
+                                        f.content.filter((_, j) => j !== i),
+                                      )
+                                    }
+                                  />
+                                </s-grid>
+                              </s-box>
+                            );
+                          })}
                           {f.modules.map((m, i) =>
                             m.kind === "GROUP" ? (
                               // The group's products show as one block, where its first product is.
@@ -6851,6 +7032,9 @@ export default function StrategyEditor() {
                 <div style={{ position: "sticky", top: 16 }}>
                   <Preview
                     f={f}
+                    blocks={contentBlocks
+                      .filter((b) => b.status === "ACTIVE")
+                      .map((b) => b.block)}
                     currency={d.currency}
                     samples={d.previewSamples}
                     variantTitles={d.variantTitles}
@@ -7148,12 +7332,20 @@ export default function StrategyEditor() {
       </s-modal>
 
       {/* Products → "Select products": the app's own picker (like the reference) */}
-      <s-modal
+      <style>{DIALOG_CSS + MARKET_CSS + PICKER_CSS}</style>
+      {/* A click on the backdrop closes it; Esc is the keyboard way (built into <dialog>). */}
+      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions */}
+      <dialog
         id="product-picker-modal"
-        heading={pickerSingle ? "Select product" : "Select products"}
-        // Closed without Select: back to the group popup when it came from there;
-        // a filter gets no change.
-        onAfterHide={() => {
+        className="ap-dialog pk-dialog"
+        aria-labelledby="pk-heading"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) e.currentTarget.close();
+        }}
+        // Closed without Select (Cancel, X, Esc, a click outside): back to the group
+        // popup when it came from there; a filter gets no change.
+        onClose={(e) => {
+          if (e.target !== e.currentTarget) return;
           setPickerOpen(false);
           if (pickerDone.current) return;
           if (pickerFor.current === "ADD") open("group-modal");
@@ -7164,7 +7356,19 @@ export default function StrategyEditor() {
           }
         }}
       >
-        <style>{MARKET_CSS + PICKER_CSS}</style>
+        <div className="ap-head">
+          <h2 id="pk-heading" className="ap-heading">
+            {pickerSingle ? "Select product" : "Select products"}
+          </h2>
+          <button
+            type="button"
+            className="ap-close"
+            aria-label="Close"
+            onClick={() => close("product-picker-modal")}
+          >
+            <s-icon type="x" />
+          </button>
+        </div>
         {(() => {
           const results = pickerFetcher.data?.products ?? [];
           const loading = pickerFetcher.state === "loading";
@@ -7188,44 +7392,56 @@ export default function StrategyEditor() {
             ARCHIVED: "Archived",
             ANY: "Any",
           }[pickerStatus];
+          // Exact prices, cents included (like the reference: AED 2,629.95).
+          const price = (n: number) => formatMoney(n, d.currency, true);
           return (
-            <s-stack gap="small">
-              <s-grid
-                gridTemplateColumns="minmax(0, 1fr) auto"
-                gap="small"
-                alignItems="center"
-              >
-                <s-search-field
-                  label="Search products"
-                  labelAccessibilityVisibility="exclusive"
-                  placeholder="Search products"
-                  value={pickerQuery}
-                  onInput={(e) => setPickerQuery(e.currentTarget.value)}
-                />
-                <s-button
-                  icon="filter"
+            <div className="pk-body">
+              <div className="pk-top">
+                <label className="pk-search">
+                  <s-icon type="search" />
+                  <input
+                    type="text"
+                    data-autofocus
+                    aria-label="Search products"
+                    placeholder="Search products"
+                    autoComplete="off"
+                    value={pickerQuery}
+                    onChange={(e) => setPickerQuery(e.target.value)}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="pk-filter"
+                  aria-pressed={pickerFilterOpen}
                   onClick={() => setPickerFilterOpen((v) => !v)}
                 >
+                  <s-icon type="filter" />
                   Filter
-                </s-button>
-              </s-grid>
+                </button>
+              </div>
               {pickerFilterOpen ? (
-                <s-box padding="small" background="subdued" borderRadius="base">
-                  <s-select
-                    label="Status"
-                    value={pickerStatus}
-                    onChange={(e) =>
-                      setPickerStatus(
-                        e.currentTarget.value as typeof pickerStatus,
-                      )
-                    }
+                <div className="pk-filters">
+                  <s-box
+                    padding="small"
+                    background="subdued"
+                    borderRadius="base"
                   >
-                    <s-option value="ACTIVE">Active</s-option>
-                    <s-option value="DRAFT">Draft</s-option>
-                    <s-option value="ARCHIVED">Archived</s-option>
-                    <s-option value="ANY">Any status</s-option>
-                  </s-select>
-                </s-box>
+                    <s-select
+                      label="Status"
+                      value={pickerStatus}
+                      onChange={(e) =>
+                        setPickerStatus(
+                          e.currentTarget.value as typeof pickerStatus,
+                        )
+                      }
+                    >
+                      <s-option value="ACTIVE">Active</s-option>
+                      <s-option value="DRAFT">Draft</s-option>
+                      <s-option value="ARCHIVED">Archived</s-option>
+                      <s-option value="ANY">Any status</s-option>
+                    </s-select>
+                  </s-box>
+                </div>
               ) : null}
               <div className="pk-bar">
                 <button
@@ -7240,10 +7456,12 @@ export default function StrategyEditor() {
                   type="button"
                   className="pk-chip"
                   aria-pressed={pickerTab === "SELECTED"}
+                  // Nothing to show until something is ticked (like the reference).
+                  disabled={!pickerSel.size && pickerTab !== "SELECTED"}
                   onClick={() => setPickerTab("SELECTED")}
                 >
-                  {pickerTab === "SELECTED" ? "✓ " : ""}Selected ·{" "}
-                  {pickerSel.size}
+                  {pickerTab === "SELECTED" ? "✓ " : ""}Selected
+                  {pickerSel.size ? ` · ${pickerSel.size}` : ""}
                 </button>
                 <button
                   type="button"
@@ -7340,8 +7558,8 @@ export default function StrategyEditor() {
                       p.minPrice != null &&
                       p.maxPrice != null &&
                       p.maxPrice > p.minPrice
-                        ? `${money(p.minPrice)} - ${money(p.maxPrice)}`
-                        : money(p.minPrice ?? p.price);
+                        ? `${price(p.minPrice)} - ${price(p.maxPrice)}`
+                        : price(p.minPrice ?? p.price);
                     const toggle = () => togglePicked([p], !on || partial);
                     const list = variantCache[p.id];
                     return (
@@ -7453,7 +7671,7 @@ export default function StrategyEditor() {
                                     ) : null}
                                   </span>
                                   <span className="pk-price">
-                                    {money(v.price)}
+                                    {price(v.price)}
                                   </span>
                                 </div>
                               );
@@ -7465,31 +7683,33 @@ export default function StrategyEditor() {
                   })
                 )}
               </div>
-              <s-text color="subdued">
+              <div className="pk-count">
                 {pickerSel.size} of {results.length}
                 {pickerFetcher.data?.more ? "+" : ""} selected
-              </s-text>
-            </s-stack>
+              </div>
+            </div>
           );
         })()}
-        <s-button
-          slot="primary-action"
-          variant="primary"
-          disabled={!pickerSel.size}
-          onClick={pickerSelect}
-        >
-          {pickerSel.size && !pickerSingle
-            ? `Select ${pickerSel.size}`
-            : "Select"}
-        </s-button>
-        <s-button
-          slot="secondary-actions"
-          commandFor="product-picker-modal"
-          command="--hide"
-        >
-          Cancel
-        </s-button>
-      </s-modal>
+        <div className="ap-foot">
+          <button
+            type="button"
+            className="ap-btn"
+            onClick={() => close("product-picker-modal")}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="ap-btn primary"
+            disabled={!pickerSel.size}
+            onClick={pickerSelect}
+          >
+            {pickerSel.size && !pickerSingle
+              ? `Select ${pickerSel.size}`
+              : "Select"}
+          </button>
+        </div>
+      </dialog>
 
       {/* Products → Group of Products (like the reference): the products, message and quantity */}
       <s-modal id="group-modal" heading="Group of Products">
@@ -7962,258 +8182,260 @@ export default function StrategyEditor() {
       </s-modal>
 
       {/* Products and content → Add source (like the reference: Manual / Automatic / More sources) */}
-      <s-modal
+      <style>{SRC_CSS}</style>
+      {/* A click on the backdrop closes it; Esc is the keyboard way (built into <dialog>). */}
+      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions */}
+      <dialog
         id="source-modal"
-        heading={
-          sourceView === "ADVANCED"
-            ? "Advanced"
-            : sourceView === "INTEGRATIONS"
-              ? "Integrations"
-              : "Add source"
-        }
+        className="ap-dialog"
+        aria-labelledby="src-heading"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) e.currentTarget.close();
+        }}
       >
-        <style>{SRC_CSS}</style>
-        {sourceView === "MAIN" ? (
-          <s-stack gap="base">
-            {SOURCE_SECTIONS.map((s) => (
-              <s-stack key={s.key} gap="small">
-                <div className="src-head">
-                  <s-icon type={s.icon} />
-                  {s.label}
-                </div>
-                <div className="src-list">
-                  {s.rows.map((r) => {
-                    const warning =
-                      r.key === "ADVANCED" || r.key === "INTEGRATIONS"
-                        ? ""
-                        : kindWarning(r.key, f.placements);
-                    return (
-                      <button
-                        key={r.key}
-                        type="button"
-                        className="src-row"
-                        aria-disabled={!!warning}
-                        onClick={() => {
-                          if (warning) return;
-                          if (r.key === "ADVANCED" || r.key === "INTEGRATIONS")
-                            setSourceView(r.key);
-                          else addOfferModule(r.key);
-                        }}
-                      >
-                        <SourceTile icon={r.icon} auto={s.auto} />
-                        <span>
-                          <span className="src-title">
-                            {r.label}
-                            {r.badge ? (
-                              <span className="src-badge">{r.badge}</span>
+        <div className="ap-head">
+          <h2 id="src-heading" className="ap-heading">
+            {sourceView === "ADVANCED"
+              ? "Advanced"
+              : sourceView === "INTEGRATIONS"
+                ? "Integrations"
+                : "Add source"}
+          </h2>
+          <button
+            type="button"
+            className="ap-close"
+            aria-label="Close"
+            onClick={() => close("source-modal")}
+          >
+            <s-icon type="x" />
+          </button>
+        </div>
+        {/* Keyed by view, so switching views starts at the top. */}
+        <div className="ap-body" key={sourceView}>
+          {sourceView === "MAIN" ? (
+            <div className="src-body">
+              {SOURCE_SECTIONS.map((s) => (
+                <div key={s.key} className="src-section">
+                  <div className="src-head">
+                    {s.auto ? <SparkleIcon /> : <s-icon type={s.icon} />}
+                    {s.label}
+                  </div>
+                  <div className="src-list">
+                    {s.rows.map((r) => {
+                      const warning =
+                        r.key === "ADVANCED" || r.key === "INTEGRATIONS"
+                          ? ""
+                          : kindWarning(r.key, f.placements);
+                      return (
+                        <button
+                          key={r.key}
+                          type="button"
+                          className="src-row"
+                          aria-disabled={!!warning}
+                          onClick={() => {
+                            if (warning) return;
+                            if (r.key === "ADVANCED" || r.key === "INTEGRATIONS")
+                              setSourceView(r.key);
+                            else addOfferModule(r.key);
+                          }}
+                        >
+                          <SourceTile icon={r.icon} auto={s.auto} size={40} />
+                          <span>
+                            <span className="src-title">
+                              {r.label}
+                              {r.badge ? (
+                                <span className="src-badge">{r.badge}</span>
+                              ) : null}
+                            </span>
+                            <span className="src-text">{r.text}</span>
+                            {warning ? (
+                              <span className="src-warn">{warning}</span>
                             ) : null}
                           </span>
-                          <span className="src-text">{r.text}</span>
-                          {warning ? (
-                            <span className="src-warn">{warning}</span>
-                          ) : null}
-                        </span>
-                        <s-icon type="chevron-right" />
-                      </button>
-                    );
-                  })}
+                          <s-icon type="chevron-right" />
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-              </s-stack>
-            ))}
-          </s-stack>
-        ) : (
-          <s-stack gap="small">
-            <s-stack direction="inline">
-              <s-button
-                variant="tertiary"
-                icon="arrow-left"
-                onClick={() => setSourceView("MAIN")}
-              >
-                All sources
-              </s-button>
-            </s-stack>
-            {sourceView === "ADVANCED" ? (
-              <s-stack gap="small">
-                <div className="src-head">
-                  <s-icon type="adjust" />
-                  Advanced
-                </div>
-                <div className="src-list">
-                  {ADVANCED_ROWS.map((r) => {
-                    const warning = kindWarning(r.key, f.placements);
-                    return (
-                      <button
-                        key={r.key}
-                        type="button"
-                        className="src-row"
-                        aria-disabled={!!warning}
-                        onClick={() => !warning && addOfferModule(r.key)}
-                      >
-                        <SourceTile icon={r.icon} auto={r.auto} />
-                        <span>
-                          <span className="src-title">{r.label}</span>
-                          <span className="src-text">{r.text}</span>
-                          {warning ? (
-                            <span className="src-warn">{warning}</span>
-                          ) : null}
-                        </span>
-                        <s-icon type="chevron-right" />
-                      </button>
-                    );
-                  })}
-                </div>
-              </s-stack>
-            ) : null}
-            <div
-              className="src-list"
-              style={sourceView === "ADVANCED" ? { display: "none" } : undefined}
-            >
-              {SOURCE_SUBLISTS[sourceView].map((key) => {
-                const k = OFFER_KINDS.find((x) => x.key === key);
-                if (!k) return null;
-                const warning =
-                  k.integration && !d.connected.includes(k.integration)
-                    ? "Connect it under Integrations first."
-                    : kindWarning(key, f.placements);
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    className="src-row plain"
-                    aria-disabled={!!warning}
-                    onClick={() => !warning && addOfferModule(key)}
-                  >
-                    <span>
-                      <span className="src-title">{k.label}</span>
-                      <span className="src-text">{k.text}</span>
-                      {warning ? (
-                        <span className="src-warn">{warning}</span>
-                      ) : null}
-                    </span>
-                    <s-icon type="chevron-right" />
-                  </button>
-                );
-              })}
+              ))}
             </div>
-          </s-stack>
-        )}
-        <s-button
-          slot="secondary-actions"
-          commandFor="source-modal"
-          command="--hide"
-        >
-          Cancel
-        </s-button>
-      </s-modal>
+          ) : (
+            <div className="src-body">
+              <div className="src-back">
+                <s-button
+                  variant="tertiary"
+                  icon="arrow-left"
+                  onClick={() => setSourceView("MAIN")}
+                >
+                  All sources
+                </s-button>
+              </div>
+              {sourceView === "ADVANCED" ? (
+                <div className="src-section">
+                  <div className="src-head">
+                    <s-icon type="adjust" />
+                    Advanced
+                  </div>
+                  <div className="src-list">
+                    {ADVANCED_ROWS.map((r) => {
+                      const warning = kindWarning(r.key, f.placements);
+                      return (
+                        <button
+                          key={r.key}
+                          type="button"
+                          className="src-row"
+                          aria-disabled={!!warning}
+                          onClick={() => !warning && addOfferModule(r.key)}
+                        >
+                          <SourceTile icon={r.icon} auto={r.auto} size={40} />
+                          <span>
+                            <span className="src-title">{r.label}</span>
+                            <span className="src-text">{r.text}</span>
+                            {warning ? (
+                              <span className="src-warn">{warning}</span>
+                            ) : null}
+                          </span>
+                          <s-icon type="chevron-right" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null}
+              <div
+                className="src-list"
+                style={sourceView === "ADVANCED" ? { display: "none" } : undefined}
+              >
+                {SOURCE_SUBLISTS[sourceView].map((key) => {
+                  const k = OFFER_KINDS.find((x) => x.key === key);
+                  if (!k) return null;
+                  const warning =
+                    k.integration && !d.connected.includes(k.integration)
+                      ? "Connect it under Integrations first."
+                      : kindWarning(key, f.placements);
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      className="src-row plain"
+                      aria-disabled={!!warning}
+                      onClick={() => !warning && addOfferModule(key)}
+                    >
+                      <span>
+                        <span className="src-title">{k.label}</span>
+                        <span className="src-text">{k.text}</span>
+                        {warning ? (
+                          <span className="src-warn">{warning}</span>
+                        ) : null}
+                      </span>
+                      <s-icon type="chevron-right" />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+        <div className="ap-foot">
+          <button
+            type="button"
+            className="ap-btn"
+            onClick={() => close("source-modal")}
+          >
+            Cancel
+          </button>
+        </div>
+      </dialog>
 
-      {/* Products and content → Content block */}
-      <s-modal
+      {/* Products and content → Content block: "Add content block" (templates and saved
+          blocks, like the reference), then the block editor; Edit opens the editor. */}
+      <style>{CONTENT_CSS}</style>
+      <ContentBlockDialog
         id="content-modal"
-        heading={
-          contentIndex === null ? "Add content block" : "Edit content block"
+        nonce={contentNonce}
+        saved={d.savedBlocks}
+        currency={d.currency}
+        dirty={dirty}
+        onOpenPage={(type) =>
+          openBlockPage(`/app/blocks/new?type=${type}&strategy=${d.id}`)
         }
-      >
-        <s-stack gap="base">
-          <s-text color="subdued">
-            Shown above the products: a heading, some text and an optional
-            image.
-          </s-text>
-          <s-text-field
-            label="Heading"
-            maxLength={120}
-            value={contentDraft.heading}
-            onInput={(e) => {
-              const heading = e.currentTarget.value;
-              setContentDraft((c) => ({ ...c, heading }));
-            }}
-          />
-          <s-text-area
-            label="Text"
-            rows={3}
-            maxLength={500}
-            value={contentDraft.text}
-            onInput={(e) => {
-              const text = e.currentTarget.value;
-              setContentDraft((c) => ({ ...c, text }));
-            }}
-          />
-          <s-url-field
-            label="Image URL (optional)"
-            placeholder="https://cdn.shopify.com/…"
-            details="An https link, e.g. copied from Shopify admin → Content → Files."
-            error={contentImageOk ? undefined : "Use an https:// link."}
-            value={contentDraft.image}
-            onInput={(e) => {
-              const image = e.currentTarget.value;
-              setContentDraft((c) => ({ ...c, image }));
-            }}
-          />
-        </s-stack>
-        <s-button
-          slot="primary-action"
-          variant="primary"
-          disabled={
-            !contentImageOk ||
-            !(
-              contentDraft.heading.trim() ||
-              contentDraft.text.trim() ||
-              contentDraft.image.trim()
-            )
-          }
-          onClick={saveContent}
-        >
-          {contentIndex === null ? "Add" : "Save"}
-        </s-button>
-        <s-button
-          slot="secondary-actions"
-          commandFor="content-modal"
-          command="--hide"
-        >
-          Cancel
-        </s-button>
-      </s-modal>
+        onPickSaved={linkBlock}
+        onDeleteSaved={(id) => {
+          blockFetcher.submit(
+            { intent: "deleteSavedBlock", id },
+            { method: "post" },
+          );
+          setF((cur) => ({
+            ...cur,
+            content: cur.content.filter((x) => x !== id),
+          }));
+        }}
+      />
 
-      {/* Who sees it → Add filter (like the reference: tabs, grouped rows; a click adds the filter) */}
-      <s-modal id="filter-modal" heading="Add filter">
-        <style>{FILTER_CSS}</style>
-        <s-stack gap="small">
-          <div className="af-bar" role="tablist" aria-label="Filter types">
+      {/* Who sees it → Add filter (like the reference: the app's own dialog with tabs and grouped rows;
+          a click adds the filter). Esc or a click outside closes it. */}
+      <style>{FILTER_CSS}</style>
+      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions */}
+      <dialog
+        id="filter-modal"
+        className="ap-dialog"
+        aria-labelledby="af-heading"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) e.currentTarget.close();
+        }}
+      >
+        <div className="ap-head">
+          <h2 id="af-heading" className="ap-heading">
+            Add filter
+          </h2>
+          <button
+            type="button"
+            className="ap-close"
+            aria-label="Close"
+            onClick={() => close("filter-modal")}
+          >
+            <s-icon type="x" />
+          </button>
+        </div>
+        <div className="af-bar" role="tablist" aria-label="Filter types">
+          <button
+            type="button"
+            role="tab"
+            className="af-tab"
+            aria-selected={filterTab === "All"}
+            onClick={() => setFilterTab("All")}
+          >
+            All
+          </button>
+          {FILTER_TABS.map((t) => (
             <button
+              key={t.key}
               type="button"
               role="tab"
-              className="af-tab"
-              aria-selected={filterTab === "All"}
-              onClick={() => setFilterTab("All")}
+              className="af-tab af-tab-ic"
+              aria-selected={filterTab === t.key}
+              onClick={() => setFilterTab(t.key)}
             >
-              All
+              <s-icon type={t.icon} />
+              {t.key}
             </button>
-            {FILTER_TABS.map((t) => (
-              <button
-                key={t.key}
-                type="button"
-                role="tab"
-                className="af-tab"
-                aria-selected={filterTab === t.key}
-                onClick={() => setFilterTab(t.key)}
-              >
-                <s-icon type={t.icon} size="small" />
-                {t.key}
-              </button>
-            ))}
-            <button
-              type="button"
-              className="af-find"
-              aria-label="Search filters"
-              aria-pressed={filterFind}
-              onClick={() => {
-                setFilterFind((v) => !v);
-                setFilterQuery("");
-              }}
-            >
-              <s-icon type="search" size="small" />
-            </button>
-          </div>
-          {filterFind ? (
+          ))}
+          <button
+            type="button"
+            className="af-find"
+            aria-label="Search filters"
+            aria-pressed={filterFind}
+            onClick={() => {
+              setFilterFind((v) => !v);
+              setFilterQuery("");
+            }}
+          >
+            <s-icon type="search" />
+          </button>
+        </div>
+        {filterFind ? (
+          <div className="af-search">
             <s-search-field
               label="Search filters"
               labelAccessibilityVisibility="exclusive"
@@ -8221,91 +8443,91 @@ export default function StrategyEditor() {
               value={filterQuery}
               onInput={(e) => setFilterQuery(e.currentTarget.value)}
             />
-          ) : null}
-          {(() => {
-            const q = filterQuery.trim().toLowerCase();
-            const shown = FILTER_KINDS.filter(
-              (k) =>
-                !k.hidden &&
-                (filterTab === "All" || k.tab === filterTab) &&
-                (!q ||
-                  k.label.toLowerCase().includes(q) ||
-                  k.text.toLowerCase().includes(q)),
-            );
-            const tabs = FILTER_TABS.filter((t) =>
-              shown.some((k) => k.tab === t.key),
-            );
-            return (
-              <div className="af-list">
-                {shown.length ? (
-                  tabs.map((t) => (
-                    <div key={t.key}>
-                      <div className="af-group">
-                        <s-icon type={t.icon} size="small" />
-                        {t.key}
-                      </div>
-                      {shown
-                        .filter((k) => k.tab === t.key)
-                        .map((k) => {
-                          const warning = filterWarning(k.key, f.placements);
-                          return (
-                            <button
-                              key={k.key}
-                              type="button"
-                              className="af-row"
-                              onClick={() => {
-                                const c = newCondition(k.key);
-                                close("filter-modal");
-                                // Products / collections: Shopify's picker straight away; picking adds the filter.
-                                if (
-                                  (PICK_FILTERS as readonly string[]).includes(
-                                    k.key,
-                                  )
-                                ) {
-                                  void pickConditionItems(c).then((x) => {
-                                    if (x && "ids" in x && x.ids.length)
-                                      addFilter(x);
-                                  });
-                                  return;
-                                }
-                                // Product quantity: pick the product, then set the count.
-                                if (k.key === "PRODUCT_QTY") {
-                                  void pickConditionItems(c).then((x) => {
-                                    if (x && "ids" in x && x.ids.length)
-                                      editFilterDraft(x);
-                                  });
-                                  return;
-                                }
-                                // Everything else: its own settings popup; added there.
-                                editFilterDraft(c);
-                              }}
-                            >
-                              <span
-                                className={`af-ico${k.not ? " not" : ""}`}
-                                aria-hidden="true"
-                              >
-                                <s-icon type={k.icon} />
-                              </span>
-                              <span>
-                                <span className="af-title">{k.label}</span>
-                                <span className="af-text">{k.text}</span>
-                                {warning ? (
-                                  <span className="af-warn">{warning}</span>
-                                ) : null}
-                              </span>
-                            </button>
-                          );
-                        })}
+          </div>
+        ) : null}
+        {(() => {
+          const q = filterQuery.trim().toLowerCase();
+          const shown = FILTER_KINDS.filter(
+            (k) =>
+              !k.hidden &&
+              (filterTab === "All" || k.tab === filterTab) &&
+              (!q ||
+                k.label.toLowerCase().includes(q) ||
+                k.text.toLowerCase().includes(q)),
+          );
+          const tabs = FILTER_TABS.filter((t) =>
+            shown.some((k) => k.tab === t.key),
+          );
+          return (
+            <div className="af-list">
+              {shown.length ? (
+                tabs.map((t) => (
+                  <div key={t.key}>
+                    <div className="af-group">
+                      <s-icon type={t.icon} size="small" />
+                      {t.key}
                     </div>
-                  ))
-                ) : (
-                  <div className="af-empty">No filters match your search.</div>
-                )}
-              </div>
-            );
-          })()}
-        </s-stack>
-      </s-modal>
+                    {shown
+                      .filter((k) => k.tab === t.key)
+                      .map((k) => {
+                        const warning = filterWarning(k.key, f.placements);
+                        return (
+                          <button
+                            key={k.key}
+                            type="button"
+                            className="af-row"
+                            onClick={() => {
+                              const c = newCondition(k.key);
+                              close("filter-modal");
+                              // Products / collections: Shopify's picker straight away; picking adds the filter.
+                              if (
+                                (PICK_FILTERS as readonly string[]).includes(
+                                  k.key,
+                                )
+                              ) {
+                                void pickConditionItems(c).then((x) => {
+                                  if (x && "ids" in x && x.ids.length)
+                                    addFilter(x);
+                                });
+                                return;
+                              }
+                              // Product quantity: pick the product, then set the count.
+                              if (k.key === "PRODUCT_QTY") {
+                                void pickConditionItems(c).then((x) => {
+                                  if (x && "ids" in x && x.ids.length)
+                                    editFilterDraft(x);
+                                });
+                                return;
+                              }
+                              // Everything else: its own settings popup; added there.
+                              editFilterDraft(c);
+                            }}
+                          >
+                            <span
+                              className={`af-ico${k.not ? " not" : ""}`}
+                              aria-hidden="true"
+                            >
+                              <s-icon type={k.icon} />
+                            </span>
+                            <span>
+                              <span className="af-title">{k.label}</span>
+                              <span className="af-text">{k.text}</span>
+                              {warning ? (
+                                <span className="af-warn">{warning}</span>
+                              ) : null}
+                            </span>
+                          </button>
+                        );
+                      })}
+                  </div>
+                ))
+              ) : (
+                <div className="af-empty">No filters match your search.</div>
+              )}
+            </div>
+          );
+        })()}
+      </dialog>
 
       {/* Add filter → the picked filter's settings (e.g. Products in cart → Select products) */}
       <s-modal
@@ -9343,10 +9565,31 @@ export default function StrategyEditor() {
         </s-button>
       </s-modal>
 
-      {/* Placements */}
-      <s-modal id="placements-modal" heading="Select placements" size="large">
-        {/* Same cards as Templates → Create custom. */}
-        <s-stack gap="base">
+      {/* Placements: same cards and popup as Templates → Create custom.
+          A click on the backdrop closes it; Esc is the keyboard way (built into <dialog>). */}
+      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions */}
+      <dialog
+        id="placements-modal"
+        className="ap-dialog st-dialog"
+        aria-labelledby="placements-heading"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) e.currentTarget.close();
+        }}
+      >
+        <div className="ap-head">
+          <h2 id="placements-heading" className="ap-heading">
+            Select placements
+          </h2>
+          <button
+            type="button"
+            className="ap-close"
+            aria-label="Close"
+            onClick={() => close("placements-modal")}
+          >
+            <s-icon type="x" />
+          </button>
+        </div>
+        <div className="ap-body">
           <PlacementCards
             question="Where should this offer be shown?"
             choices={PLACEMENT_CHOICES}
@@ -9354,38 +9597,40 @@ export default function StrategyEditor() {
             onChange={setPlacementDraft}
           />
           {f.placements.length && !choiceOf(f.placements) ? (
-            <s-text color="subdued">
+            <p className="st-note-line">
               Currently on:{" "}
               {PLACEMENTS.filter((p) => f.placements.includes(p))
                 .map((p) => PLACEMENT_LABEL[p])
                 .join(", ")}
               . Pick one to change it.
-            </s-text>
+            </p>
           ) : null}
-        </s-stack>
-        <s-button
-          slot="primary-action"
-          variant="primary"
-          disabled={!placementDraft}
-          onClick={() => {
-            const choice = PLACEMENT_CHOICES.find(
-              (c) => c.key === placementDraft,
-            );
-            if (!choice) return;
-            set("placements", [...choice.placements]);
-            close("placements-modal");
-          }}
-        >
-          Select
-        </s-button>
-        <s-button
-          slot="secondary-actions"
-          commandFor="placements-modal"
-          command="--hide"
-        >
-          Cancel
-        </s-button>
-      </s-modal>
+        </div>
+        <div className="ap-foot">
+          <button
+            type="button"
+            className="ap-btn"
+            onClick={() => close("placements-modal")}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="ap-btn primary"
+            disabled={!placementDraft}
+            onClick={() => {
+              const choice = PLACEMENT_CHOICES.find(
+                (c) => c.key === placementDraft,
+              );
+              if (!choice) return;
+              set("placements", [...choice.placements]);
+              close("placements-modal");
+            }}
+          >
+            Select
+          </button>
+        </div>
+      </dialog>
 
       {/* Global discount */}
       <s-modal id="global-discount-modal" heading="Global discount">

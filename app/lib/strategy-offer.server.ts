@@ -6,7 +6,7 @@ import {
   type OfferPick,
   type PurchaseContext,
 } from "../models/offers.server";
-import { parseContent, parseDisplay, parseModules } from "./strategy-config";
+import { parseDisplay, parseModules } from "./strategy-config";
 import { fillVariables, quantityRange } from "./shared";
 import { placementFilter, type Placement } from "./strategies";
 import { parseFreeShipping, thresholdFor } from "./free-shipping";
@@ -15,6 +15,7 @@ import {
   type UpsellProduct,
 } from "./thank-you-upsell.server";
 import { recentlyViewed, type CustomerOrder } from "./order-edit.server";
+import { prepareContent, resolveContent, type Device } from "./content-blocks.server";
 
 export type StrategyPlacement = Exclude<Placement, "POST_PURCHASE">;
 
@@ -163,7 +164,7 @@ export async function strategyOfferFor(
     strategy: { ...strategy, ...texts },
     freeShippingGap,
     // "Products and content": blocks above the products, and how products show.
-    content: parseContent(strategy.content),
+    content: await prepareContent(shop, await resolveContent(shop, strategy.content, ctx.device), ctx),
     display: parseDisplay(strategy.display),
     // Quantity picker: where it starts and what it allows ("Shoppers can change it" = display.quantity).
     quantity: quantityRange(strategy, parseDisplay(strategy.display).quantity),
@@ -232,13 +233,17 @@ export const orderContext = (order: CustomerOrder): PurchaseContext => ({
   attributes: order.attributes,
   subscription: order.lineItems.some((l) => l.subscription),
   placed: true,
+  subtotal:
+    Math.round(order.lineItems.reduce((n, l) => n + l.price * l.quantity, 0) * 100) / 100,
+  shopperCurrency: order.presentmentCurrency,
 });
 
 export const strategyOffer = (
   shop: string,
   order: CustomerOrder,
   placement: "THANK_YOU" | "ORDER_STATUS",
-) => strategyOfferFor(shop, orderContext(order), placement);
+  device?: Device,
+) => strategyOfferFor(shop, { ...orderContext(order), device }, placement);
 
 /** One VIEW per order and strategy, however often the page reloads. */
 /**

@@ -6,7 +6,8 @@
 import "@shopify/ui-extensions/preact";
 import { render } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import { addOfferLines, api, checkoutContext, formatMoney, offerRequest } from "./shared.js";
+import { addOfferLines, api, checkoutContext, formatMoney, offerRequest, safe } from "./shared.js";
+import { ContentBlocks } from "./ContentBlocks.jsx";
 
 export default async () => {
   render(<CheckoutUpsell />, document.body);
@@ -45,7 +46,7 @@ function CheckoutUpsell() {
     <s-section heading={offer.headline || "You may also like"}>
       <s-stack gap="base">
         {offer.description ? <s-text color="subdued">{offer.description}</s-text> : null}
-        <ContentBlocks blocks={offer.content} />
+        <ContentBlocks blocks={offer.content} ctx={blockContext(ctx)} />
         {products.slice(0, 3).map((p) => (
           <Row key={p.id} product={p} offer={offer} ctx={ctx} />
         ))}
@@ -54,20 +55,40 @@ function CheckoutUpsell() {
   );
 }
 
-/** Content blocks from the strategy ("Products and content"), above the products. */
-export function ContentBlocks({ blocks }) {
-  if (!blocks?.length) return null;
-  return (
-    <>
-      {blocks.map((b, i) => (
-        <s-stack key={i} gap="small-200">
-          {b.image ? <s-image src={b.image} alt={b.heading || ""} aspectRatio="16/9" objectFit="cover" /> : null}
-          {b.heading ? <s-text type="strong">{b.heading}</s-text> : null}
-          {b.text ? <s-text>{b.text}</s-text> : null}
-        </s-stack>
-      ))}
-    </>
-  );
+/**
+ * What the content blocks need on checkout: answers saved as cart attributes
+ * (they become the order's Additional details), the live cart for the Rewards
+ * bar, and the buyer journey for a required checkbox.
+ */
+function blockContext(ctx) {
+  const editor = !!safe(() => shopify.extension.editor, false);
+  const lines = ctx.lines.map((l) => ({
+    productId: l.merchandise?.product?.id ?? "",
+    quantity: l.quantity ?? 0,
+    // Rewards bar counting only chosen products: their part of the subtotal.
+    amount: Number(l.cost?.totalAmount?.amount ?? 0),
+  }));
+  return {
+    editor,
+    // Some checkouts (e.g. draft orders) can't take cart attributes: no questions there.
+    inputs: editor || safe(() => shopify.instructions.value.attributes.canUpdateAttributes, true) !== false,
+    answers: Object.fromEntries(
+      (safe(() => shopify.attributes.value, []) ?? []).map((a) => [String(a.key).toLowerCase(), a.value ?? ""]),
+    ),
+    saveAnswer: async (key, value) => {
+      const r = await shopify.applyAttributeChange(
+        value ? { type: "updateAttribute", key, value } : { type: "removeAttribute", key },
+      );
+      if (r.type === "error") throw new Error(r.message || "We couldn't save this. Please try again.");
+    },
+    cart: {
+      subtotal: ctx.total,
+      currency: ctx.currency,
+      items: lines.reduce((n, l) => n + l.quantity, 0),
+      lines,
+    },
+    intercept: editor ? undefined : (fn) => shopify.buyerJourney.intercept(fn),
+  };
 }
 
 export function Row({ product: p, offer, ctx }) {

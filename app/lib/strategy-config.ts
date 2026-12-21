@@ -264,29 +264,12 @@ export function parseRules(json: string | null | undefined): OfferRule[] {
   return out;
 }
 
-/** A text / image block shown above the products ("Products and content" → Content block). */
-export interface ContentBlock {
-  heading: string;
-  text: string;
-  /** https image URL, or "" for none. */
-  image: string;
-}
-export const MAX_CONTENT_BLOCKS = 3;
-
-export function parseContent(json: string | null | undefined): ContentBlock[] {
-  return parseArray(json)
-    .filter(isObj)
-    .map((b) => {
-      const image = String(b.image ?? "").trim().slice(0, 500);
-      return {
-        heading: String(b.heading ?? "").trim().slice(0, 120),
-        text: String(b.text ?? "").trim().slice(0, 500),
-        image: /^https:\/\/\S+$/.test(image) ? image : "",
-      };
-    })
-    .filter((b) => b.heading || b.text || b.image)
-    .slice(0, MAX_CONTENT_BLOCKS);
-}
+/** Blocks shown above the products ("Products and content" → Content block): see content-blocks.ts. */
+export {
+  MAX_CONTENT_BLOCKS,
+  parseContent,
+  type ContentBlock,
+} from "./content-blocks";
 
 /** "How products show" switches. All off = the plain product rows. */
 export interface Display {

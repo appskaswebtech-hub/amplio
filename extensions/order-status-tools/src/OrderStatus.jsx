@@ -9,6 +9,7 @@ import { render } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { APP_URL } from "./config.js";
 import { ErrorBoundary, devLog, reportError } from "./debug.jsx";
+import { ContentBlocks } from "./ContentBlocks.jsx";
 
 export default async () => {
   try {
@@ -204,21 +205,18 @@ function StrategyOffer({ offer, orderId, onAdded }) {
         {offer.description ? (
           <s-text color="subdued">{offer.description}</s-text>
         ) : null}
-        {(offer.content ?? []).map((b, i) => (
-          // Content blocks from the strategy ("Products and content").
-          <s-stack key={`content-${i}`} gap="small-200">
-            {b.image ? (
-              <s-image
-                src={b.image}
-                alt={b.heading || ""}
-                aspectRatio="16/9"
-                objectFit="cover"
-              />
-            ) : null}
-            {b.heading ? <s-text type="strong">{b.heading}</s-text> : null}
-            {b.text ? <s-text>{b.text}</s-text> : null}
-          </s-stack>
-        ))}
+        {/* Content blocks from the strategy ("Products and content"); answers
+            are saved on the order (its Additional details) by the app. */}
+        <ContentBlocks
+          blocks={offer.content}
+          ctx={{
+            saveAnswer: (key, value) =>
+              api("/api/order-status", {
+                method: "POST",
+                body: JSON.stringify({ orderId, type: "answer", key, value }),
+              }),
+          }}
+        />
         {paid ? (
           <s-banner
             tone="success"

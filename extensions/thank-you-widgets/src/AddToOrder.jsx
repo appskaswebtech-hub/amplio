@@ -11,6 +11,7 @@ import "@shopify/ui-extensions/preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { APP_URL } from "./config.js";
 import { reportError } from "./debug.jsx";
+import { ContentBlocks } from "./ContentBlocks.jsx";
 
 /** Card width in the side-scrolling product row (two fit, the next one peeks in). */
 const CARD_WIDTH = "220px";
@@ -362,7 +363,7 @@ function GridSection({ ctx }) {
           {offer.description ? <s-text color="subdued">{offer.description}</s-text> : null}
         </s-stack>
       ) : null}
-      {offer && !results ? <ContentBlocks blocks={offer.content} /> : null}
+      {offer && !results ? <OfferContent offer={offer} ctx={ctx} /> : null}
       <s-text-field
         label={danish() ? "Søg efter produkter" : "Search for products"}
         icon="search"
@@ -464,19 +465,23 @@ export function Price({ p, a }) {
   );
 }
 
-/** Content blocks from the strategy ("Products and content"), above its products. */
-function ContentBlocks({ blocks }) {
-  if (!blocks?.length) return null;
+/**
+ * Content blocks from the strategy ("Products and content"), above its
+ * products. Checkbox / Text box / Surveys answers are saved on the order by
+ * the app (its Additional details); the Rewards bar's progress comes with them.
+ */
+function OfferContent({ offer, ctx }) {
   return (
-    <>
-      {blocks.map((b, i) => (
-        <s-stack key={i} gap="small-200">
-          {b.image ? <s-image src={b.image} alt={b.heading || ""} aspectRatio="16/9" objectFit="cover" /> : null}
-          {b.heading ? <s-text type="strong">{b.heading}</s-text> : null}
-          {b.text ? <s-text>{b.text}</s-text> : null}
-        </s-stack>
-      ))}
-    </>
+    <ContentBlocks
+      blocks={offer.content}
+      ctx={{
+        editor: ctx.editor,
+        saveAnswer: async (key, value) => {
+          const r = await ctx.post({ type: "answer", key, value });
+          if (r && r.ok === false) throw new Error(r.error || "We couldn't save this. Please try again.");
+        },
+      }}
+    />
   );
 }
 
@@ -614,7 +619,7 @@ function ListSection({ ctx }) {
 
   return (
     <s-stack gap="base">
-      {offer && !term ? <ContentBlocks blocks={offer.content} /> : null}
+      {offer && !term ? <OfferContent offer={offer} ctx={ctx} /> : null}
       <s-text-field
         label={danish() ? "Søg" : "Search"}
         icon="search"
