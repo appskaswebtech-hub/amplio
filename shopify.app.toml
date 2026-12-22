@@ -5,6 +5,14 @@ name = "Amplio-test"
 application_url = "https://amplio.onrender.com"
 embedded = true
 
+# Extensions Amplio ships. Hidden (code kept, not deployed): thank-you-upsell-grid, recently-viewed.
+extension_directories = [
+  "extensions/checkout-upsell",
+  "extensions/order-status-tools",
+  "extensions/post-purchase-upsell",
+  "extensions/thank-you-widgets"
+]
+
 [build]
 automatically_update_urls_on_dev = true
 

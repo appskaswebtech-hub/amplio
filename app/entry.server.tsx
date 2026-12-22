@@ -5,6 +5,10 @@ import { createReadableStreamFromReadable } from "@react-router/node";
 import { type EntryContext } from "react-router";
 import { isbot } from "isbot";
 import { addDocumentResponseHeaders } from "./shopify.server";
+import { startWebshipperReleaseJob } from "./lib/webshipper-release.server";
+
+// Background work that runs on the server (once, also across dev reloads).
+startWebshipperReleaseJob();
 
 export const streamTimeout = 5000;
 

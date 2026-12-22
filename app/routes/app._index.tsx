@@ -149,6 +149,13 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       text: "All strategies are paused, so customers see no offers.",
       href: "/app/strategies",
     });
+  if (settings.webshipperReleaseOnClose && settings.webshipperReleaseError)
+    alerts.push({
+      tone: "warning",
+      title: "Webshipper release failed",
+      text: "Some orders couldn't be updated and stay on hold in Webshipper.",
+      href: "/app/integrations/webshipper",
+    });
   if (!settings.editEnabled)
     alerts.push({
       tone: "warning",

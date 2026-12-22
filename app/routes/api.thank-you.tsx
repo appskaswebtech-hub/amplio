@@ -4,6 +4,8 @@ import db from "../db.server";
 import { getSettings, markBlockSeen, parseJsonArray } from "../models/settings.server";
 import { loadProductCards, normalizeShop } from "../lib/shopify-data.server";
 import { withDebug } from "../lib/debug-log.server";
+import { sendKlaviyoEvent } from "../lib/klaviyo.server";
+import { notifyMerchant } from "../lib/notify.server";
 
 /**
  * Backend for the thank-you page extension (purchase.thank-you.block.render).
@@ -73,6 +75,16 @@ export const action = withDebug("thank-you:action", async ({ request }: ActionFu
     where: { shop_orderId: { shop, orderId } },
     update: { answer },
     create: { shop, orderId, answer },
+  });
+  void notifyMerchant(
+    shop,
+    "survey",
+    `Order ${orderId.split("/").pop()}: the customer answered the post-purchase survey: ${answer}`,
+  );
+  void sendKlaviyoEvent(shop, "SURVEY_ANSWERED", {
+    orderId,
+    properties: { order_id: orderId, question: "Post-purchase survey", answer, page: "thank_you" },
+    uniqueId: `${orderId}:survey:${answer}`,
   });
   return cors(Response.json({ ok: true }));
 });

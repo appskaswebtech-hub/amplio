@@ -17,6 +17,8 @@ import {
 import { answerFor, deviceOf } from "../lib/content-blocks.server";
 import { recordAccept, recordView, strategyOffer } from "../lib/strategy-offer.server";
 import { withDebug } from "../lib/debug-log.server";
+import { sendKlaviyoEvent } from "../lib/klaviyo.server";
+import { notifyMerchant, upsellSlackText } from "../lib/notify.server";
 
 /**
  * Backend for the order status page extension
@@ -148,6 +150,12 @@ export const action = withDebug("order-status:action", async ({ request }: Actio
     if (!a.ok) return fail(a.error);
     const result = await saveOrderAttribute(admin, order, a.key, a.value);
     if (!result.ok) return fail(result.error);
+    void notifyMerchant(shop, "survey", `Order ${order.name}: the customer answered "${a.key}": ${a.value}`);
+    void sendKlaviyoEvent(shop, "SURVEY_ANSWERED", {
+      email: order.email,
+      properties: { order_name: order.name, order_id: order.id, question: a.key, answer: a.value, page: "order_status" },
+      uniqueId: `${order.id}:answer:${a.key}:${a.value}`,
+    });
     return cors(Response.json({ ok: true, value: a.value }));
   }
 
@@ -182,6 +190,27 @@ export const action = withDebug("order-status:action", async ({ request }: Actio
     if (!result.ok) return fail(result.error);
     await logEdit(shop, order, "PRODUCT", result.details);
     await recordAccept(shop, offer.strategy.id, order.id, Math.round(revenue * 100) / 100, order.total);
+    void notifyMerchant(
+      shop,
+      "upsell",
+      upsellSlackText(order.name, result.details ?? "", {
+        strategy: offer.strategy.title,
+        amountDue: result.amountDue,
+        currency: result.currency,
+      }),
+    );
+    void sendKlaviyoEvent(shop, "UPSELL_ACCEPTED", {
+      email: order.email,
+      value: revenue,
+      properties: {
+        order_name: order.name,
+        order_id: order.id,
+        strategy: offer.strategy.title,
+        products: result.details,
+        page: "order_status",
+      },
+      uniqueId: `${order.id}:accept:${Date.now()}`,
+    });
     return cors(
       Response.json({ ok: true, amountDue: result.amountDue, currency: result.currency, paymentUrl: result.paymentUrl ?? null }),
     );

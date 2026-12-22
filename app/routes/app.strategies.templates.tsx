@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type {
   ActionFunctionArgs,
   HeadersFunction,
   LoaderFunctionArgs,
 } from "react-router";
-import { useFetcher, useLoaderData, useNavigate } from "react-router";
+import { redirect, useFetcher, useLoaderData } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import db from "../db.server";
 import { authenticate } from "../shopify.server";
@@ -75,7 +75,7 @@ const TEMPLATES: Template[] = [
     text: "Show a list of recommended products in the checkout order summary. Use rules and modules to control which products appear and when.",
     points: [
       "Renders in the order summary (after cart line list)",
-      "Single product, best product, and recently viewed modules",
+      "Single product and best product modules",
       "Optional locked strategy ID from app block settings",
     ],
     badge: "Order summary",
@@ -190,35 +190,25 @@ export const action = async ({ request }: ActionFunctionArgs) => {
             freeShippingPick: p.freeShippingPick ?? "ANY",
             offerBehavior: p.offerBehavior ?? "RESHOW",
           }
-        : {}),
+        : // The model's default is 10% off; a custom strategy starts with no discount.
+          { discountValue: 0 }),
     },
   });
-  // The page opens the editor itself (after closing its popup).
-  return { id: offer.id };
+  // Straight to the editor: React Router loads only its data (not this page's again).
+  return redirect(`/app/strategies/${offer.id}`);
 };
 
 export default function Templates() {
   const { shopifyPayments } = useLoaderData<typeof loader>();
   const fetcher = useFetcher<typeof action>();
-  const navigate = useNavigate();
-  // Draft created: close the "Create strategy" popup, then open the editor.
-  const createdId =
-    fetcher.data && "id" in fetcher.data ? fetcher.data.id : null;
-  useEffect(() => {
-    if (!createdId) return;
-    const dialog = document.getElementById("start-modal");
-    if (dialog instanceof HTMLDialogElement) dialog.close();
-    navigate(`/app/strategies/${createdId}`);
-  }, [createdId, navigate]);
-  // "Creating…" until the editor opens.
-  const busy =
-    fetcher.state !== "idle"
-      ? String(fetcher.formData?.get("template") ?? "")
-      : createdId
-        ? "opening"
-        : null;
-  const create = (template: string) =>
+  // What is being created ("" = Create custom), shown as "Creating…" until the editor
+  // opens: the action redirects there, so the fetcher stays busy until it renders.
+  const [pending, setPending] = useState<string | null>(null);
+  const busy = fetcher.state !== "idle" ? (pending ?? "") : null;
+  const create = (template: string) => {
+    setPending(template);
     fetcher.submit({ template }, { method: "post" });
+  };
   // The "Create strategy" popup (the app's own <dialog>, like the reference).
   const openStart = () => {
     const d = document.getElementById("start-modal");
@@ -372,13 +362,14 @@ export default function Templates() {
             type="button"
             className="ap-btn primary"
             disabled={!start || busy !== null}
-            aria-busy={busy === "" || busy === "opening"}
-            onClick={() =>
-              start &&
-              fetcher.submit({ template: "", start }, { method: "post" })
-            }
+            aria-busy={busy === ""}
+            onClick={() => {
+              if (!start) return;
+              setPending("");
+              fetcher.submit({ template: "", start }, { method: "post" });
+            }}
           >
-            {busy === "" || busy === "opening" ? "Creating…" : "Continue"}
+            {busy === "" ? "Creating…" : "Continue"}
           </button>
         </div>
       </dialog>

@@ -92,6 +92,10 @@ model ShopSettings {
   webshipperAccount    String  @default("")
   webshipperToken      String  @default("") // AES-256-GCM encrypted, never sent to the browser
   webshipperCheckedAt  DateTime?
+  // Integrations → Webshipper: update and release orders when the edit window closes.
+  webshipperReleaseOnClose Boolean   @default(false)
+  webshipperReleaseSince   DateTime?
+  webshipperReleaseError   String    @default("")
 
   // Dashboard setup guide: when the checkout blocks last loaded in a real store
   thankYouSeenAt       DateTime?
@@ -108,6 +112,10 @@ model ShopSettings {
   slackWebhookUrl      String  @default("") // AES-256-GCM encrypted
   notifyOnEdit         Boolean @default(true)
   notifyOnCancel       Boolean @default(true)
+  // Integrations → Slack: the on/off switch and the newer events.
+  slackEnabled         Boolean @default(true)
+  notifyOnUpsell       Boolean @default(true)
+  notifyOnSurvey       Boolean @default(false)
 
   // Settings → Post-Purchase Editing
   timeWindows          String  @default("[]") // JSON [{from:"HH:MM",to:"HH:MM",minutes}]
@@ -157,7 +165,7 @@ model Offer {
   productImage  String?
 
   discountType  String  @default("PERCENTAGE") // PERCENTAGE | FIXED_AMOUNT
-  discountValue Float   @default(10)
+  discountValue Float   @default(10) // only if a create path sets none; Create custom sets 0, templates their own
 
   triggerType       String @default("ALL") // ALL | PRODUCTS | MIN_TOTAL
   triggerProductIds String @default("[]")  // JSON array of product GIDs

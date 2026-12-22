@@ -18,6 +18,8 @@ import {
 import { answerFor, deviceOf } from "../lib/content-blocks.server";
 import { canOfferVariant, searchProducts, suggestedProducts } from "../lib/add-to-order.server";
 import { withDebug } from "../lib/debug-log.server";
+import { sendKlaviyoEvent } from "../lib/klaviyo.server";
+import { notifyMerchant, upsellSlackText } from "../lib/notify.server";
 import { bestSellerIds, loadUpsellProducts } from "../lib/thank-you-upsell.server";
 import { lineOptions, setQuantities, swapVariant, updateContact } from "../lib/thank-you-edit.server";
 import { orderedBlocks } from "../lib/app-blocks";
@@ -331,6 +333,18 @@ export const action = withDebug("ty-edit:action", async ({ request }: ActionFunc
     if (!a.ok) return fail(a.error);
     const r = await saveOrderAttribute(found.admin, found.order, a.key, a.value);
     if (!r.ok) return fail(r.error);
+    void notifyMerchant(shop, "survey", `Order ${found.order.name}: the customer answered "${a.key}": ${a.value}`);
+    void sendKlaviyoEvent(shop, "SURVEY_ANSWERED", {
+      email: found.order.email,
+      properties: {
+        order_name: found.order.name,
+        order_id: found.order.id,
+        question: a.key,
+        answer: a.value,
+        page: "thank_you",
+      },
+      uniqueId: `${found.order.id}:answer:${a.key}:${a.value}`,
+    });
     return cors(Response.json({ ok: true, value: a.value }));
   }
 
@@ -354,12 +368,12 @@ export const action = withDebug("ty-edit:action", async ({ request }: ActionFunc
   if (!wanted.length || wanted.some((i) => !/^\d+$/.test(i.vid))) return fail("Choose a product.");
 
   const lines: Array<{ variantId: string; quantity: number; discount?: { percent: number; description: string } }> = [];
-  let fromOffer: { id: string; revenue: number } | null = null;
+  let fromOffer: { id: string; title: string; revenue: number } | null = null;
   if (body.offerId) {
     // From the strategy: check it still applies to this order and offers these variants.
     const offer = await strategyOffer(shop, found.order, "THANK_YOU", deviceOf(request));
     if (!offer || offer.strategy.id !== body.offerId) return fail("This offer is no longer available.");
-    fromOffer = { id: offer.strategy.id, revenue: 0 };
+    fromOffer = { id: offer.strategy.id, title: offer.strategy.title, revenue: 0 };
     for (const w of wanted) {
       const product = offer.products.find((p) => p.variants.some((v) => v.id === w.vid));
       if (!product) return fail("This offer is no longer available.");
@@ -383,6 +397,27 @@ export const action = withDebug("ty-edit:action", async ({ request }: ActionFunc
   if (fromOffer) {
     await recordAccept(shop, fromOffer.id, found.order.id, Math.round(fromOffer.revenue * 100) / 100, found.order.total);
   }
+  void notifyMerchant(
+    shop,
+    "upsell",
+    upsellSlackText(found.order.name, result.details ?? "", {
+      strategy: fromOffer?.title,
+      amountDue: result.amountDue,
+      currency: result.currency,
+    }),
+  );
+  void sendKlaviyoEvent(shop, "UPSELL_ACCEPTED", {
+    email: found.order.email,
+    ...(fromOffer ? { value: fromOffer.revenue } : {}),
+    properties: {
+      order_name: found.order.name,
+      order_id: found.order.id,
+      ...(fromOffer ? { strategy: fromOffer.title } : {}),
+      products: result.details,
+      page: "thank_you",
+    },
+    uniqueId: `${found.order.id}:accept:${Date.now()}`,
+  });
   return cors(
     Response.json({
       ok: true,

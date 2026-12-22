@@ -27,7 +27,6 @@ import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import db from "../db.server";
-import { endTestsFor } from "../models/split-tests.server";
 import { getSettings, updateSettings } from "../models/settings.server";
 import {
   discountedPrice,
@@ -124,8 +123,26 @@ import {
 import { blockLibrary, moveInlineBlocks } from "../lib/content-blocks.server";
 import { DateField } from "../components/date-range-picker";
 import { DIALOG_CSS } from "../components/app-dialog";
+import { AppDialog } from "../components/app-dialog-ui";
 
 /* ------------------------------------------------------------------ form */
+
+/** The Strategy Discount popup's fields: kept when it opens, put back on Cancel. */
+const DISCOUNT_KEYS = [
+  "discountType",
+  "discountValue",
+  "discountCode",
+  "stackWithSale",
+  "combineProduct",
+  "combineOrder",
+  "combineShipping",
+  "buyQty",
+  "getQty",
+  "getPercent",
+] as const;
+type DiscountFields = Pick<StrategyForm, (typeof DISCOUNT_KEYS)[number]>;
+const pickDiscount = (f: StrategyForm) =>
+  Object.fromEntries(DISCOUNT_KEYS.map((k) => [k, f[k]])) as DiscountFields;
 
 interface StrategyForm {
   title: string;
@@ -431,7 +448,7 @@ const SOURCE_SECTIONS: {
     auto: true,
     rows: [
       { key: "CART", label: "Upsell Products from Cart", text: "More of what they already bought", icon: "cart-up" },
-      { key: "RECENT", label: "Recently Viewed", text: "Products they looked at", icon: "view" },
+      // Recently Viewed is hidden with its tracker app embed (not deployed); existing rules still work.
       { key: "RELATED", label: "Related Products", text: "Similar items, from Search & Discovery", icon: "product-reference", badge: "Recommended" },
       { key: "COMPLEMENTARY", label: "Complementary Products", text: "Pairs you set in Search & Discovery", icon: "link" },
       { key: "BEST_PRODUCT", label: "Recent Best Sellers", text: "Top sellers from the last 30 days, in stock", icon: "chart-histogram-growth" },
@@ -1862,7 +1879,7 @@ const SRC_CSS = `
  * edge-to-edge list of grouped rows with an icon tile. Uses DIALOG_CSS for the box. */
 const FILTER_CSS = `
 .af-bar{flex:none;display:flex;align-items:center;gap:2px;flex-wrap:wrap;padding:12px 14px 11px 16px;border-bottom:1px solid #e3e3e3}
-.af-tab{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 12px;border-radius:10px;font-family:inherit;font-size:12px;line-height:16px;font-weight:500;color:#303030;cursor:pointer}
+.af-tab{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 12px;border-radius:999px;font-family:inherit;font-size:12px;line-height:16px;font-weight:500;color:#303030;cursor:pointer}
 .af-tab-ic{padding-left:6px}
 .af-tab:hover{background:#f1f1f1}
 .af-tab[aria-selected="true"]{background:#ebebeb}
@@ -2086,77 +2103,35 @@ async function shopMetafieldRefs(
   }
 }
 
-export const loader = async ({ request, params }: LoaderFunctionArgs) => {
-  const { session, admin } = await authenticate.admin(request);
-  const shop = session.shop;
-  const offer = await db.offer.findFirst({ where: { id: params.id, shop } });
-  if (!offer) throw redirect("/app/strategies");
+/** A module's variant: price, title and its product's option names (null if gone). */
+type ModulePriceNode = {
+  id?: string;
+  title?: string;
+  price?: string;
+  product?: { id: string; options: { name: string }[] } | null;
+} | null;
 
-  const [settings, others, res] = await Promise.all([
-    getSettings(shop),
-    db.offer.findMany({
-      where: { shop, id: { not: offer.id } },
-      select: { id: true, title: true },
-      orderBy: { updatedAt: "desc" },
-    }),
-    admin.graphql(`#graphql
-      query StrategyEditorShop { shop { currencyCode shipsToCountries ianaTimezone } }`),
-  ]);
-  const shopData = (await res.json()).data?.shop;
-  const shopTz = (shopData?.ianaTimezone as string) || "UTC";
-  const tz = offer.scheduleTz || shopTz;
-  const start = utcToZoned(offer.startsAt, tz);
-  const end = utcToZoned(offer.endsAt, tz);
+/** Live prices, variant titles and option names for the strategy's products. */
+async function modulePriceNodes(
+  admin: Awaited<ReturnType<typeof authenticate.admin>>["admin"],
+  ids: string[],
+): Promise<ModulePriceNode[]> {
+  const pr = await admin.graphql(
+    `#graphql
+    query StrategyModulePrices($ids: [ID!]!) { nodes(ids: $ids) { ... on ProductVariant { id title price product { id options { name } } } } }`,
+    { variables: { ids } },
+  );
+  return ((await pr.json()).data?.nodes ?? []) as ModulePriceNode[];
+}
 
-  // Older strategies kept the product on the offer itself.
-  let modules = parseModules(offer.modules);
-  if (!modules.length && offer.productId)
-    modules = [
-      {
-        productId: offer.productId,
-        variantId: offer.variantId,
-        title: offer.productTitle,
-        image: offer.productImage,
-        price: 0,
-      },
-    ];
-  // Option names of each product (Group of Products → Separate offers).
-  const productOptions: Record<string, string[]> = {};
-  // Variant names ("Small") for the One-click preview's Options box.
-  const variantTitles: Record<string, string> = {};
-  // Live prices for the preview.
-  if (modules.length) {
-    const pr = await admin.graphql(
-      `#graphql
-      query StrategyModulePrices($ids: [ID!]!) { nodes(ids: $ids) { ... on ProductVariant { id title price product { id options { name } } } } }`,
-      { variables: { ids: modules.map((m) => m.variantId).filter(Boolean) } },
-    );
-    const nodes = ((await pr.json()).data?.nodes ?? []) as ({
-      id?: string;
-      title?: string;
-      price?: string;
-      product?: { id: string; options: { name: string }[] } | null;
-    } | null)[];
-    const price = new Map(
-      nodes.filter((n) => n?.id).map((n) => [n!.id!, Number(n!.price)]),
-    );
-    for (const n of nodes)
-      if (n?.id && n.title && n.title !== "Default Title")
-        variantTitles[n.id] = n.title;
-    for (const n of nodes)
-      if (n?.product)
-        productOptions[n.product.id] = n.product.options
-          .map((o) => o.name)
-          // "Title" is Shopify's option for products without variants.
-          .filter((o) => o !== "Title");
-    modules = modules.map((m) => ({
-      ...m,
-      price: price.get(m.variantId) ?? m.price,
-    }));
-  }
-  // A few of the store's products shown in the preview (for reference only) until
-  // the strategy has its own. Plain placeholders if there are none.
-  let previewSamples: OfferModule[] = [];
+/**
+ * A few of the store's products shown in the preview (for reference only) until the
+ * strategy has its own. Plain placeholders if there are none or Shopify doesn't answer.
+ */
+async function shopPreviewSamples(
+  admin: Awaited<ReturnType<typeof authenticate.admin>>["admin"],
+): Promise<OfferModule[]> {
+  let samples: OfferModule[] = [];
   try {
     const sr = await admin.graphql(
       `#graphql
@@ -2179,7 +2154,7 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
       } | null;
       variants: { nodes: { id: string; price: string }[] };
     }[];
-    previewSamples = nodes
+    samples = nodes
       .filter((p) => p.variants.nodes.length)
       .map((p) => ({
         productId: p.id,
@@ -2191,45 +2166,129 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   } catch (e) {
     console.error("preview samples", e);
   }
-  if (!previewSamples.length)
-    previewSamples = [49, 29, 19].map((price, i) => ({
-      productId: `sample-${i}`,
-      variantId: "",
-      title: "Sample product",
-      image: null,
-      price,
+  return samples.length
+    ? samples
+    : [49, 29, 19].map((price, i) => ({
+        productId: `sample-${i}`,
+        variantId: "",
+        title: "Sample product",
+        image: null,
+        price,
+      }));
+}
+
+export const loader = async ({ request, params }: LoaderFunctionArgs) => {
+  const { session, admin } = await authenticate.admin(request);
+  const shop = session.shop;
+  const offer = await db.offer.findFirst({ where: { id: params.id, shop } });
+  if (!offer) throw redirect("/app/strategies");
+
+  // Older strategies kept the product on the offer itself.
+  let modules = parseModules(offer.modules);
+  if (!modules.length && offer.productId)
+    modules = [
+      {
+        productId: offer.productId,
+        variantId: offer.variantId,
+        title: offer.productTitle,
+        image: offer.productImage,
+        price: 0,
+      },
+    ];
+
+  // Everything below is independent of each other: start it all at once, so opening
+  // the editor costs one round trip to Shopify instead of several in a row.
+  const [
+    settings,
+    others,
+    shopData,
+    priceNodes,
+    previewSamples,
+    connected,
+    shopMarkets,
+    segments,
+    productTags,
+    productTypes,
+    metafieldRefs,
+    splitTest,
+    content,
+  ] = await Promise.all([
+    getSettings(shop),
+    db.offer.findMany({
+      where: { shop, id: { not: offer.id } },
+      select: { id: true, title: true, status: true },
+      orderBy: { updatedAt: "desc" },
+    }),
+    admin
+      .graphql(
+        `#graphql
+      query StrategyEditorShop { shop { currencyCode shipsToCountries ianaTimezone } }`,
+      )
+      .then(async (res) => (await res.json()).data?.shop),
+    // Live prices for the preview.
+    modules.length
+      ? modulePriceNodes(
+          admin,
+          modules.map((m) => m.variantId).filter(Boolean),
+        )
+      : Promise.resolve([] as ModulePriceNode[]),
+    shopPreviewSamples(admin),
+    connectedIntegrations(shop).catch(() => [] as string[]),
+    shopMarketCountries(admin),
+    shopSegments(admin),
+    shopProductTags(admin),
+    shopProductTypes(admin),
+    shopMetafieldRefs(admin),
+    // Variant B of a split test: link back to the test.
+    db.splitTest.findFirst({
+      where: { shop, variantId: offer.id, status: { in: ["DRAFT", "RUNNING"] } },
+      select: { id: true, name: true, status: true },
+    }),
+    // Content blocks are shared saved blocks the strategy links ({ ref }); ones
+    // stored in the strategy itself (saved before) move to the library first.
+    moveInlineBlocks(shop, offer.id, offer.content).then(async (contentJson) => ({
+      contentJson,
+      library: await blockLibrary(shop, 200),
+    })),
+  ]);
+  const shopTz = (shopData?.ianaTimezone as string) || "UTC";
+  const tz = offer.scheduleTz || shopTz;
+  const start = utcToZoned(offer.startsAt, tz);
+  const end = utcToZoned(offer.endsAt, tz);
+
+  // Option names of each product (Group of Products → Separate offers).
+  const productOptions: Record<string, string[]> = {};
+  // Variant names ("Small") for the One-click preview's Options box.
+  const variantTitles: Record<string, string> = {};
+  if (modules.length) {
+    const price = new Map(
+      priceNodes.filter((n) => n?.id).map((n) => [n!.id!, Number(n!.price)]),
+    );
+    for (const n of priceNodes)
+      if (n?.id && n.title && n.title !== "Default Title")
+        variantTitles[n.id] = n.title;
+    for (const n of priceNodes)
+      if (n?.product)
+        productOptions[n.product.id] = n.product.options
+          .map((o) => o.name)
+          // "Title" is Shopify's option for products without variants.
+          .filter((o) => o !== "Title");
+    modules = modules.map((m) => ({
+      ...m,
+      price: price.get(m.variantId) ?? m.price,
     }));
+  }
 
   const conditions = parseConditions(offer.conditions);
-  const connected = await connectedIntegrations(shop).catch(
-    () => [] as string[],
-  );
-  const [shopMarkets, segments, productTags, productTypes, metafieldRefs] =
-    await Promise.all([
-      shopMarketCountries(admin),
-      shopSegments(admin),
-      shopProductTags(admin),
-      shopProductTypes(admin),
-      shopMetafieldRefs(admin),
-    ]);
   const inMarkets = new Set(shopMarkets.flatMap((m) => m.countries));
-  // Variant B of a split test: link back to the test.
-  const splitTest = await db.splitTest.findFirst({
-    where: { shop, variantId: offer.id, status: { in: ["DRAFT", "RUNNING"] } },
-    select: { id: true, name: true, status: true },
-  });
-  // Content blocks are shared saved blocks the strategy links ({ ref }); ones
-  // stored in the strategy itself (saved before) move to the library first.
-  const contentJson = await moveInlineBlocks(shop, offer.id, offer.content);
-  const savedBlocks: SavedBlockItem[] = (await blockLibrary(shop, 200)).map(
-    (b) => ({
-      id: b.id,
-      name: b.name,
-      block: b.block,
-      status: b.status,
-      usedBy: b.usedBy.length,
-    }),
-  );
+  const { contentJson } = content;
+  const savedBlocks: SavedBlockItem[] = content.library.map((b) => ({
+    id: b.id,
+    name: b.name,
+    block: b.block,
+    status: b.status,
+    usedBy: b.usedBy.length,
+  }));
   const known = new Set(savedBlocks.map((b) => b.id));
 
   return {
@@ -2444,12 +2503,6 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
     return { ok: true, intent, message: "Block deleted" };
   }
 
-  if (intent === "delete") {
-    await endTestsFor(shop, [String(params.id)]);
-    await db.offer.deleteMany({ where: { id: params.id, shop } });
-    return redirect("/app/strategies");
-  }
-
   // Global settings (shared by every strategy), saved on their own.
   if (intent === "globalDiscount") {
     const raw = String(fd.get("value") ?? "").trim();
@@ -2607,6 +2660,17 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
       splitOption: str(f.splitOption, 40),
     },
   });
+  // The header's Publish / Unpublish button says what happened.
+  if (fd.get("publish"))
+    return {
+      ok: true,
+      message:
+        status === "ACTIVE"
+          ? "Strategy published"
+          : status === "SCHEDULED"
+            ? "Strategy scheduled to go live"
+            : "Strategy unpublished",
+    };
   return {
     ok: true,
     message:
@@ -2661,11 +2725,16 @@ function Card({
   heading,
   description,
   aside,
+  tip,
+  tipId,
   children,
 }: {
   heading: React.ReactNode;
   description?: React.ReactNode;
   aside?: React.ReactNode;
+  /** ⓘ right after the heading, with this tooltip (like SectionCard). */
+  tip?: string;
+  tipId?: string;
   children?: React.ReactNode;
 }) {
   return (
@@ -2678,7 +2747,15 @@ function Card({
           gap="base"
         >
           <s-stack gap="small-300">
-            <s-heading>{heading}</s-heading>
+            <s-stack direction="inline" gap="small-200" alignItems="center">
+              <s-heading>{heading}</s-heading>
+              {tip && tipId ? (
+                <>
+                  <s-tooltip id={tipId}>{tip}</s-tooltip>
+                  <s-icon type="info" tone="neutral" interestFor={tipId} />
+                </>
+              ) : null}
+            </s-stack>
             {description ? (
               <s-text color="subdued">{description}</s-text>
             ) : null}
@@ -3399,6 +3476,7 @@ function SectionCard({
   tip,
   tipId,
   badge,
+  inset = false,
   children,
 }: {
   icon: "globe" | "person-segment" | "product" | "discount";
@@ -3408,24 +3486,28 @@ function SectionCard({
   tipId?: string;
   /** Shown right after the heading (e.g. the discount, in green). */
   badge?: React.ReactNode;
+  /** Heading and line moved in to line up with the card's content. */
+  inset?: boolean;
   children: React.ReactNode;
 }) {
   return (
     <s-stack gap="small">
-      <s-stack gap="small-400">
-        <s-stack direction="inline" gap="small-200" alignItems="center">
-          <s-icon type={icon} />
-          <s-heading>{heading}</s-heading>
-          {badge}
-          {tip && tipId ? (
-            <>
-              <s-tooltip id={tipId}>{tip}</s-tooltip>
-              <s-icon type="info" tone="neutral" interestFor={tipId} />
-            </>
-          ) : null}
+      <div style={inset ? { paddingInlineStart: 16 } : undefined}>
+        <s-stack gap="small-400">
+          <s-stack direction="inline" gap="small-200" alignItems="center">
+            <s-icon type={icon} />
+            <s-heading>{heading}</s-heading>
+            {badge}
+            {tip && tipId ? (
+              <>
+                <s-tooltip id={tipId}>{tip}</s-tooltip>
+                <s-icon type="info" tone="neutral" interestFor={tipId} />
+              </>
+            ) : null}
+          </s-stack>
+          <s-text color="subdued">{description}</s-text>
         </s-stack>
-        <s-text color="subdued">{description}</s-text>
-      </s-stack>
+      </div>
       <s-section>{children}</s-section>
     </s-stack>
   );
@@ -4117,6 +4199,18 @@ export default function StrategyEditor() {
     else
       (el as (HTMLElement & { hideOverlay?: () => void }) | null)?.hideOverlay?.();
   };
+  // Strategy Discount: the fields edit the form live; Cancel / ✕ / Esc put back what was
+  // there when the popup opened, Save keeps it.
+  const discountSnap = useRef<DiscountFields | null>(null);
+  const openDiscount = () => {
+    discountSnap.current = pickDiscount(f);
+    open("strategy-discount-modal");
+  };
+  const cancelDiscount = () => {
+    const snap = discountSnap.current;
+    if (snap) setF((p) => ({ ...p, ...snap }));
+    close("strategy-discount-modal");
+  };
   const ready = f.placements.length > 0;
   // One-click Free Shipping, Checkout Offers and One-click upsell strategies stay on
   // their placement (set when created), so they don't get the Placement card.
@@ -4147,6 +4241,8 @@ export default function StrategyEditor() {
   };
   // Keeps the latest markets for the picker's close handler.
   const marketsRef = useRef(f.markets);
+  // Set by Done, so the close handler doesn't undo the mode Done just chose.
+  const marketsDone = useRef(false);
   useEffect(() => {
     marketsRef.current = f.markets;
   }, [f.markets]);
@@ -4846,16 +4942,41 @@ export default function StrategyEditor() {
     setPendingPage(null);
     if (result?.ok) navigate(go);
   }, [navigation.state, pendingPage, result, navigate]);
+  // Save (send it), then go to `url` once the save succeeded; a failed save stays here.
+  const saveAndGo = (url: string, send: () => void) => {
+    sawSubmit.current = false;
+    setPendingPage(url);
+    send();
+  };
   const openBlockPage = (url: string) => {
     close("content-modal");
     if (!dirty) {
       navigate(url);
       return;
     }
-    sawSubmit.current = false;
-    setPendingPage(url);
-    formRef.current?.requestSubmit();
+    saveAndGo(url, () => formRef.current?.requestSubmit());
   };
+  // Save bar: Save goes to the Upsell Strategies list; Discard goes back to Templates.
+  const saveStrategy = () =>
+    saveAndGo("/app/strategies", () => formRef.current?.requestSubmit());
+  const discardStrategy = () => {
+    setF(d.form);
+    navigate("/app/strategies/templates");
+  };
+  // Header button: Publish (Draft/Archived) or Unpublish (Active/Scheduled), by the saved status.
+  // It saves the whole form (unsaved edits too) with the new status - the usual checks apply -
+  // then goes to the Upsell Strategies list.
+  const live = d.form.status === "ACTIVE" || d.form.status === "SCHEDULED";
+  const publishing =
+    navigation.state === "submitting" &&
+    navigation.formData?.get("publish") === "1";
+  const publish = (status: Status) =>
+    saveAndGo("/app/strategies", () =>
+      submit(
+        { data: JSON.stringify({ ...f, status }), publish: "1" },
+        { method: "post" },
+      ),
+    );
   // Add: the popup (templates and saved blocks). Edit: the block's own page.
   const editContent = (i: number | null) => {
     const b = i === null ? undefined : blocksById.get(f.content[i]);
@@ -5298,19 +5419,25 @@ export default function StrategyEditor() {
       <s-link slot="breadcrumb-actions" href="/app/strategies">
         Strategies
       </s-link>
-      <s-button
-        slot="secondary-actions"
-        tone="critical"
-        onClick={() => submit({ intent: "delete" }, { method: "post" })}
-      >
-        Delete strategy
-      </s-button>
+      {/* Publish / Unpublish (follows the saved status). Variant B of a split test stays a draft. */}
+      {d.splitTest ? null : (
+        <s-button
+          slot="primary-action"
+          variant="primary"
+          loading={publishing}
+          onClick={() => publish(live ? "DRAFT" : "ACTIVE")}
+        >
+          {live ? "Unpublish" : "Publish strategy"}
+        </s-button>
+      )}
 
+      {/* Grey pill buttons (Use it, Products, Source, Content block, Add discount). */}
+      <style>{PC_BTN_CSS}</style>
       <StateSaveBar
         id="strategy-save-bar"
         dirty={dirty}
-        onSave={() => formRef.current?.requestSubmit()}
-        onDiscard={() => setF(d.form)}
+        onSave={saveStrategy}
+        onDiscard={discardStrategy}
       />
       <Form method="post" ref={formRef}>
         <input type="hidden" name="data" value={value} />
@@ -5756,7 +5883,6 @@ export default function StrategyEditor() {
                         tipId="offer-tip"
                         tip="The first product that isn't already in the order is offered first. Drag products to reorder."
                       >
-                        <style>{PC_BTN_CSS}</style>
                         <s-stack gap="base">
                           {!f.rules.some((r) => r.rule === "RELATED") ? (
                             <s-box
@@ -6102,9 +6228,18 @@ export default function StrategyEditor() {
                                       )
                                     }
                                   />
-                                  <s-modal
+                                  <AppDialog
                                     id={`configure-${i}`}
                                     heading={MODULE_LABEL[m.kind ?? "SINGLE"]}
+                                    footer={
+                                      <button
+                                        type="button"
+                                        className="ap-btn primary"
+                                        onClick={() => close(`configure-${i}`)}
+                                      >
+                                        Done
+                                      </button>
+                                    }
                                   >
                                     <s-stack gap="base">
                                       <s-stack
@@ -6181,14 +6316,7 @@ export default function StrategyEditor() {
                                         }
                                       />
                                     </s-stack>
-                                    <s-button
-                                      slot="primary-action"
-                                      commandFor={`configure-${i}`}
-                                      command="--hide"
-                                    >
-                                      Done
-                                    </s-button>
-                                  </s-modal>
+                                  </AppDialog>
                                 </s-grid>
                               </s-box>
                             </div>
@@ -6469,6 +6597,7 @@ export default function StrategyEditor() {
                             icon="discount"
                             heading="Strategy discount"
                             description="Offer a unique discount if customers add products from this strategy."
+                            inset
                             badge={
                               has ? (
                                 <s-badge tone="success">
@@ -6477,6 +6606,19 @@ export default function StrategyEditor() {
                               ) : null
                             }
                           >
+                            {/* No discount yet: just "Add discount" (like the reference). */}
+                            {!has && !f.discountCode ? (
+                              <s-stack direction="inline">
+                                <button
+                                  type="button"
+                                  className="pc-btn"
+                                  onClick={openDiscount}
+                                >
+                                  <s-icon type="discount" size="small" />
+                                  Add discount
+                                </button>
+                              </s-stack>
+                            ) : (
                             <s-stack gap="small">
                               <s-grid
                                 gridTemplateColumns="minmax(0, 1fr) minmax(0, 1fr) auto"
@@ -6501,9 +6643,7 @@ export default function StrategyEditor() {
                                   alignItems="center"
                                 >
                                   <s-button
-                                    onClick={() =>
-                                      open("strategy-discount-modal")
-                                    }
+                                    onClick={openDiscount}
                                   >
                                     Edit
                                   </s-button>
@@ -6528,6 +6668,7 @@ export default function StrategyEditor() {
                                 </s-stack>
                               ) : null}
                             </s-stack>
+                            )}
                           </SectionCard>
                         );
                       })()}
@@ -6567,20 +6708,9 @@ export default function StrategyEditor() {
                       </Card>
 
                       <Card
-                        heading={
-                          <>
-                            Product Offer Behavior{" "}
-                            <s-tooltip id="behavior-tip">
-                              What a customer sees once every product here has
-                              been offered.
-                            </s-tooltip>
-                            <s-icon
-                              type="info"
-                              interestFor="behavior-tip"
-                              size="small"
-                            />
-                          </>
-                        }
+                        heading="Product Offer Behavior"
+                        tip="What a customer sees once every product here has been offered."
+                        tipId="behavior-tip"
                         description="Define what happens after showing all products in this strategy."
                       >
                         <s-choice-list
@@ -6632,7 +6762,7 @@ export default function StrategyEditor() {
                             <s-option value="">Choose a strategy</s-option>
                             {d.others.map((o) => (
                               <s-option key={o.id} value={o.id}>
-                                {o.title}
+                                {`${o.title} (${(STATUS_LABEL[o.status as Status] ?? o.status).toLowerCase()})`}
                               </s-option>
                             ))}
                           </s-select>
@@ -6912,13 +7042,13 @@ export default function StrategyEditor() {
                       <s-button
                         variant="primary"
                         icon="discount"
-                        commandFor="global-discount-modal"
+                        onClick={() => open("global-discount-modal")}
                       >
                         Set global discount
                       </s-button>
                       <s-button
                         variant="tertiary"
-                        commandFor="product-discounts-modal"
+                        onClick={() => open("product-discounts-modal")}
                       >
                         Manage specific products
                       </s-button>
@@ -7063,7 +7193,15 @@ export default function StrategyEditor() {
       </Form>
 
       {/* Preview → Customize: the texts customers see */}
-      <s-modal id="texts-modal" heading="Customize">
+      <AppDialog
+        id="texts-modal"
+        heading="Customize"
+        footer={
+          <button type="button" className="ap-btn primary" onClick={() => close("texts-modal")}>
+            Done
+          </button>
+        }
+      >
         <s-stack gap="base">
           <s-text-field
             label="Headline"
@@ -7085,251 +7223,278 @@ export default function StrategyEditor() {
             onInput={(e) => set("buttonText", e.currentTarget.value)}
           />
         </s-stack>
-        <s-button
-          slot="primary-action"
-          commandFor="texts-modal"
-          command="--hide"
-        >
-          Done
-        </s-button>
-      </s-modal>
+      </AppDialog>
 
-      {/* Strategy discount (Edit discount / guided "at") */}
-      <s-modal id="strategy-discount-modal" heading="Strategy Discount">
-        <s-stack gap="base">
-          <s-choice-list
-            label="Discount type"
-            labelAccessibilityVisibility="exclusive"
-            values={[f.discountType]}
-            onChange={(e) => {
-              const t =
-                (e.currentTarget as unknown as { values: string[] })
-                  .values[0] ?? "PERCENTAGE";
-              setF((p) => ({
-                ...p,
-                discountType: t,
-                discountValue: t === p.discountType ? p.discountValue : 0,
-              }));
-            }}
+      {/* Strategy discount (Edit discount / guided "at"): the app's own popup, like the reference.
+          A click on the backdrop or Esc cancels, like the ✕. */}
+      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions */}
+      <dialog
+        id="strategy-discount-modal"
+        className="ap-dialog"
+        aria-labelledby="sd-heading"
+        onCancel={(e) => {
+          e.preventDefault();
+          cancelDiscount();
+        }}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) cancelDiscount();
+        }}
+      >
+        <div className="ap-head">
+          <h2 id="sd-heading" className="ap-heading">
+            Strategy Discount
+          </h2>
+          <button
+            type="button"
+            className="ap-close"
+            aria-label="Close"
+            onClick={cancelDiscount}
           >
-            <s-choice value="PERCENTAGE">Percentage off</s-choice>
-            <s-choice value="FIXED_AMOUNT">Fixed amount off</s-choice>
-            <s-choice value="SET_PRICE">Set price</s-choice>
-            <s-choice value="BUY_X_GET_Y">Buy X, get Y</s-choice>
-          </s-choice-list>
-
-          {f.discountType === "PERCENTAGE" ? (
-            <s-number-field
-              label="Discount percentage"
-              prefix="%"
-              min={0}
-              max={100}
-              value={String(f.discountValue)}
-              onInput={(e) =>
-                set(
-                  "discountValue",
-                  Math.max(
-                    0,
-                    Math.min(100, Number(e.currentTarget.value) || 0),
-                  ),
-                )
-              }
-            />
-          ) : null}
-          {f.discountType === "FIXED_AMOUNT" ? (
-            <s-money-field
-              label={`Amount off (${d.currency})`}
-              min={0}
-              value={String(f.discountValue)}
-              onInput={(e) =>
-                set(
-                  "discountValue",
-                  Math.max(0, Number(e.currentTarget.value) || 0),
-                )
-              }
-            />
-          ) : null}
-          {f.discountType === "SET_PRICE" ? (
-            <s-money-field
-              label={`Price customers pay (${d.currency})`}
-              min={0}
-              value={String(f.discountValue)}
-              details="If the product already costs less, the lower price is used."
-              onInput={(e) =>
-                set(
-                  "discountValue",
-                  Math.max(0, Number(e.currentTarget.value) || 0),
-                )
-              }
-            />
-          ) : null}
-          {f.discountType === "BUY_X_GET_Y" ? (
-            <s-grid
-              gridTemplateColumns="minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr)"
-              gap="small"
-            >
-              <s-number-field
-                label="Buy"
-                min={1}
-                max={10}
-                value={String(f.buyQty)}
-                onInput={(e) =>
-                  set(
-                    "buyQty",
-                    Math.max(1, Math.round(Number(e.currentTarget.value) || 1)),
-                  )
-                }
-              />
-              <s-number-field
-                label="Get"
-                min={1}
-                max={10}
-                value={String(f.getQty)}
-                onInput={(e) =>
-                  set(
-                    "getQty",
-                    Math.max(1, Math.round(Number(e.currentTarget.value) || 1)),
-                  )
-                }
-              />
-              <s-number-field
-                label="At % off"
-                min={0}
-                max={100}
-                suffix="%"
-                value={String(f.getPercent)}
-                onInput={(e) =>
-                  set(
-                    "getPercent",
-                    Math.max(
-                      0,
-                      Math.min(100, Number(e.currentTarget.value) || 0),
-                    ),
-                  )
-                }
-              />
-            </s-grid>
-          ) : null}
-
-          {f.discountType === "PERCENTAGE" ||
-          f.discountType === "FIXED_AMOUNT" ? (
-            <>
+            <s-icon type="x" />
+          </button>
+        </div>
+        <div className="ap-body">
+          <div className="ap-pad">
+            <s-stack gap="base">
               <s-choice-list
-                label="If the product is already on sale"
-                values={[f.stackWithSale ? "STACK" : "ONCE"]}
-                onChange={(e) =>
-                  set(
-                    "stackWithSale",
-                    (e.currentTarget as unknown as { values: string[] })
-                      .values[0] === "STACK",
-                  )
-                }
-              >
-                <s-choice value="STACK">
-                  Give my discount on top of the sale
-                </s-choice>
-                <s-choice value="ONCE">Don&apos;t discount it twice</s-choice>
-              </s-choice-list>
-              <s-box padding="base" background="subdued" borderRadius="base">
-                <s-stack gap="small-200">
-                  <s-text color="subdued">
-                    Say a {money(100)} product is on sale for {money(60)}:
-                  </s-text>
-                  <s-stack direction="inline" justifyContent="space-between">
-                    <s-text>On top of the sale</s-text>
-                    <s-text type="strong">
-                      {money(
-                        discountedPrice(60, { ...f, stackWithSale: true }, 100),
-                      )}
-                    </s-text>
-                  </s-stack>
-                  <s-stack direction="inline" justifyContent="space-between">
-                    <s-text>Not twice</s-text>
-                    <s-text type="strong">
-                      {money(
-                        discountedPrice(
-                          60,
-                          { ...f, stackWithSale: false },
-                          100,
-                        ),
-                      )}
-                    </s-text>
-                  </s-stack>
-                </s-stack>
-              </s-box>
-              {/* Only these two become a Shopify discount code (at checkout). */}
-              <s-choice-list
-                label="Combines with"
-                multiple
-                details="Applies to the discount code used at checkout."
-                values={[
-                  ...(f.combineProduct ? ["PRODUCT"] : []),
-                  ...(f.combineOrder ? ["ORDER"] : []),
-                  ...(f.combineShipping ? ["SHIPPING"] : []),
-                ]}
+                label="Discount type"
+                labelAccessibilityVisibility="exclusive"
+                values={[f.discountType]}
                 onChange={(e) => {
-                  const v = (e.currentTarget as unknown as { values: string[] })
-                    .values;
+                  const t =
+                    (e.currentTarget as unknown as { values: string[] })
+                      .values[0] ?? "PERCENTAGE";
                   setF((p) => ({
                     ...p,
-                    combineProduct: v.includes("PRODUCT"),
-                    combineOrder: v.includes("ORDER"),
-                    combineShipping: v.includes("SHIPPING"),
+                    discountType: t,
+                    discountValue: t === p.discountType ? p.discountValue : 0,
                   }));
                 }}
               >
-                <s-choice value="PRODUCT">Product discounts</s-choice>
-                <s-choice value="ORDER">Order discounts</s-choice>
-                <s-choice value="SHIPPING">Shipping discounts</s-choice>
+                <s-choice value="PERCENTAGE">Percentage off</s-choice>
+                <s-choice value="FIXED_AMOUNT">Fixed amount off</s-choice>
+                <s-choice value="SET_PRICE">Set price</s-choice>
+                <s-choice value="BUY_X_GET_Y">Buy X, get Y</s-choice>
               </s-choice-list>
-            </>
-          ) : null}
-          {f.discountType === "BUY_X_GET_Y" ? (
-            <s-text color="subdued">
-              Customers pick the quantity on the one-click upsell. For every{" "}
-              {f.buyQty + f.getQty} they add, {f.getQty}{" "}
-              {f.getPercent >= 100 ? "are free" : `get ${f.getPercent}% off`}.
-            </s-text>
-          ) : null}
 
-          <s-text-field
-            label="Discount code"
-            icon="discount"
-            value={f.discountCode}
-            details="The discount name customers will see in their cart"
-            onInput={(e) =>
-              set(
-                "discountCode",
-                e.currentTarget.value.toUpperCase().replace(/\s+/g, ""),
-              )
-            }
-          />
-          <s-stack direction="inline">
-            <s-button
-              tone="critical"
-              onClick={() => {
-                setF((p) => ({
-                  ...p,
-                  discountType: "PERCENTAGE",
-                  discountValue: 0,
-                  discountCode: "",
-                }));
-                close("strategy-discount-modal");
-              }}
-            >
-              Remove discount
-            </s-button>
-          </s-stack>
-        </s-stack>
-        <s-button
-          slot="primary-action"
-          variant="primary"
-          commandFor="strategy-discount-modal"
-          command="--hide"
-        >
-          Done
-        </s-button>
-      </s-modal>
+              {f.discountType === "PERCENTAGE" ? (
+                <s-number-field
+                  label="Discount percentage"
+                  prefix="%"
+                  min={0}
+                  max={100}
+                  value={String(f.discountValue)}
+                  onInput={(e) =>
+                    set(
+                      "discountValue",
+                      Math.max(
+                        0,
+                        Math.min(100, Number(e.currentTarget.value) || 0),
+                      ),
+                    )
+                  }
+                />
+              ) : null}
+              {f.discountType === "FIXED_AMOUNT" ? (
+                <s-money-field
+                  label={`Amount off (${d.currency})`}
+                  min={0}
+                  value={String(f.discountValue)}
+                  onInput={(e) =>
+                    set(
+                      "discountValue",
+                      Math.max(0, Number(e.currentTarget.value) || 0),
+                    )
+                  }
+                />
+              ) : null}
+              {f.discountType === "SET_PRICE" ? (
+                <s-money-field
+                  label={`Price customers pay (${d.currency})`}
+                  min={0}
+                  value={String(f.discountValue)}
+                  details="If the product already costs less, the lower price is used."
+                  onInput={(e) =>
+                    set(
+                      "discountValue",
+                      Math.max(0, Number(e.currentTarget.value) || 0),
+                    )
+                  }
+                />
+              ) : null}
+              {f.discountType === "BUY_X_GET_Y" ? (
+                <s-grid
+                  gridTemplateColumns="minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr)"
+                  gap="small"
+                >
+                  <s-number-field
+                    label="Buy"
+                    min={1}
+                    max={10}
+                    value={String(f.buyQty)}
+                    onInput={(e) =>
+                      set(
+                        "buyQty",
+                        Math.max(1, Math.round(Number(e.currentTarget.value) || 1)),
+                      )
+                    }
+                  />
+                  <s-number-field
+                    label="Get"
+                    min={1}
+                    max={10}
+                    value={String(f.getQty)}
+                    onInput={(e) =>
+                      set(
+                        "getQty",
+                        Math.max(1, Math.round(Number(e.currentTarget.value) || 1)),
+                      )
+                    }
+                  />
+                  <s-number-field
+                    label="At % off"
+                    min={0}
+                    max={100}
+                    suffix="%"
+                    value={String(f.getPercent)}
+                    onInput={(e) =>
+                      set(
+                        "getPercent",
+                        Math.max(
+                          0,
+                          Math.min(100, Number(e.currentTarget.value) || 0),
+                        ),
+                      )
+                    }
+                  />
+                </s-grid>
+              ) : null}
+
+              {f.discountType === "PERCENTAGE" ||
+              f.discountType === "FIXED_AMOUNT" ? (
+                <>
+                  <s-choice-list
+                    label="If the product is already on sale"
+                    values={[f.stackWithSale ? "STACK" : "ONCE"]}
+                    onChange={(e) =>
+                      set(
+                        "stackWithSale",
+                        (e.currentTarget as unknown as { values: string[] })
+                          .values[0] === "STACK",
+                      )
+                    }
+                  >
+                    <s-choice value="STACK">
+                      Give my discount on top of the sale
+                    </s-choice>
+                    <s-choice value="ONCE">Don&apos;t discount it twice</s-choice>
+                  </s-choice-list>
+                  <s-box padding="base" background="subdued" borderRadius="base">
+                    <s-stack gap="small-200">
+                      <s-text color="subdued">
+                        Say a {money(100)} product is on sale for {money(60)}:
+                      </s-text>
+                      <s-stack direction="inline" justifyContent="space-between">
+                        <s-text>On top of the sale</s-text>
+                        <s-text type="strong">
+                          {money(
+                            discountedPrice(60, { ...f, stackWithSale: true }, 100),
+                          )}
+                        </s-text>
+                      </s-stack>
+                      <s-stack direction="inline" justifyContent="space-between">
+                        <s-text>Not twice</s-text>
+                        <s-text type="strong">
+                          {money(
+                            discountedPrice(
+                              60,
+                              { ...f, stackWithSale: false },
+                              100,
+                            ),
+                          )}
+                        </s-text>
+                      </s-stack>
+                    </s-stack>
+                  </s-box>
+                  {/* Only these two become a Shopify discount code (at checkout). */}
+                  <s-choice-list
+                    label="Combines with"
+                    multiple
+                    details="Applies to the discount code used at checkout."
+                    values={[
+                      ...(f.combineProduct ? ["PRODUCT"] : []),
+                      ...(f.combineOrder ? ["ORDER"] : []),
+                      ...(f.combineShipping ? ["SHIPPING"] : []),
+                    ]}
+                    onChange={(e) => {
+                      const v = (e.currentTarget as unknown as { values: string[] })
+                        .values;
+                      setF((p) => ({
+                        ...p,
+                        combineProduct: v.includes("PRODUCT"),
+                        combineOrder: v.includes("ORDER"),
+                        combineShipping: v.includes("SHIPPING"),
+                      }));
+                    }}
+                  >
+                    <s-choice value="PRODUCT">Product discounts</s-choice>
+                    <s-choice value="ORDER">Order discounts</s-choice>
+                    <s-choice value="SHIPPING">Shipping discounts</s-choice>
+                  </s-choice-list>
+                </>
+              ) : null}
+              {f.discountType === "BUY_X_GET_Y" ? (
+                <s-text color="subdued">
+                  Customers pick the quantity on the one-click upsell. For every{" "}
+                  {f.buyQty + f.getQty} they add, {f.getQty}{" "}
+                  {f.getPercent >= 100 ? "are free" : `get ${f.getPercent}% off`}.
+                </s-text>
+              ) : null}
+
+              <s-text-field
+                label="Discount code"
+                icon="discount"
+                value={f.discountCode}
+                details="The discount name customers will see in their cart"
+                onInput={(e) =>
+                  set(
+                    "discountCode",
+                    e.currentTarget.value.toUpperCase().replace(/\s+/g, ""),
+                  )
+                }
+              />
+              <s-stack direction="inline">
+                <s-button
+                  tone="critical"
+                  onClick={() => {
+                    setF((p) => ({
+                      ...p,
+                      discountType: "PERCENTAGE",
+                      discountValue: 0,
+                      discountCode: "",
+                    }));
+                    close("strategy-discount-modal");
+                  }}
+                >
+                  Remove discount
+                </s-button>
+              </s-stack>
+            </s-stack>
+          </div>
+        </div>
+        <div className="ap-foot ap-ruled">
+          <button type="button" className="ap-btn" onClick={cancelDiscount}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="ap-btn primary"
+            onClick={() => close("strategy-discount-modal")}
+          >
+            Save
+          </button>
+        </div>
+      </dialog>
 
       {/* Products → "Select products": the app's own picker (like the reference) */}
       <style>{DIALOG_CSS + MARKET_CSS + PICKER_CSS}</style>
@@ -7712,7 +7877,25 @@ export default function StrategyEditor() {
       </dialog>
 
       {/* Products → Group of Products (like the reference): the products, message and quantity */}
-      <s-modal id="group-modal" heading="Group of Products">
+      <AppDialog
+        id="group-modal"
+        heading="Group of Products"
+        footer={
+          <>
+            <button type="button" className="ap-btn" onClick={() => close("group-modal")}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="ap-btn primary"
+              disabled={!groupDraft.products.length && !groupModules.length}
+              onClick={saveGroup}
+            >
+              Save
+            </button>
+          </>
+        }
+      >
         <s-stack gap="base">
           <s-stack direction="inline" gap="small" alignItems="center">
             <SourceTile icon="product-list" />
@@ -8010,32 +8193,36 @@ export default function StrategyEditor() {
               : null}
           </s-stack>
         </s-stack>
-        <s-button
-          slot="primary-action"
-          variant="primary"
-          disabled={!groupDraft.products.length && !groupModules.length}
-          onClick={saveGroup}
-        >
-          Save
-        </s-button>
-        <s-button
-          slot="secondary-actions"
-          commandFor="group-modal"
-          command="--hide"
-        >
-          Cancel
-        </s-button>
-      </s-modal>
+      </AppDialog>
 
       {/* Markets */}
-      <s-modal
+      <AppDialog
         id="markets-modal"
         heading="Choose markets"
-        size="base"
-        // Closed with nothing picked (Cancel, ✕): back to All markets.
-        onAfterHide={() => {
-          if (!marketsRef.current.length) setMarketMode("ALL");
+        // Closed with nothing picked (Cancel, ✕, Esc): back to All markets. Done sets its own mode.
+        onClose={() => {
+          if (!marketsDone.current && !marketsRef.current.length) setMarketMode("ALL");
+          marketsDone.current = false;
         }}
+        footer={
+          <>
+            <button type="button" className="ap-btn" onClick={() => close("markets-modal")}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="ap-btn primary"
+              onClick={() => {
+                set("markets", marketDraft);
+                setMarketMode(marketDraft.length ? "SPECIFIC" : "ALL");
+                marketsDone.current = true;
+                close("markets-modal");
+              }}
+            >
+              Done
+            </button>
+          </>
+        }
       >
         <style>{MARKET_CSS}</style>
         <s-stack gap="base">
@@ -8161,25 +8348,7 @@ export default function StrategyEditor() {
             );
           })()}
         </s-stack>
-        <s-button
-          slot="primary-action"
-          variant="primary"
-          onClick={() => {
-            set("markets", marketDraft);
-            setMarketMode(marketDraft.length ? "SPECIFIC" : "ALL");
-            close("markets-modal");
-          }}
-        >
-          Done
-        </s-button>
-        <s-button
-          slot="secondary-actions"
-          commandFor="markets-modal"
-          command="--hide"
-        >
-          Cancel
-        </s-button>
-      </s-modal>
+      </AppDialog>
 
       {/* Products and content → Add source (like the reference: Manual / Automatic / More sources) */}
       <style>{SRC_CSS}</style>
@@ -8530,9 +8699,29 @@ export default function StrategyEditor() {
       </dialog>
 
       {/* Add filter → the picked filter's settings (e.g. Products in cart → Select products) */}
-      <s-modal
+      <AppDialog
         id="filter-edit-modal"
         heading={filterDraft ? FILTER_LABEL[filterDraft.type] : "Add filter"}
+        footer={
+          <>
+            <button type="button" className="ap-btn" onClick={() => close("filter-edit-modal")}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="ap-btn primary"
+              disabled={!filterDraft}
+              onClick={() => {
+                if (!filterDraft) return;
+                if (filterEditIndex === null) addFilter(filterDraft);
+                else setCondition(filterEditIndex, filterDraft);
+                close("filter-edit-modal");
+              }}
+            >
+              {filterEditIndex === null ? "Add filter" : "Save"}
+            </button>
+          </>
+        }
       >
         {filterDraft ? (
           <s-stack gap="base">
@@ -8561,30 +8750,34 @@ export default function StrategyEditor() {
             />
           </s-stack>
         ) : null}
-        <s-button
-          slot="primary-action"
-          variant="primary"
-          disabled={!filterDraft}
-          onClick={() => {
-            if (!filterDraft) return;
-            if (filterEditIndex === null) addFilter(filterDraft);
-            else setCondition(filterEditIndex, filterDraft);
-            close("filter-edit-modal");
-          }}
-        >
-          {filterEditIndex === null ? "Add filter" : "Save"}
-        </s-button>
-        <s-button
-          slot="secondary-actions"
-          commandFor="filter-edit-modal"
-          command="--hide"
-        >
-          Cancel
-        </s-button>
-      </s-modal>
+      </AppDialog>
 
       {/* Product Tags: which tag */}
-      <s-modal id="tag-modal" heading="Product Tags">
+      <AppDialog
+        id="tag-modal"
+        heading="Product Tags"
+        footer={
+          <>
+            <button type="button" className="ap-btn" onClick={() => close("tag-modal")}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="ap-btn primary"
+              disabled={!tagDraft.trim() || collectionFetcher.state !== "idle"}
+              onClick={() => {
+                collectionFetcher.submit(
+                  { intent: "tagProducts", tags: tagDraft, excludeTags: tagHide },
+                  { method: "post" },
+                );
+                close("tag-modal");
+              }}
+            >
+              Add products
+            </button>
+          </>
+        }
+      >
         <s-stack gap="base">
           <s-text-field
             label="Show products with these tags"
@@ -8600,28 +8793,7 @@ export default function StrategyEditor() {
             onInput={(e) => setTagHide(e.currentTarget.value)}
           />
         </s-stack>
-        <s-button
-          slot="primary-action"
-          variant="primary"
-          disabled={!tagDraft.trim() || collectionFetcher.state !== "idle"}
-          onClick={() => {
-            collectionFetcher.submit(
-              { intent: "tagProducts", tags: tagDraft, excludeTags: tagHide },
-              { method: "post" },
-            );
-            close("tag-modal");
-          }}
-        >
-          Add products
-        </s-button>
-        <s-button
-          slot="secondary-actions"
-          commandFor="tag-modal"
-          command="--hide"
-        >
-          Cancel
-        </s-button>
-      </s-modal>
+      </AppDialog>
 
       {/* Add source → Collection (like the reference): one collection, its products looked up live */}
       <s-modal id="collection-source-modal" accessibilityLabel="Collection">
@@ -9489,7 +9661,38 @@ export default function StrategyEditor() {
       </s-modal>
 
       {/* Metafields Upsell / More From the Same: their settings */}
-      <s-modal id="rule-modal" heading={RULE_LABEL[ruleDraft.rule]}>
+      <AppDialog
+        id="rule-modal"
+        heading={RULE_LABEL[ruleDraft.rule]}
+        footer={
+          <>
+            <button type="button" className="ap-btn" onClick={() => close("rule-modal")}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="ap-btn primary"
+              disabled={
+                (ruleDraft.rule === "METAFIELD" ||
+                  ruleDraft.match === "METAFIELD") &&
+                !isMetafieldKey(ruleDraft.metafield.trim())
+              }
+              onClick={() => {
+                const needsKey =
+                  ruleDraft.rule === "METAFIELD" || ruleDraft.match === "METAFIELD";
+                addRule({
+                  rule: ruleDraft.rule,
+                  ...(needsKey ? { metafield: ruleDraft.metafield.trim() } : {}),
+                  ...(ruleDraft.rule === "SAME" ? { match: ruleDraft.match } : {}),
+                });
+                close("rule-modal");
+              }}
+            >
+              Save
+            </button>
+          </>
+        }
+      >
         <s-stack gap="base">
           {ruleDraft.rule === "SAME" ? (
             <s-select
@@ -9535,35 +9738,7 @@ export default function StrategyEditor() {
             />
           ) : null}
         </s-stack>
-        <s-button
-          slot="primary-action"
-          variant="primary"
-          disabled={
-            (ruleDraft.rule === "METAFIELD" ||
-              ruleDraft.match === "METAFIELD") &&
-            !isMetafieldKey(ruleDraft.metafield.trim())
-          }
-          onClick={() => {
-            const needsKey =
-              ruleDraft.rule === "METAFIELD" || ruleDraft.match === "METAFIELD";
-            addRule({
-              rule: ruleDraft.rule,
-              ...(needsKey ? { metafield: ruleDraft.metafield.trim() } : {}),
-              ...(ruleDraft.rule === "SAME" ? { match: ruleDraft.match } : {}),
-            });
-            close("rule-modal");
-          }}
-        >
-          Save
-        </s-button>
-        <s-button
-          slot="secondary-actions"
-          commandFor="rule-modal"
-          command="--hide"
-        >
-          Cancel
-        </s-button>
-      </s-modal>
+      </AppDialog>
 
       {/* Placements: same cards and popup as Templates → Create custom.
           A click on the backdrop closes it; Esc is the keyboard way (built into <dialog>). */}
@@ -9633,7 +9808,27 @@ export default function StrategyEditor() {
       </dialog>
 
       {/* Global discount */}
-      <s-modal id="global-discount-modal" heading="Global discount">
+      <AppDialog
+        id="global-discount-modal"
+        heading="Global discount"
+        footer={
+          <>
+            <button type="button" className="ap-btn" onClick={() => close("global-discount-modal")}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="ap-btn primary"
+              onClick={() => {
+                saveGlobal("globalDiscount", globalDraft);
+                close("global-discount-modal");
+              }}
+            >
+              Save
+            </button>
+          </>
+        }
+      >
         <s-stack gap="base">
           <s-text>
             Used for every strategy that has no discount of its own. Leave empty
@@ -9648,29 +9843,29 @@ export default function StrategyEditor() {
             onInput={(e) => setGlobalDraft(e.currentTarget.value)}
           />
         </s-stack>
-        <s-button
-          slot="primary-action"
-          variant="primary"
-          onClick={() => {
-            saveGlobal("globalDiscount", globalDraft);
-            close("global-discount-modal");
-          }}
-        >
-          Save
-        </s-button>
-        <s-button
-          slot="secondary-actions"
-          commandFor="global-discount-modal"
-          command="--hide"
-        >
-          Cancel
-        </s-button>
-      </s-modal>
+      </AppDialog>
 
       {/* Product-specific discounts */}
-      <s-modal
+      <AppDialog
         id="product-discounts-modal"
         heading="Product-specific discounts"
+        footer={
+          <>
+            <button type="button" className="ap-btn" onClick={() => close("product-discounts-modal")}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="ap-btn primary"
+              onClick={() => {
+                saveGlobal("productDiscounts", JSON.stringify(pdDraft));
+                close("product-discounts-modal");
+              }}
+            >
+              Save
+            </button>
+          </>
+        }
       >
         <s-stack gap="base">
           <s-text>
@@ -9722,24 +9917,7 @@ export default function StrategyEditor() {
             </s-button>
           </s-stack>
         </s-stack>
-        <s-button
-          slot="primary-action"
-          variant="primary"
-          onClick={() => {
-            saveGlobal("productDiscounts", JSON.stringify(pdDraft));
-            close("product-discounts-modal");
-          }}
-        >
-          Save
-        </s-button>
-        <s-button
-          slot="secondary-actions"
-          commandFor="product-discounts-modal"
-          command="--hide"
-        >
-          Cancel
-        </s-button>
-      </s-modal>
+      </AppDialog>
 
       {navigation.state === "submitting" ? (
         <s-spinner accessibilityLabel="Saving" />

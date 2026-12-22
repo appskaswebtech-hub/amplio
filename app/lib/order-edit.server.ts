@@ -3,6 +3,7 @@ import db from "../db.server";
 import type { ShopSettings } from "../models/settings.server";
 import { parseLockAttributes, parseStrings, parseTimeWindows, windowFor } from "./edit-rules";
 import { notifyMerchant } from "./notify.server";
+import { sendKlaviyoEvent } from "./klaviyo.server";
 import type { CountryCode } from "../types/admin.types";
 
 type Admin = Awaited<ReturnType<typeof unauthenticated.admin>>["admin"];
@@ -550,10 +551,25 @@ export async function logEdit(
               : action === "DISCOUNT"
                 ? `applied a forgotten discount code (${details})`
               : "cancelled the order";
+  // Added products are announced by the add handlers instead (Slack "Upsell added",
+  // Klaviyo "Upsell accepted").
+  if (action === "PRODUCT") return;
   // In the background: the customer shouldn't wait for Slack.
   void notifyMerchant(
     shop,
     action === "CANCEL" ? "cancel" : "edit",
     `Order ${order.name}: the customer ${what}${action === "CANCEL" && details ? ` (reason: ${details.slice(0, 200)})` : ""}.`,
   );
+  // And to the shop's Klaviyo (when connected and the event is ticked).
+  void sendKlaviyoEvent(shop, action === "CANCEL" ? "ORDER_CANCELLED" : "ORDER_EDITED", {
+    email: order.email,
+    properties: {
+      order_name: order.name,
+      order_id: order.id,
+      change: action.toLowerCase(),
+      summary: `The customer ${what}`,
+      ...(details ? { details: details.slice(0, 500) } : {}),
+    },
+    uniqueId: `${order.id}:${action}:${Date.now()}`,
+  });
 }

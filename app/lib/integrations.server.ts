@@ -40,7 +40,9 @@ export async function connectedIntegrations(shop: string) {
     } catch {
       /* unreadable: not connected */
     }
-    if (def.fields.every((f) => !!data[f.key])) connected.set(r.provider, r.updatedAt);
+    // Pages with an Enable switch (the carriers) count only while it is on.
+    const enabled = data.enabled == null || data.enabled === "1";
+    if (enabled && def.fields.every((f) => !!data[f.key])) connected.set(r.provider, r.updatedAt);
   }
   if (s.slackWebhookUrl) connected.set("slack", new Date(0));
   if (s.webshipperAccount && s.webshipperToken) connected.set("webshipper", s.webshipperCheckedAt ?? new Date(0));

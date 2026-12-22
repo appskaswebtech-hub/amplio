@@ -235,6 +235,18 @@ async function productsByQuery(
   );
 }
 
+/** Recommended product ids from Clerk.io / Relewise, kept 10 minutes per shop, module and order products. */
+const RECOMMENDATION_TTL = 10 * 60_000;
+const recommendationCache = new Map<string, { at: number; ids: string[] }>();
+async function cachedIds(key: string, load: () => Promise<string[]>) {
+  const hit = recommendationCache.get(key);
+  if (hit && Date.now() - hit.at < RECOMMENDATION_TTL) return hit.ids;
+  const ids = await load();
+  if (recommendationCache.size > 2000) recommendationCache.clear();
+  recommendationCache.set(key, { at: Date.now(), ids });
+  return ids;
+}
+
 /** fetch with a time limit: a slow recommendation service must not hold up the page. */
 async function fetchJson(url: string, init: RequestInit = {}) {
   const res = await fetch(url, { ...init, signal: AbortSignal.timeout(3000) });
@@ -419,51 +431,56 @@ async function resolveOne(
       url.searchParams.set("key", publicKey);
       url.searchParams.set("products", JSON.stringify(bought.map(numeric)));
       url.searchParams.set("limit", String(RULE_LIMIT));
-      const data = (await fetchJson(url.toString())) as {
-        status?: string;
-        result?: (string | number)[];
-      };
-      return productsByIds(admin, (data.result ?? []).map(String), r.rule);
+      const ids = await cachedIds(`${shop}:clerk:${publicKey}:${bought.join(",")}`, async () => {
+        const data = (await fetchJson(url.toString())) as {
+          status?: string;
+          result?: (string | number)[];
+        };
+        return (data.result ?? []).map(String);
+      });
+      return productsByIds(admin, ids, r.rule);
     }
 
     case "RELEWISE": {
-      const { datasetId, apiKey, serverUrl } = await getIntegrationData(
-        shop,
-        "relewise",
-      );
+      const { datasetId, apiKey, serverUrl, language, currency } =
+        await getIntegrationData(shop, "relewise");
       if (!datasetId || !apiKey || !serverUrl || !bought.length) return [];
       const base = serverUrl.replace(/\/+$/, "");
       if (!/^https:\/\//.test(base)) return [];
-      const data = (await fetchJson(
-        `${base}/${encodeURIComponent(datasetId)}/v1/PurchasedWithMultipleProductsRequest`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `APIKey ${apiKey}`,
-          },
-          body: JSON.stringify({
-            $type:
-              "Relewise.Client.Requests.Recommendations.PurchasedWithMultipleProductsRequest, Relewise.Client",
-            productAndVariantIds: bought.map((id) => ({
-              productId: numeric(id),
-            })),
-            settings: {
-              numberOfRecommendations: RULE_LIMIT,
-              allowFillIfCategoryOrBrandFilterReturnsZero: true,
+      const ids = await cachedIds(
+        `${shop}:relewise:${datasetId}:${bought.join(",")}`,
+        async () => {
+          const data = (await fetchJson(
+            `${base}/${encodeURIComponent(datasetId)}/v1/PurchasedWithMultipleProductsRequest`,
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `APIKey ${apiKey}`,
+              },
+              body: JSON.stringify({
+                $type:
+                  "Relewise.Client.Requests.Recommendations.PurchasedWithMultipleProductsRequest, Relewise.Client",
+                ...(language ? { language: { value: language } } : {}),
+                ...(currency ? { currency: { value: currency } } : {}),
+                productAndVariantIds: bought.map((id) => ({
+                  productId: numeric(id),
+                })),
+                settings: {
+                  numberOfRecommendations: RULE_LIMIT,
+                  allowFillIfCategoryOrBrandFilterReturnsZero: true,
+                },
+                displayedAtLocationType: "Amplio upsell",
+                user: { $type: "Relewise.Client.DataTypes.User, Relewise.Client" },
+              }),
             },
-            displayedAtLocationType: "Amplio upsell",
-            user: { $type: "Relewise.Client.DataTypes.User, Relewise.Client" },
-          }),
+          )) as { recommendations?: { productId?: string }[] };
+          return (data.recommendations ?? [])
+            .map((x) => String(x.productId ?? ""))
+            .filter((id) => /^\d+$/.test(id));
         },
-      )) as { recommendations?: { productId?: string }[] };
-      return productsByIds(
-        admin,
-        (data.recommendations ?? [])
-          .map((x) => String(x.productId ?? ""))
-          .filter((id) => /^\d+$/.test(id)),
-        r.rule,
       );
+      return productsByIds(admin, ids, r.rule);
     }
   }
 }

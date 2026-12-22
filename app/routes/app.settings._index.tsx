@@ -184,8 +184,8 @@ export default function SettingsGeneral() {
         <SettingsRow
           icon="notification"
           title="Manage Notifications"
-          text="Slack and Klaviyo integrations for merchant notifications."
-          href="/app/settings/notifications"
+          text="Slack messages when customers edit or cancel orders, add upsells or answer surveys."
+          href="/app/integrations/slack"
           right={
             d.slackConnected ? <s-badge tone="success">Slack on</s-badge> : null
           }
