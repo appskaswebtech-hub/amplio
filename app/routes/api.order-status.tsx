@@ -263,7 +263,7 @@ export const action = withDebug("order-status:action", async ({ request }: Actio
     const result = await addLinesToOrder(admin, order, lines);
     if (!result.ok) return fail(result.error);
     await logEdit(shop, order, "PRODUCT", result.details);
-    await recordAccept(shop, offer.strategy.id, order.id, Math.round(revenue * 100) / 100, order.total, bought, order.customerId);
+    await recordAccept(shop, offer.strategy.id, order.id, Math.round(revenue * 100) / 100, order.total, bought, order.customerId, "ORDER_STATUS");
     void notifyMerchant(
       shop,
       "upsell",

@@ -247,6 +247,8 @@ model OfferEvent {
   productIds  String  @default("") // VIEW: comma-separated product GIDs shown
   // ACCEPT: the products bought, JSON [{ id: product GID, units, revenue }] ("" before Dec 2026)
   lines       String  @default("")
+  // ACCEPT: where it was accepted: THANK_YOU | ORDER_STATUS | CHECKOUT | POST_PURCHASE ("" before Dec 2026)
+  placement   String  @default("")
   createdAt DateTime @default(now())
 
   @@index([shop, type, createdAt])

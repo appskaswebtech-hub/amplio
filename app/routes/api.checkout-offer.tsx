@@ -70,6 +70,7 @@ export const action = withDebug(
           Math.max(0, Number(body.total) || 0),
           cleanAcceptLines(body.items),
           typeof body.customerId === "string" ? body.customerId : null,
+          "CHECKOUT",
         );
       return cors(Response.json({ ok: true }));
     }

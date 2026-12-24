@@ -70,6 +70,8 @@ export interface MetricEvent {
   orderTotal: number;
   orderRef: string | null;
   lines: string;
+  /** ACCEPT: THANK_YOU | ORDER_STATUS | CHECKOUT | POST_PURCHASE ("" for older ones). */
+  placement?: string;
   createdAt: Date | string;
   offer: { id: string; title: string; productId: string; productTitle: string; productImage: string | null };
 }
@@ -94,6 +96,8 @@ export interface OrderInfo {
   createdAt: string;
   sourceName: string | null;
   total: number;
+  /** Shopify's displayFinancialStatus (PAID, PENDING, PARTIALLY_PAID…). */
+  financialStatus?: string | null;
 }
 
 /** A product from Shopify (title and image as they are today, its collections). */
@@ -123,16 +127,16 @@ export interface AnalyticsInput {
 // ---------------------------------------------------------------------------
 
 export const EDIT_TYPES = [
-  { key: "PRODUCT", label: "Product Additions", color: "#6a4ce2" },
-  { key: "CONTACT", label: "Contact Changes", color: "#008a17" },
-  { key: "ADDRESS", label: "Address Edits", color: "#257de0" },
-  { key: "VARIANT", label: "Variant Swaps", color: "#ec4647" },
-  { key: "QUANTITY", label: "Quantity Changes", color: "#f2a600" },
-  { key: "BUNDLE", label: "Bundle Upgrades", color: "#00b894" },
-  { key: "CANCEL", label: "Order Cancellations", color: "#f47230" },
-  { key: "GIFT_CARD", label: "Gift Card Cancellations", color: "#ee7fac" },
-  { key: "DISCOUNT", label: "Discount Codes", color: "#8a8a8a" },
-  { key: "PICKUP", label: "Pickup Point Changes", color: "#b5b5b5" },
+  { key: "ADDRESS", label: "Shipping address", color: "#257de0" },
+  { key: "VARIANT", label: "Size or colour swap", color: "#6a4ce2" },
+  { key: "CONTACT", label: "Contact details", color: "#008a17" },
+  { key: "QUANTITY", label: "Quantity", color: "#f2a600" },
+  { key: "CANCEL", label: "Cancellation", color: "#f47230" },
+  { key: "PRODUCT", label: "Products added", color: "#00b894" },
+  { key: "DISCOUNT", label: "Discount codes", color: "#8a8a8a" },
+  { key: "BUNDLE", label: "Bundle upgrades", color: "#ee7fac" },
+  { key: "GIFT_CARD", label: "Gift card cancellations", color: "#ec4647" },
+  { key: "PICKUP", label: "Pickup point changes", color: "#b5b5b5" },
 ] as const;
 
 /** Edit types with a card of their own (count + chart). */
@@ -282,7 +286,8 @@ export function computeAnalytics(input: AnalyticsInput) {
     acceptTotal = 0,
     declineTotal = 0,
     cartSum = 0,
-    cartUpsell = 0;
+    cartUpsell = 0,
+    cartOrders = 0;
   events.forEach((e, i) => {
     const k = buckets.of(e.createdAt);
     if (e.type === "ACCEPT") {
@@ -297,6 +302,7 @@ export function computeAnalytics(input: AnalyticsInput) {
       if (e.orderTotal > 0) {
         cartSum += e.orderTotal;
         cartUpsell += e.revenue;
+        cartOrders++;
         inc(upsellSum, k, e.revenue);
         inc(totalSum, k, e.orderTotal);
       }
@@ -386,13 +392,19 @@ export function computeAnalytics(input: AnalyticsInput) {
   const startHour = hourKey(windowStart);
   let selfServeTotal = 0;
   for (const [hour, o] of Object.entries(ordersPerHour)) if (hour >= startHour) selfServeTotal += o.nonPos;
+  const selfServeOrders = blank(),
+    selfServeEdits = blank();
+  for (const [hour, o] of Object.entries(ordersPerHour)) if (hour >= startHour) inc(selfServeOrders, buckets.of(hour), o.nonPos);
   let selfServeEdited = 0;
   if (editedOrders) {
     for (const orderId of firstEdit.keys()) {
       const o = editedOrders.get(orderId);
       if (!o || o.sourceName === "pos") continue;
       const placed = time(o.createdAt);
-      if (placed >= windowStart.getTime() && placed < input.until.getTime()) selfServeEdited++;
+      if (placed >= windowStart.getTime() && placed < input.until.getTime()) {
+        selfServeEdited++;
+        inc(selfServeEdits, buckets.of(o.createdAt));
+      }
     }
   } else {
     selfServeEdited = editedOrderCount; // Shopify didn't answer: every order edited in the range
@@ -446,12 +458,16 @@ export function computeAnalytics(input: AnalyticsInput) {
       : e.offer.productTitle
         ? [e.offer.productTitle]
         : [];
+    const orderId = e.orderRef && ORDER_GID.test(e.orderRef) ? e.orderRef : null;
     return {
       at: new Date(time(e.createdAt)).toISOString(),
       revenue: cents(e.revenue),
       strategy: e.offer.title,
-      order: e.orderRef ? (orderNames.get(e.orderRef) ?? null) : null,
+      order: orderId ? (orderNames.get(orderId) ?? null) : null,
+      orderId,
       products: titles,
+      placement: e.placement || "",
+      payment: upsellPayment(e.placement || "", orderId ? editedOrders?.get(orderId)?.financialStatus : null),
     };
   });
 
@@ -480,6 +496,9 @@ export function computeAnalytics(input: AnalyticsInput) {
       conversion: series((l) => pctCapped(accepts.get(l)!, orders.get(l)!)),
       capture: series((l) => pctCapped(accepts.get(l)!, accepts.get(l)! + declines.get(l)!)),
       editToUpsell: series((l) => pctCapped(accepts.get(l)!, editedPer.get(l)!.size)),
+      avgUpsell: series((l) => div(revenue.get(l)!, accepts.get(l)!)),
+      aovIncrease: series((l) => div(upsellSum.get(l)!, totalSum.get(l)!) * 100),
+      selfServe: series((l) => pctCapped(selfServeEdits.get(l)!, selfServeOrders.get(l)!)),
       aovImpact: series((l) => div(revenue.get(l)!, orders.get(l)!)),
       aovImpactPct: series((l) => div(revenue.get(l)!, sales.get(l)!) * 100),
       aovImpactEditedPct: series((l) => div(revenue.get(l)!, editedSales.get(l)!) * 100),
@@ -505,6 +524,11 @@ export function computeAnalytics(input: AnalyticsInput) {
       lift: cents(div(revenueTotal, allUpsellOrders.size)),
       /** Upsell revenue ÷ the original order total, for accepts that know the total; null without any. */
       share: cartSum ? (cartUpsell / cartSum) * 100 : null,
+      /** Average original order, and with the upsell added, over upsells that know the total. */
+      avgBefore: cents(div(cartSum, cartOrders)),
+      avgWith: cents(div(cartSum + cartUpsell, cartOrders)),
+      /** Revenue ÷ accepted upsells. */
+      avgUpsell: cents(div(revenueTotal, acceptTotal)),
     },
     rates: {
       conversion: div(acceptTotal, orderTotal) * 100,
@@ -554,6 +578,55 @@ export function computeAnalytics(input: AnalyticsInput) {
 }
 
 export type AnalyticsResult = ReturnType<typeof computeAnalytics>;
+
+/**
+ * Payment of a recent upsell. Added by an order edit (thank-you / order status): the
+ * order's payment status. Post-purchase is charged at once. Checkout and older upsells:
+ * unknown (the order may not exist yet).
+ */
+export function upsellPayment(placement: string, financialStatus: string | null | undefined): "PAID" | "PENDING" | "REFUNDED" | null {
+  if (placement === "POST_PURCHASE") return "PAID";
+  if (placement !== "THANK_YOU" && placement !== "ORDER_STATUS") return null;
+  if (!financialStatus) return null;
+  if (financialStatus === "PAID") return "PAID";
+  if (financialStatus === "REFUNDED" || financialStatus === "PARTIALLY_REFUNDED" || financialStatus === "VOIDED") return "REFUNDED";
+  return "PENDING";
+}
+
+/**
+ * Discount Codes Applied: forgotten codes customers applied after checkout. The edit's
+ * details read "CODE: 12.50 DKK as store credit".
+ */
+export function computeDiscountCodes(edits: Array<{ action: string; details: string }>) {
+  const byCode = new Map<string, { code: string; uses: number; amount: number; currency: string | null }>();
+  const currencies = new Set<string>();
+  let count = 0,
+    amount = 0;
+  for (const e of edits) {
+    if (e.action !== "DISCOUNT") continue;
+    count++;
+    const m = /^\s*([^:]+?)\s*:\s*(\d+(?:\.\d+)?)\s*([A-Z]{3})?/.exec(e.details);
+    const code = (m?.[1] ?? e.details.trim()).toUpperCase() || "Unknown code";
+    const value = m ? Number(m[2]) : 0;
+    const currency = m?.[3] ?? null;
+    if (currency) currencies.add(currency);
+    amount += value;
+    const row = byCode.get(code) ?? { code, uses: 0, amount: 0, currency };
+    row.uses++;
+    row.amount += value;
+    byCode.set(code, row);
+  }
+  return {
+    count,
+    amount: cents(amount),
+    /** The currency of every discount, or null when they differ (no total then). */
+    currency: currencies.size === 1 ? [...currencies][0] : null,
+    mixed: currencies.size > 1,
+    codes: [...byCode.values()]
+      .map((c) => ({ ...c, amount: cents(c.amount) }))
+      .sort((x, y) => y.uses - x.uses || y.amount - x.amount),
+  };
+}
 
 // ---------------------------------------------------------------------------
 // Phase 2 cards: support messages, ratings, invoice downloads, cancellation

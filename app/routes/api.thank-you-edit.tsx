@@ -491,6 +491,7 @@ export const action = withDebug("ty-edit:action", async ({ request }: ActionFunc
       found.order.total,
       fromOffer.bought,
       found.order.customerId,
+      "THANK_YOU",
     );
   }
   void notifyMerchant(

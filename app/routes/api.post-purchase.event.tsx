@@ -49,6 +49,7 @@ export const action = withDebug("pp-event:action", async ({ request }: ActionFun
           .slice(0, 20)
           .join(","),
         lines: body.type === "ACCEPT" ? acceptLinesJson(cleanAcceptLines(body.lines)) : "",
+        placement: "POST_PURCHASE",
       },
     });
     return json({ ok: true });

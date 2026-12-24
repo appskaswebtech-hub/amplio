@@ -300,7 +300,8 @@ async function writeView(
 
 /**
  * Logs an accepted strategy offer with its revenue, the products bought and the
- * customer (numeric id or GID; Analytics: Top Upsell Products, Repeat Purchase Rate).
+ * customer (numeric id or GID) and where it was accepted (Analytics: Top Products,
+ * Most Recent Upsells, Repeat Purchase Rate).
  */
 export async function recordAccept(
   shop: string,
@@ -310,6 +311,7 @@ export async function recordAccept(
   orderTotal: number,
   lines: AcceptLine[] = [],
   customer: string | null = null,
+  placement: "THANK_YOU" | "ORDER_STATUS" | "CHECKOUT" | "" = "",
 ) {
   const customerRef = customer ? String(customer).split("/").pop()!.slice(0, 100) : "";
   await db.offerEvent
@@ -323,6 +325,7 @@ export async function recordAccept(
         orderTotal,
         lines: acceptLinesJson(cleanAcceptLines(lines)),
         customerRef: /^\d+$/.test(customerRef) ? customerRef : null,
+        placement,
       },
     })
     .catch((e) => console.error("strategy accept event", e));
