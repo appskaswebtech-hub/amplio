@@ -101,7 +101,38 @@ const SECTIONS = {
     "Cancel your order and get a full refund.",
     "Annuller din ordre og få pengene retur.",
   ],
+  "contact-us": [
+    "contactus",
+    "question-circle",
+    "Contact us",
+    "Kontakt os",
+    "Questions about your order? Send us a message.",
+    "Spørgsmål til din ordre? Send os en besked.",
+  ],
 };
+
+/** Texts of the contact form, rating and address check: [English, Danish]. */
+const TEXT = {
+  message: ["Message", "Besked"],
+  yourEmail: ["Your email", "Din e-mail"],
+  sendMessage: ["Send message", "Send besked"],
+  messageSent: ["Thanks! Your message was sent. We'll reply by email.", "Tak! Din besked er sendt. Vi svarer på e-mail."],
+  rateQuestion: ["How easy was it to change your order?", "Hvor nemt var det at ændre din ordre?"],
+  rateMore: ["Tell us more (optional)", "Fortæl os mere (valgfrit)"],
+  send: ["Send", "Send"],
+  rateThanks: ["Thanks for your feedback!", "Tak for din feedback!"],
+  didYouMean: ["Did you mean this address?", "Mente du denne adresse?"],
+  useAddress: ["Use this address", "Brug denne adresse"],
+  keepMine: ["Keep mine", "Behold min"],
+  notConfirmed: ["We couldn't confirm your shipping address", "Vi kunne ikke bekræfte din leveringsadresse"],
+  checkBelow: [
+    "Please check it under “Edit shipping address” below, so your order arrives without delay.",
+    "Tjek den under “Ret leveringsadresse” nedenfor, så din ordre kommer frem uden forsinkelse.",
+  ],
+  itsCorrect: ["It's correct", "Den er korrekt"],
+  stars: ["stars", "stjerner"],
+};
+const t = (key) => TEXT[key][danish() ? 1 : 0];
 
 export function danish() {
   try {
@@ -154,6 +185,25 @@ export function useOrderEdit() {
   const [now, setNow] = useState(() => Date.now());
   const [added, setAdded] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
+  // App blocks → Rating After Edits: a change was saved, and this order may be rated. Kept
+  // when the order closes (e.g. right after cancelling), so the question can still be answered.
+  const [edited, setEdited] = useState(false);
+  const [askRating, setAskRating] = useState(false);
+  useEffect(() => {
+    if (data && typeof data.askRating === "boolean") setAskRating(data.askRating);
+  }, [data]);
+  const rating =
+    edited && askRating
+      ? {
+          post: (body) =>
+            editor
+              ? Promise.resolve({ ok: true })
+              : api("/api/thank-you-edit", {
+                  method: "POST",
+                  body: JSON.stringify({ orderId, number, type: "rating", ...body }),
+                }),
+        }
+      : null;
 
   useEffect(() => {
     if (editor) {
@@ -206,26 +256,37 @@ export function useOrderEdit() {
   }, [data]);
 
   const left = data ? new Date(data.deadline).getTime() - now : 0;
-  if (!data || left <= 0) return { editor, data: null, left: 0, ctx: null, added, setAdded };
+  if (!data || left <= 0) return { editor, data: null, left: 0, ctx: null, added, setAdded, rating };
 
   // What every section needs to talk to the server.
   const ctx = {
     editor,
     data,
     payment: data.payment,
-    onAdded: setAdded,
+    onAdded: (a) => {
+      setAdded(a);
+      setEdited(true);
+    },
+    /** A change was saved (asks for a rating, when that's on). */
+    edited: () => setEdited(true),
     reload: () => setReloadKey((k) => k + 1),
     post: (body) =>
       editor
         ? Promise.resolve({ ok: true, amountDue: 0 })
         : api("/api/thank-you-edit", { method: "POST", body: JSON.stringify({ orderId, number, ...body }) }),
   };
-  return { editor, data, left, ctx, added, setAdded };
+  return { editor, data, left, ctx, added, setAdded, rating };
 }
 
 export function AddToOrder() {
-  const { editor, data, left, ctx, added, setAdded } = useOrderEdit();
-  if (!data) return null;
+  const { editor, data, left, ctx, added, setAdded, rating } = useOrderEdit();
+  // The order can't be changed any more (e.g. just cancelled): only the rating question stays.
+  if (!data)
+    return rating ? (
+      <s-section>
+        <RatingPrompt rating={rating} />
+      </s-section>
+    ) : null;
   const sections = data.sections ?? ["upsell-grid"];
   if (!sections.length) return null;
 
@@ -236,6 +297,8 @@ export function AddToOrder() {
           <s-text type="strong">{countdown(left)}</s-text> {danish() ? "tid tilbage til at rette din ordre." : "left to edit your order."}
         </s-text>
         {added ? <Added added={added} payment={data.payment} onClose={() => setAdded(null)} /> : null}
+        {rating ? <RatingPrompt rating={rating} /> : null}
+        {data.addressCheck ? <AddressBanner check={data.addressCheck} ctx={ctx} /> : null}
 
         <s-box border="base" borderRadius="base">
           <s-stack gap="none">
@@ -277,6 +340,8 @@ function SectionBody({ sectionKey, ctx }) {
       return <DiscountSection ctx={ctx} />;
     case "cancel":
       return <CancelSection ctx={ctx} />;
+    case "contact-us":
+      return <ContactUsSection ctx={ctx} />;
     default:
       return null;
   }
@@ -680,6 +745,7 @@ function useSave(ctx) {
       const res = await ctx.post(body);
       setDone(message);
       if (after) after(res);
+      ctx.edited();
       if (!ctx.editor) ctx.reload();
     } catch (e) {
       reportError(`save-${body.type}`, e);
@@ -887,6 +953,11 @@ function CancelSection({ ctx }) {
   const [reason, setReason] = useState("");
   const [confirming, setConfirming] = useState(false);
   const s = useSave(ctx);
+  // "Keep my order" counts as a kept order (Analytics: Cancellation outcomes by reason).
+  function keep() {
+    ctx.post({ type: "cancel_kept", reason }).catch(() => {});
+    setConfirming(false);
+  }
   if (s.done) return <s-banner tone="success" heading="Your order was cancelled. The refund goes to your original payment method." />;
   return (
     <s-stack gap="base">
@@ -902,7 +973,7 @@ function CancelSection({ ctx }) {
       <Feedback s={s} />
       {confirming ? (
         <s-grid gridTemplateColumns="1fr 1fr" gap="small">
-          <s-button disabled={s.busy} onClick={() => setConfirming(false)}>
+          <s-button disabled={s.busy} onClick={keep}>
             Keep my order
           </s-button>
           <s-button variant="primary" tone="critical" loading={s.busy} onClick={() => s.save({ type: "cancel", reason }, "Cancelled")}>
@@ -917,6 +988,163 @@ function CancelSection({ ctx }) {
         </s-stack>
       )}
     </s-stack>
+  );
+}
+
+/* --------------------------------------------------------- contact us */
+
+/** App blocks → Contact Form: a message to the store, answered by email. */
+function ContactUsSection({ ctx }) {
+  const [message, setMessage] = useState("");
+  const [email, setEmail] = useState(ctx.data.order?.email || "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [sent, setSent] = useState(false);
+  if (sent) return <s-banner tone="success" heading={t("messageSent")} />;
+
+  async function send() {
+    setBusy(true);
+    setError("");
+    try {
+      await ctx.post({ type: "support", message, email, context: "EDIT" });
+      setSent(true);
+    } catch (e) {
+      reportError("save-support", e);
+      setError(String(e?.message || "Something went wrong. Please try again."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <s-stack gap="base">
+      <s-text-area
+        label={t("message")}
+        rows={4}
+        maxLength={2000}
+        value={message}
+        onInput={(e) => setMessage(/** @type {any} */ (e.currentTarget).value)}
+      />
+      <s-email-field label={t("yourEmail")} value={email} onInput={(e) => setEmail(/** @type {any} */ (e.currentTarget).value)} />
+      {error ? <s-banner tone="critical" heading={error} /> : null}
+      <s-stack direction="inline" justifyContent="end">
+        <s-button variant="primary" loading={busy} disabled={message.trim().length < 2 || !email.trim()} onClick={send}>
+          {t("sendMessage")}
+        </s-button>
+      </s-stack>
+    </s-stack>
+  );
+}
+
+/* ------------------------------------------------------------- rating */
+
+/** App blocks → Rating After Edits: 1–5 stars and an optional comment, once per order. */
+function RatingPrompt({ rating }) {
+  const [stars, setStars] = useState(0);
+  const [comment, setComment] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [error, setError] = useState("");
+  if (sent) return <s-banner tone="success" heading={t("rateThanks")} />;
+
+  async function send() {
+    setBusy(true);
+    setError("");
+    try {
+      await rating.post({ stars, comment });
+      setSent(true);
+    } catch (e) {
+      reportError("save-rating", e);
+      setError(String(e?.message || "Something went wrong. Please try again."));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <s-box border="base" borderRadius="base" padding="base">
+      <s-stack gap="base">
+        <s-text type="strong">{t("rateQuestion")}</s-text>
+        <s-stack direction="inline" gap="small-200">
+          {[1, 2, 3, 4, 5].map((n) => (
+            <s-clickable key={n} accessibilityLabel={`${n} ${t("stars")}`} onClick={() => setStars(n)}>
+              <s-icon type={n <= stars ? "star-filled" : "star"} size="large" tone={n <= stars ? "warning" : "neutral"} />
+            </s-clickable>
+          ))}
+        </s-stack>
+        {stars ? (
+          <s-stack gap="base">
+            <s-text-area
+              label={t("rateMore")}
+              rows={2}
+              maxLength={1000}
+              value={comment}
+              onInput={(e) => setComment(/** @type {any} */ (e.currentTarget).value)}
+            />
+            {error ? <s-banner tone="critical" heading={error} /> : null}
+            <s-stack direction="inline" justifyContent="end">
+              <s-button variant="primary" loading={busy} onClick={send}>
+                {t("send")}
+              </s-button>
+            </s-stack>
+          </s-stack>
+        ) : null}
+      </s-stack>
+    </s-box>
+  );
+}
+
+/* ------------------------------------------------- address validation */
+
+/**
+ * Settings → Address Validation: Google couldn't fully confirm the shipping address.
+ * SUGGEST offers its corrected version; FIX asks the customer to check it in the
+ * "Edit shipping address" section.
+ */
+function AddressBanner({ check, ctx }) {
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+
+  async function choose(choice) {
+    setBusy(choice);
+    setError("");
+    try {
+      await ctx.post({ type: "address_check", choice });
+      if (choice === "use_suggestion") ctx.edited();
+      if (!ctx.editor) ctx.reload();
+    } catch (e) {
+      reportError("save-address-check", e);
+      setError(String(e?.message || "Something went wrong. Please try again."));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  const suggest = check.kind === "SUGGEST";
+  return (
+    <s-banner tone="warning" heading={suggest ? t("didYouMean") : t("notConfirmed")}>
+      <s-stack gap="base">
+        {suggest ? (
+          <s-stack gap="none">
+            {check.lines.map((line) => (
+              <s-text key={line}>{line}</s-text>
+            ))}
+          </s-stack>
+        ) : (
+          <s-text>{t("checkBelow")}</s-text>
+        )}
+        {error ? <s-text tone="critical">{error}</s-text> : null}
+        <s-stack direction="inline" gap="small">
+          {suggest ? (
+            <s-button variant="primary" loading={busy === "use_suggestion"} disabled={!!busy} onClick={() => choose("use_suggestion")}>
+              {t("useAddress")}
+            </s-button>
+          ) : null}
+          <s-button loading={busy === "confirm"} disabled={!!busy} onClick={() => choose("confirm")}>
+            {suggest ? t("keepMine") : t("itsCorrect")}
+          </s-button>
+        </s-stack>
+      </s-stack>
+    </s-banner>
   );
 }
 

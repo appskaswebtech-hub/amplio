@@ -34,7 +34,7 @@ export function upsellSlackText(
 }
 
 /** The Slack events (Integrations → Slack → Events). */
-export type SlackEvent = "edit" | "cancel" | "upsell" | "survey";
+export type SlackEvent = "edit" | "cancel" | "upsell" | "survey" | "support";
 
 /**
  * Tells the merchant's Slack channel about a customer action, when a webhook is saved,
@@ -44,7 +44,13 @@ export async function notifyMerchant(shop: string, kind: SlackEvent, text: strin
   try {
     const s = await getSettings(shop);
     if (!s.slackWebhookUrl || !s.slackEnabled) return;
-    const ticked = { edit: s.notifyOnEdit, cancel: s.notifyOnCancel, upsell: s.notifyOnUpsell, survey: s.notifyOnSurvey }[kind];
+    const ticked = {
+      edit: s.notifyOnEdit,
+      cancel: s.notifyOnCancel,
+      upsell: s.notifyOnUpsell,
+      survey: s.notifyOnSurvey,
+      support: s.notifyOnSupport,
+    }[kind];
     if (!ticked) return;
     const r = await postToSlack(decryptToken(s.slackWebhookUrl), text);
     if (!r.ok) console.error("slack notify failed", r.error);

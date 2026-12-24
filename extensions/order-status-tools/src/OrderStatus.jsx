@@ -44,9 +44,13 @@ async function api(path, init = {}) {
 function OrderTools() {
   const orderId = shopify.order.value?.id ?? "";
   const [data, setData] = useState(null);
-  const [view, setView] = useState("summary"); // summary | address | items | cancel
+  const [view, setView] = useState("summary"); // summary | address | items | cancel | contact
   const [notice, setNotice] = useState(null);
   const [failed, setFailed] = useState(false);
+  // Where the contact form was opened: EDIT | CANCEL | GENERAL.
+  const [contactContext, setContactContext] = useState("GENERAL");
+  // A change was just saved: ask how it went (App blocks → Rating After Edits).
+  const [edited, setEdited] = useState(false);
 
   function load() {
     return api(`/api/order-status?orderId=${encodeURIComponent(orderId)}`)
@@ -86,10 +90,27 @@ function OrderTools() {
 
   const { order, edit, trackingUrl } = data;
 
-  async function done(message) {
+  async function done(message, rate = true) {
     setNotice(message);
     setView("summary");
+    if (rate) setEdited(true);
     await load();
+  }
+
+  function contact(context) {
+    setContactContext(context);
+    setView("contact");
+  }
+
+  if (view === "contact") {
+    return (
+      <ContactForm
+        order={order}
+        context={contactContext}
+        onCancel={() => setView("summary")}
+        onDone={(message) => done(message, false)}
+      />
+    );
   }
 
   if (view === "address") {
@@ -116,6 +137,7 @@ function OrderTools() {
         order={order}
         onCancel={() => setView("summary")}
         onDone={done}
+        onContact={data.support ? () => contact("CANCEL") : null}
       />
     );
   }
@@ -134,6 +156,18 @@ function OrderTools() {
               heading={notice}
               dismissible
               onDismiss={() => setNotice(null)}
+            />
+          ) : null}
+
+          {edited && data.askRating ? <RatingPrompt orderId={order.id} /> : null}
+
+          {canEdit && data.addressCheck ? (
+            <AddressCheckBanner
+              check={data.addressCheck}
+              orderId={order.id}
+              onEdit={() => setView("address")}
+              onDone={done}
+              onConfirmed={load}
             />
           ) : null}
 
@@ -184,6 +218,18 @@ function OrderTools() {
             >
               Track order
             </s-button>
+          ) : null}
+
+          {data.invoiceUrl ? (
+            <s-button href={data.invoiceUrl} target="_blank" inlineSize="fill">
+              Download invoice
+            </s-button>
+          ) : null}
+
+          {data.support ? (
+            <s-link onClick={() => contact(canEdit ? "EDIT" : "GENERAL")}>
+              Need help? Contact us
+            </s-link>
           ) : null}
         </s-stack>
       </s-section>
@@ -667,10 +713,19 @@ const REASONS = [
   "Other",
 ];
 
-function CancelForm({ order, onCancel, onDone }) {
+function CancelForm({ order, onCancel, onDone, onContact }) {
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+
+  // "Keep my order" counts as a kept order (Analytics: Cancellation outcomes by reason).
+  function keep() {
+    api("/api/order-status", {
+      method: "POST",
+      body: JSON.stringify({ orderId: order.id, type: "cancel_kept", reason }),
+    }).catch(() => {});
+    onCancel();
+  }
 
   async function confirm() {
     setSaving(true);
@@ -711,11 +766,14 @@ function CancelForm({ order, onCancel, onDone }) {
           ))}
         </s-select>
         {error ? <s-banner tone="critical" heading={error} /> : null}
+        {onContact ? (
+          <s-link onClick={onContact}>Questions? Contact us instead</s-link>
+        ) : null}
         <s-grid
           gridTemplateColumns="@container (inline-size > 480px) 1fr 1fr, 1fr"
           gap="small"
         >
-          <s-button onClick={onCancel} disabled={saving} inlineSize="fill">
+          <s-button onClick={keep} disabled={saving} inlineSize="fill">
             Keep my order
           </s-button>
           <s-button
@@ -730,6 +788,211 @@ function CancelForm({ order, onCancel, onDone }) {
         </s-grid>
       </s-stack>
     </s-section>
+  );
+}
+
+/* ------------------------------------------------- contact us */
+
+/** App blocks → Contact Form: a message to the store, answered by email. */
+function ContactForm({ order, context, onCancel, onDone }) {
+  const [message, setMessage] = useState("");
+  const [email, setEmail] = useState(order.email || "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  async function send() {
+    setSaving(true);
+    setError("");
+    try {
+      await api("/api/order-status", {
+        method: "POST",
+        body: JSON.stringify({
+          orderId: order.id,
+          type: "support",
+          message,
+          email,
+          context,
+        }),
+      });
+      await onDone("Thanks! Your message was sent. We'll reply by email.");
+    } catch (e) {
+      setError(e.message);
+      setSaving(false);
+    }
+  }
+
+  return (
+    <s-section heading="Contact us">
+      <s-stack gap="base">
+        <s-text color="subdued">
+          Questions about order {order.name}? Send us a message and we&apos;ll
+          reply by email.
+        </s-text>
+        <s-text-area
+          label="Message"
+          rows={4}
+          maxLength={2000}
+          value={message}
+          onInput={(e) => setMessage(/** @type {any} */ (e.currentTarget).value)}
+        />
+        <s-email-field
+          label="Your email"
+          value={email}
+          onInput={(e) => setEmail(/** @type {any} */ (e.currentTarget).value)}
+        />
+        {error ? <s-banner tone="critical" heading={error} /> : null}
+        <Actions
+          saving={saving}
+          disabled={message.trim().length < 2 || !email.trim()}
+          onCancel={onCancel}
+          onSave={send}
+          label="Send message"
+        />
+      </s-stack>
+    </s-section>
+  );
+}
+
+/* ------------------------------------------------------- rating */
+
+/** App blocks → Rating After Edits: 1–5 stars and an optional comment, once per order. */
+function RatingPrompt({ orderId }) {
+  const [stars, setStars] = useState(0);
+  const [comment, setComment] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [error, setError] = useState("");
+
+  if (sent) return <s-banner tone="success" heading="Thanks for your feedback!" />;
+
+  async function send() {
+    setSaving(true);
+    setError("");
+    try {
+      await api("/api/order-status", {
+        method: "POST",
+        body: JSON.stringify({ orderId, type: "rating", stars, comment }),
+      });
+      setSent(true);
+    } catch (e) {
+      setError(e.message);
+      setSaving(false);
+    }
+  }
+
+  return (
+    <s-box border="base" borderRadius="base" padding="base">
+      <s-stack gap="base">
+        <s-text type="strong">How easy was it to change your order?</s-text>
+        <s-stack direction="inline" gap="small-200">
+          {[1, 2, 3, 4, 5].map((n) => (
+            <s-clickable
+              key={n}
+              accessibilityLabel={`${n} ${n === 1 ? "star" : "stars"}`}
+              onClick={() => setStars(n)}
+            >
+              <s-icon
+                type={n <= stars ? "star-filled" : "star"}
+                size="large"
+                tone={n <= stars ? "warning" : "neutral"}
+              />
+            </s-clickable>
+          ))}
+        </s-stack>
+        {stars ? (
+          <s-stack gap="base">
+            <s-text-area
+              label="Tell us more (optional)"
+              rows={2}
+              maxLength={1000}
+              value={comment}
+              onInput={(e) => setComment(/** @type {any} */ (e.currentTarget).value)}
+            />
+            {error ? <s-banner tone="critical" heading={error} /> : null}
+            <s-stack direction="inline" justifyContent="end">
+              <s-button variant="primary" loading={saving} onClick={send}>
+                Send
+              </s-button>
+            </s-stack>
+          </s-stack>
+        ) : null}
+      </s-stack>
+    </s-box>
+  );
+}
+
+/* ------------------------------------------- address validation */
+
+/**
+ * Settings → Address Validation: Google couldn't fully confirm the shipping address.
+ * SUGGEST offers its corrected version; FIX asks the customer to check it.
+ */
+function AddressCheckBanner({ check, orderId, onEdit, onDone, onConfirmed }) {
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+
+  async function choose(choice) {
+    setBusy(choice);
+    setError("");
+    try {
+      await api("/api/order-status", {
+        method: "POST",
+        body: JSON.stringify({ orderId, type: "address_check", choice }),
+      });
+      if (choice === "use_suggestion") await onDone("Shipping address updated");
+      else await onConfirmed();
+    } catch (e) {
+      setError(e.message);
+      setBusy("");
+    }
+  }
+
+  const suggest = check.kind === "SUGGEST";
+  return (
+    <s-banner
+      tone="warning"
+      heading={
+        suggest
+          ? "Did you mean this address?"
+          : "We couldn't confirm your shipping address"
+      }
+    >
+      <s-stack gap="base">
+        {suggest ? (
+          <s-stack gap="none">
+            {check.lines.map((line) => (
+              <s-text key={line}>{line}</s-text>
+            ))}
+          </s-stack>
+        ) : (
+          <s-text>Please check it, so your order arrives without delay.</s-text>
+        )}
+        {error ? <s-text tone="critical">{error}</s-text> : null}
+        <s-stack direction="inline" gap="small">
+          {suggest ? (
+            <s-button
+              variant="primary"
+              loading={busy === "use_suggestion"}
+              disabled={!!busy}
+              onClick={() => choose("use_suggestion")}
+            >
+              Use this address
+            </s-button>
+          ) : (
+            <s-button variant="primary" disabled={!!busy} onClick={onEdit}>
+              Edit address
+            </s-button>
+          )}
+          <s-button
+            loading={busy === "confirm"}
+            disabled={!!busy}
+            onClick={() => choose("confirm")}
+          >
+            {suggest ? "Keep mine" : "It's correct"}
+          </s-button>
+        </s-stack>
+      </s-stack>
+    </s-banner>
   );
 }
 

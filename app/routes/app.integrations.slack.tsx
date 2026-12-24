@@ -29,6 +29,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       cancel: s.notifyOnCancel,
       upsell: s.notifyOnUpsell,
       survey: s.notifyOnSurvey,
+      support: s.notifyOnSupport,
     },
   };
 };
@@ -45,6 +46,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       notifyOnCancel: fd.get("cancel") === "on",
       notifyOnUpsell: fd.get("upsell") === "on",
       notifyOnSurvey: fd.get("survey") === "on",
+      notifyOnSupport: fd.get("support") === "on",
     });
     return { ok: true, message: "Events saved" };
   }
@@ -79,11 +81,12 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "faq", label: "FAQ" },
 ];
 
-const EVENTS: { key: "edit" | "cancel" | "upsell" | "survey"; label: string }[] = [
+const EVENTS: { key: "edit" | "cancel" | "upsell" | "survey" | "support"; label: string }[] = [
   { key: "edit", label: "Order edited (address, contact details, items or options changed)" },
   { key: "cancel", label: "Order cancelled by the customer" },
   { key: "upsell", label: "Upsell added (with the amount awaiting payment)" },
   { key: "survey", label: "Survey answered" },
+  { key: "support", label: "Support message from a customer (contact form)" },
 ];
 
 const FAQ = [

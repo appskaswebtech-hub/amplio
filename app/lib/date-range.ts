@@ -317,11 +317,11 @@ export function resolveRange(
   };
 }
 
-/** Longest range (days) the charts draw hour by hour; longer ranges stay one point per day. */
-export const HOURLY_MAX_DAYS = 93;
+/** Longest range (days) the charts draw hour by hour: a single day. Longer ranges are one point per day. */
+export const HOURLY_MAX_DAYS = 1;
 
 /**
- * Chart buckets for a range's days: every UTC hour ("2026-12-16T14") of those days
+ * Chart buckets for a range's days: every UTC hour ("2026-12-16T14") of a single day
  * (up to HOURLY_MAX_DAYS), else the days themselves. `of` gives the bucket of a
  * Date or an ISO string (Shopify's createdAt), so both bucket the same way.
  */

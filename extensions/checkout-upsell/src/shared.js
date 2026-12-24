@@ -61,6 +61,9 @@ export function addOfferLine(offer, variant, pct, ctx, quantity = 1) {
  */
 export async function addOfferLines(offer, items, pct, ctx) {
   let revenue = 0;
+  // The products added, for Amplio's Analytics (Top Upsell Products, Top Collections).
+  /** @type {Array<{ productId: string, quantity: number, revenue: number }>} */
+  const bought = [];
   for (const { variant, quantity } of items) {
     const r = await shopify.applyCartLinesChange({
       type: "addCartLine",
@@ -68,12 +71,25 @@ export async function addOfferLines(offer, items, pct, ctx) {
       quantity,
     });
     if (r.type === "error") throw new Error(r.message);
-    revenue += (variant.shopPrice ?? variant.price) * quantity * (1 - pct / 100);
+    const lineRevenue = (variant.shopPrice ?? variant.price) * quantity * (1 - pct / 100);
+    revenue += lineRevenue;
+    const product = (offer.products ?? []).find(
+      (/** @type {any} */ p) => (p.variants ?? []).some((/** @type {any} */ v) => v.id === variant.id),
+    );
+    if (product?.id) bought.push({ productId: product.id, quantity, revenue: lineRevenue });
   }
   const codes = (shopify.discountCodes.value ?? []).map((c) => c.code.toUpperCase());
   if (offer.discountCode && !codes.includes(offer.discountCode.toUpperCase())) {
     const d = await shopify.applyDiscountCodeChange({ type: "addDiscountCode", code: offer.discountCode });
     if (d.type === "error") console.warn("[Amplio] discount code", d.message);
   }
-  api({ type: "accept", offerId: offer.id, revenue, checkoutToken: ctx.token, total: ctx.total }).catch(() => {});
+  api({
+    type: "accept",
+    offerId: offer.id,
+    revenue,
+    checkoutToken: ctx.token,
+    total: ctx.total,
+    items: bought,
+    customerId: ctx.customerId,
+  }).catch(() => {});
 }

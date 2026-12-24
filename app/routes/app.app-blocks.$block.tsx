@@ -78,7 +78,34 @@ const COPY: Record<string, { subtitle: string; section: string; sectionText: str
     toggle: "Allow customers to change their pickup point",
     toggleText: "Needs a Webshipper connection (Integrations → Webshipper). Off until you turn it on.",
   },
+  "contact-us": {
+    subtitle: "Let customers write to you while they edit or cancel an order.",
+    section: "Contact Form",
+    sectionText:
+      "A short form (message and email) on the thank-you and order status pages, also offered in the cancellation flow and when an order can no longer be changed.",
+    toggle: "Show the contact form",
+    toggleText:
+      "Messages are emailed to you (reply straight to the customer), posted to Slack when it's connected, and listed in Analytics → Support messages.",
+  },
+  rating: {
+    subtitle: "Ask customers how easy it was to change their order.",
+    section: "Rating After Edits",
+    sectionText: "After a customer changes or cancels their order, they can rate it from 1 to 5 stars and add a comment.",
+    toggle: "Ask for a rating after an edit",
+    toggleText: "Asked once per order. Ratings and comments show in Analytics → NPS Score Impact.",
+  },
+  invoice: {
+    subtitle: "Let customers download an invoice for their order.",
+    section: "Invoice Download",
+    sectionText:
+      "A \"Download invoice\" button on the order status page opens a printable invoice the customer can print or save as a PDF.",
+    toggle: "Show the Download invoice button",
+    toggleText:
+      "The invoice uses your store name and address from Shopify (Settings → Store details) plus the company details below. Downloads show in Analytics → Invoice Downloads.",
+  },
 };
+
+const EMAIL_RE = /^[^\s@<>()",;]+@[^\s@<>()",;]+\.[^\s@<>()",;]+$/;
 
 export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   const { session, admin } = await authenticate.admin(request);
@@ -102,6 +129,9 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
       discountExcludedCodes: s.discountExcludedCodes,
       discountRefundMethod: s.discountRefundMethod,
       cancelGiftCardBonus: s.cancelGiftCardBonus,
+      supportInboxEmail: s.supportInboxEmail,
+      invoiceCompanyNumber: s.invoiceCompanyNumber,
+      invoiceFooter: s.invoiceFooter,
     },
     webshipperConnected: !!s.webshipperToken && !!s.webshipperAccount,
   };
@@ -144,6 +174,15 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
     if (bonus !== null && (bonus < 0 || !Number.isInteger(bonus)))
       return { ok: false, message: "Enter the bonus as a whole number in minor units, e.g. 5000" };
     data.cancelGiftCardBonus = bonus;
+  }
+  if (block.key === "contact-us") {
+    const inbox = form.str(fd, "supportInboxEmail").trim();
+    if (inbox && !EMAIL_RE.test(inbox)) return { ok: false, message: "Enter a valid email address, or leave it empty" };
+    data.supportInboxEmail = inbox.slice(0, 200);
+  }
+  if (block.key === "invoice") {
+    data.invoiceCompanyNumber = form.str(fd, "invoiceCompanyNumber").trim().slice(0, 100);
+    data.invoiceFooter = form.str(fd, "invoiceFooter").trim().slice(0, 1000);
   }
   const settings = await updateSettings(shop, data);
 
@@ -392,6 +431,45 @@ export default function EditBlock() {
                     Offering a gift card with a bonus is a proven strategy to retain revenue. Customers who accept a gift card keep their
                     value in your store instead of requesting a refund.
                   </s-banner>
+                </s-stack>
+              </Annotated>
+            ) : null}
+
+            {block.key === "contact-us" ? (
+              <Annotated
+                title="Where messages go"
+                text="Each message is emailed with the customer's address as Reply-To, so you can answer straight from your inbox."
+              >
+                <s-email-field
+                  name="supportInboxEmail"
+                  label="Send messages to"
+                  placeholder="Your store's contact email"
+                  defaultValue={s.supportInboxEmail}
+                  details="Leave empty to use the contact email in Shopify (Settings → Store details)."
+                />
+              </Annotated>
+            ) : null}
+
+            {block.key === "invoice" ? (
+              <Annotated
+                title="Company details"
+                text="Printed on every invoice next to your store name and address. Many countries require your company or VAT number on invoices."
+              >
+                <s-stack gap="base">
+                  <s-text-field
+                    name="invoiceCompanyNumber"
+                    label="Company / VAT number"
+                    placeholder="e.g. DK12345678"
+                    defaultValue={s.invoiceCompanyNumber}
+                  />
+                  <s-text-area
+                    name="invoiceFooter"
+                    label="Invoice footer"
+                    rows={3}
+                    placeholder="e.g. bank details, payment terms or a thank-you note"
+                    defaultValue={s.invoiceFooter}
+                    details="Shown at the bottom of the invoice."
+                  />
                 </s-stack>
               </Annotated>
             ) : null}

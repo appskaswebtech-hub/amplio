@@ -26,6 +26,14 @@ import { orderedBlocks } from "../lib/app-blocks";
 import { parseExcludedProducts } from "../lib/edit-rules";
 import { applyForgottenCode } from "../lib/discount-recovery.server";
 import { recordAccept, recordView, strategyOffer, strategyProductIds } from "../lib/strategy-offer.server";
+import type { AcceptLine } from "../lib/analytics-metrics";
+import { recordCancelOutcome, saveRating, saveSupportMessage, shouldAskRating } from "../lib/customer-feedback.server";
+import {
+  checkOrderAddress,
+  customerAddressCheck,
+  resolveAddressCheck,
+  savedSuggestion,
+} from "../lib/address-validation.server";
 
 /**
  * Backend for "Add products to your order" on the thank-you page
@@ -98,7 +106,7 @@ export const loader = withDebug("ty-edit:loader", async ({ request }: LoaderFunc
   const order = found.order;
   const lines = settings.hideFreeItems ? order.lineItems.filter((l) => !l.free) : order.lineItems;
 
-  const [products, offer, options, listProducts, strategyIds] = await Promise.all([
+  const [products, offer, options, listProducts, strategyIds, askRating, addressCheck] = await Promise.all([
     sections.includes("upsell-grid")
       ? suggestedProducts(shop, settings, recentlyViewed(order), order.countryCode).catch((e) => {
           console.error("add-to-order products failed", e);
@@ -114,6 +122,9 @@ export const loader = withDebug("ty-edit:loader", async ({ request }: LoaderFunc
     sections.includes("options") ? lineOptions(found.admin, order).catch(() => ({})) : {},
     sections.includes("upsell-list") ? moreProducts(shop, settings, order).catch(() => []) : [],
     strategyProductIds(shop, "THANK_YOU").catch(() => new Set<string>()),
+    // Rating After Edits; Google's check of the shipping address (Settings → Address Validation).
+    shouldAskRating(shop, settings, order.id).catch(() => false),
+    checkOrderAddress(shop, settings, order, found.admin, eligibility.open),
   ]);
   if (offer) await recordView(shop, offer, found.order.id, found.order.total, found.order.customerId?.split("/").pop() ?? null);
   const offerIds = new Set(offer?.products.map((p) => p.id) ?? []);
@@ -163,6 +174,8 @@ export const loader = withDebug("ty-edit:loader", async ({ request }: LoaderFunc
       },
       options,
       listProducts: listProducts.filter((p) => allowed(p.id, listPicks)),
+      askRating,
+      addressCheck: customerAddressCheck(addressCheck, eligibility.canChangeAddress && sections.includes("address")),
     }),
   );
 });
@@ -180,7 +193,17 @@ const previewEligibility = (settings: ShopSettings) =>
   }) as ReturnType<typeof editEligibility>;
 
 /** Thank-you sections: App blocks that are on and allowed for this order. */
-const THANK_YOU_SECTIONS = ["upsell-grid", "contact", "address", "quantities", "upsell-list", "options", "discount", "cancel"];
+const THANK_YOU_SECTIONS = [
+  "upsell-grid",
+  "contact",
+  "address",
+  "quantities",
+  "upsell-list",
+  "options",
+  "discount",
+  "cancel",
+  "contact-us",
+];
 
 function openSections(settings: ShopSettings, edit: ReturnType<typeof editEligibility>) {
   const allowed: Record<string, boolean> = {
@@ -192,6 +215,8 @@ function openSections(settings: ShopSettings, edit: ReturnType<typeof editEligib
     options: settings.allowVariantSwap && !edit.locked,
     discount: settings.allowDiscountCode,
     cancel: edit.canCancel,
+    // The contact form ("Contact us").
+    "contact-us": settings.allowSupportMessages,
   };
   return orderedBlocks(parseJsonArray(settings.blockOrder))
     .map((b) => b.key as string)
@@ -225,10 +250,30 @@ export const action = withDebug("ty-edit:action", async ({ request }: ActionFunc
     offerId?: string;
     /** Mix and Match (strategy offers only): several variants added in one order edit. */
     items?: Array<{ variantId?: string; quantity?: number }>;
-    type?: "add" | "contact" | "address" | "quantity" | "options" | "discount" | "cancel" | "answer";
+    type?:
+      | "add"
+      | "contact"
+      | "address"
+      | "quantity"
+      | "options"
+      | "discount"
+      | "cancel"
+      | "answer"
+      | "support"
+      | "rating"
+      | "cancel_kept"
+      | "address_check";
     /** answer: the block's Additional details name and the shopper's answer. */
     key?: string;
     value?: string;
+    /** support: the contact form; context EDIT | CANCEL | GENERAL. */
+    message?: string;
+    context?: string;
+    /** rating: 1–5 stars and an optional comment. */
+    stars?: number;
+    comment?: string;
+    /** address_check: use Google's suggestion, or keep the address as entered. */
+    choice?: "use_suggestion" | "confirm";
     code?: string;
     email?: string;
     phone?: string;
@@ -243,6 +288,23 @@ export const action = withDebug("ty-edit:action", async ({ request }: ActionFunc
   const found = await verifiedOrder(shop, String(body.orderId ?? ""), String(body.number ?? ""));
   if (found.status === "pending") return fail("Your order is still being created. Please try again in a moment.", 409);
   if (found.status !== "ok") return fail("Order not found.", 404);
+  const ok = () => cors(Response.json({ ok: true }));
+
+  // These also work once the order can't be changed any more (e.g. right after cancelling).
+  if (body.type === "support") {
+    if (!settings.allowSupportMessages) return fail("The contact form is turned off.", 403);
+    const r = await saveSupportMessage(shop, found.order, settings, body, "THANK_YOU");
+    return r.ok ? ok() : fail(r.error);
+  }
+  if (body.type === "rating") {
+    if (!settings.askEditRating) return fail("Ratings are turned off.", 403);
+    const r = await saveRating(shop, found.order, body, "THANK_YOU");
+    return r.ok ? ok() : fail(r.error);
+  }
+  if (body.type === "cancel_kept") {
+    await recordCancelOutcome(shop, found.order, "KEPT", body.reason);
+    return ok();
+  }
 
   const eligibility = editEligibility(found.order, settings);
   if (!eligibility.open) return fail("This order can no longer be changed.", 403);
@@ -274,7 +336,29 @@ export const action = withDebug("ty-edit:action", async ({ request }: ActionFunc
     const r = await updateAddress(found.admin, found.order, body.address ?? {});
     if (!r.ok) return fail(r.error ?? "Could not update the address.");
     await logEdit(shop, found.order, "ADDRESS", r.details);
-    return cors(Response.json({ ok: true }));
+    await resolveAddressCheck(shop, found.admin, found.order.id, "FIXED");
+    return ok();
+  }
+  if (type === "address_check") {
+    const blocked = needs("address");
+    if (blocked) return blocked;
+    if (body.choice === "confirm") {
+      await resolveAddressCheck(shop, found.admin, found.order.id, "CONFIRMED");
+      return ok();
+    }
+    const s = await savedSuggestion(shop, found.order.id);
+    if (!s) return fail("This suggestion is no longer available.");
+    const r = await updateAddress(found.admin, found.order, {
+      ...found.order.shippingAddress,
+      address1: s.address1,
+      address2: s.address2,
+      city: s.city,
+      zip: s.zip,
+    });
+    if (!r.ok) return fail(r.error ?? "Could not update the address.");
+    await logEdit(shop, found.order, "ADDRESS", r.details);
+    await resolveAddressCheck(shop, found.admin, found.order.id, "SUGGESTION_USED");
+    return ok();
   }
   if (type === "quantity") {
     const blocked = needs("quantities");
@@ -318,7 +402,8 @@ export const action = withDebug("ty-edit:action", async ({ request }: ActionFunc
     const r = await cancelOrder(found.admin, found.order, reason);
     if (!r.ok) return fail(r.error ?? "Could not cancel the order.");
     await logEdit(shop, found.order, "CANCEL", reason);
-    return cors(Response.json({ ok: true }));
+    await recordCancelOutcome(shop, found.order, "CANCELLED", reason);
+    return ok();
   }
 
   if (type === "answer") {
@@ -368,12 +453,13 @@ export const action = withDebug("ty-edit:action", async ({ request }: ActionFunc
   if (!wanted.length || wanted.some((i) => !/^\d+$/.test(i.vid))) return fail("Choose a product.");
 
   const lines: Array<{ variantId: string; quantity: number; discount?: { percent: number; description: string } }> = [];
-  let fromOffer: { id: string; title: string; revenue: number } | null = null;
+  // `bought`: the products, for Analytics (Top Upsell Products, Top Collections).
+  let fromOffer: { id: string; title: string; revenue: number; bought: AcceptLine[] } | null = null;
   if (body.offerId) {
     // From the strategy: check it still applies to this order and offers these variants.
     const offer = await strategyOffer(shop, found.order, "THANK_YOU", deviceOf(request));
     if (!offer || offer.strategy.id !== body.offerId) return fail("This offer is no longer available.");
-    fromOffer = { id: offer.strategy.id, title: offer.strategy.title, revenue: 0 };
+    fromOffer = { id: offer.strategy.id, title: offer.strategy.title, revenue: 0, bought: [] };
     for (const w of wanted) {
       const product = offer.products.find((p) => p.variants.some((v) => v.id === w.vid));
       if (!product) return fail("This offer is no longer available.");
@@ -383,7 +469,9 @@ export const action = withDebug("ty-edit:action", async ({ request }: ActionFunc
         : undefined;
       lines.push({ variantId: `gid://shopify/ProductVariant/${w.vid}`, quantity, discount });
       const price = product.variants.find((v) => v.id === w.vid)!.shopPrice;
-      fromOffer.revenue += price * quantity * (1 - (discount?.percent ?? 0) / 100);
+      const lineRevenue = price * quantity * (1 - (discount?.percent ?? 0) / 100);
+      fromOffer.revenue += lineRevenue;
+      fromOffer.bought.push({ id: product.id, units: quantity, revenue: lineRevenue });
     }
   } else {
     const variantGid = `gid://shopify/ProductVariant/${wanted[0].vid}`;
@@ -395,7 +483,15 @@ export const action = withDebug("ty-edit:action", async ({ request }: ActionFunc
   if (!result.ok) return fail(result.error);
   await logEdit(shop, found.order, "PRODUCT", result.details);
   if (fromOffer) {
-    await recordAccept(shop, fromOffer.id, found.order.id, Math.round(fromOffer.revenue * 100) / 100, found.order.total);
+    await recordAccept(
+      shop,
+      fromOffer.id,
+      found.order.id,
+      Math.round(fromOffer.revenue * 100) / 100,
+      found.order.total,
+      fromOffer.bought,
+      found.order.customerId,
+    );
   }
   void notifyMerchant(
     shop,

@@ -36,7 +36,7 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   ]);
   const currency = ((await shopRes.json()).data?.shop?.currencyCode as string) || "USD";
 
-  // Chart buckets: every UTC hour ("2026-12-16T14") for ranges up to ~3 months, else days.
+  // Chart buckets: every UTC hour ("2026-12-16T14") for a single day, else days.
   const buckets = chartBuckets(range.labels);
   const labels = buckets.keys;
   const revenue = new Map(labels.map((l) => [l, 0]));

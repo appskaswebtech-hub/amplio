@@ -11,6 +11,7 @@ import {
 } from "../lib/strategy-offer.server";
 import { checkoutDiscountCode } from "../lib/checkout-discount.server";
 import { deviceOf } from "../lib/content-blocks.server";
+import { cleanAcceptLines } from "../lib/analytics-metrics";
 
 /**
  * Backend for the checkout extension: the upsell block ("Checkout" placement),
@@ -18,7 +19,9 @@ import { deviceOf } from "../lib/content-blocks.server";
  * POST { type: "offer", placement?, productIds, total, countryCode, currencyCode, customerId, checkoutToken }
  *   → { offer: { id, headline, description, buttonText, discountCode, freeShippingGap, products } | null }
  *   Free shipping: only below the threshold, with the products that reach it.
- * POST { type: "accept", offerId, revenue, checkoutToken, total } → { ok }
+ * POST { type: "accept", offerId, revenue, checkoutToken, total, items?, customerId? } → { ok }
+ *   items: [{ productId, quantity, revenue }], the products added; customerId: the
+ *   signed-in buyer (Analytics: Top Upsell Products, Repeat Purchase Rate).
  */
 export const loader = withDebug(
   "checkout-offer:loader",
@@ -44,6 +47,7 @@ export const action = withDebug(
       checkoutToken?: string | null;
       offerId?: string;
       revenue?: number;
+      items?: unknown;
     };
     const ref =
       typeof body.checkoutToken === "string"
@@ -64,6 +68,8 @@ export const action = withDebug(
           ref,
           Math.max(0, Number(body.revenue) || 0),
           Math.max(0, Number(body.total) || 0),
+          cleanAcceptLines(body.items),
+          typeof body.customerId === "string" ? body.customerId : null,
         );
       return cors(Response.json({ ok: true }));
     }

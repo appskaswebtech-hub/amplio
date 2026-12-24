@@ -16,6 +16,7 @@ import {
 } from "./thank-you-upsell.server";
 import { recentlyViewed, type CustomerOrder } from "./order-edit.server";
 import { prepareContent, resolveContent, type Device } from "./content-blocks.server";
+import { acceptLinesJson, cleanAcceptLines, type AcceptLine } from "./analytics-metrics";
 
 export type StrategyPlacement = Exclude<Placement, "POST_PURCHASE">;
 
@@ -297,17 +298,32 @@ async function writeView(
     .catch((e) => console.error("strategy view event", e));
 }
 
-/** Logs an accepted strategy product with its revenue. */
+/**
+ * Logs an accepted strategy offer with its revenue, the products bought and the
+ * customer (numeric id or GID; Analytics: Top Upsell Products, Repeat Purchase Rate).
+ */
 export async function recordAccept(
   shop: string,
   offerId: string,
   orderRef: string,
   revenue: number,
   orderTotal: number,
+  lines: AcceptLine[] = [],
+  customer: string | null = null,
 ) {
+  const customerRef = customer ? String(customer).split("/").pop()!.slice(0, 100) : "";
   await db.offerEvent
     .create({
-      data: { shop, offerId, type: "ACCEPT", orderRef, revenue, orderTotal },
+      data: {
+        shop,
+        offerId,
+        type: "ACCEPT",
+        orderRef,
+        revenue,
+        orderTotal,
+        lines: acceptLinesJson(cleanAcceptLines(lines)),
+        customerRef: /^\d+$/.test(customerRef) ? customerRef : null,
+      },
     })
     .catch((e) => console.error("strategy accept event", e));
 }

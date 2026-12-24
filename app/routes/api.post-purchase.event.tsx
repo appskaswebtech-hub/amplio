@@ -2,12 +2,16 @@ import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import db from "../db.server";
 import { json, preflight, verifyPostPurchaseToken } from "../lib/post-purchase.server";
 import { withDebug } from "../lib/debug-log.server";
+import { acceptLinesJson, cleanAcceptLines } from "../lib/analytics-metrics";
 
 export const loader = withDebug("pp-event:loader", ({ request }: LoaderFunctionArgs) => preflight(request));
 
 const TYPES = new Set(["VIEW", "ACCEPT", "DECLINE"]);
 
-/** Body: { offerId, type: VIEW|ACCEPT|DECLINE, revenue?, referenceId?, orderTotal? } */
+/**
+ * Body: { offerId, type: VIEW|ACCEPT|DECLINE, revenue?, referenceId?, orderTotal?, customerId?, productIds?, lines? }
+ * lines (ACCEPT): [{ productId, quantity, revenue }], the products bought (Analytics).
+ */
 export const action = withDebug("pp-event:action", async ({ request }: ActionFunctionArgs) => {
   if (request.method === "OPTIONS") return preflight(request);
 
@@ -21,6 +25,7 @@ export const action = withDebug("pp-event:action", async ({ request }: ActionFun
       orderTotal?: number;
       customerId?: string | number | null;
       productIds?: Array<string | number>;
+      lines?: unknown;
     };
     if (!TYPES.has(body.type)) return json({ error: "Bad type" }, { status: 400 });
 
@@ -43,6 +48,7 @@ export const action = withDebug("pp-event:action", async ({ request }: ActionFun
           .map((id) => (String(id).startsWith("gid://") ? String(id) : `gid://shopify/Product/${id}`))
           .slice(0, 20)
           .join(","),
+        lines: body.type === "ACCEPT" ? acceptLinesJson(cleanAcceptLines(body.lines)) : "",
       },
     });
     return json({ ok: true });

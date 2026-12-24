@@ -126,7 +126,8 @@ export function App() {
 
   if (!offer) return null;
 
-  function track(type, revenue = 0) {
+  // `lines` (ACCEPT): the products bought, for Amplio's Analytics.
+  function track(type, revenue = 0, lines = []) {
     return post("/api/post-purchase/event", inputData.token, {
       offerId: offer.id,
       type,
@@ -135,6 +136,7 @@ export function App() {
       orderTotal: Number(inputData.initialPurchase.totalPriceSet.shopMoney.amount) || 0,
       customerId: inputData.initialPurchase.customerId ?? null,
       productIds: products.map((p) => p.productId).filter(Boolean),
+      lines,
     }).catch(() => {});
   }
 
@@ -159,7 +161,15 @@ export function App() {
         return;
       }
       // Upsell revenue = the products, in the store's currency (no tax/shipping).
-      await track("ACCEPT", lineTotal);
+      await track(
+        "ACCEPT",
+        lineTotal,
+        chosen.map((p) => ({
+          productId: p.productId,
+          quantity: quantities[p.variantId],
+          revenue: lineOf(p, quantities[p.variantId]),
+        })),
+      );
       done();
     } catch (e) {
       console.error(e);

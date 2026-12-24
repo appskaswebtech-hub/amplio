@@ -13,14 +13,13 @@ import { parseSupportCosts, type EditTypeKey } from "../lib/support-costs";
 import {
   BigNumber,
   Card,
-  EmptyState,
   IconTile,
   PageTitle,
   formatMoney,
 } from "../components/ui";
 import { DateRangePicker } from "../components/date-range-picker";
 import { chartBuckets, inRange, resolveRange } from "../lib/date-range";
-import { AreaChart, Sparkline, shortDate } from "../components/charts";
+import { AreaChart, Sparkline } from "../components/charts";
 import { BRAND } from "../components/theme";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
@@ -98,7 +97,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   };
 
   // Per day for the tabs' sparklines and the table; the chart is hour by hour
-  // (hourly keys "2026-12-16T14") for ranges up to ~3 months.
+  // (hourly keys "2026-12-16T14") for a single day, else per day.
   const series = seriesFor(range.labels, (d) => d.toISOString().slice(0, 10));
   const buckets = chartBuckets(range.labels);
   const chartSeries = buckets.hourly
@@ -110,12 +109,12 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const steps = [
     {
       done: !!settings.thankYouSeenAt,
-      title: "Add Order Editing to the Thank You page",
+      title: "Add Amplio Upsell to the Thank You page",
       href: "shopify://admin/settings/checkout",
     },
     {
       done: !!settings.orderStatusSeenAt,
-      title: "Add Order Editing to the Order Status page",
+      title: "Add Amplio Upsell to the Order Status page",
       href: "shopify://admin/settings/checkout",
     },
     {
@@ -277,7 +276,6 @@ export default function Dashboard() {
   const [metric, setMetric] = useState<MetricKey>("revenue");
   const [showSteps, setShowSteps] = useState(true);
   const [showAlerts, setShowAlerts] = useState(false);
-  const [showTable, setShowTable] = useState(false);
 
   const money = (n: number) => formatMoney(n, currency);
   const moneyAxis = (n: number) =>
@@ -331,13 +329,11 @@ export default function Dashboard() {
     },
   ];
   const current = metrics.find((m) => m.key === metric)!;
-  // Days for the table; the chart's points are hourly for ranges up to ~3 months.
-  const points = series.map((s) => ({ label: s.label, value: s[metric] }));
+  // The chart's points: hourly for a single day, else daily.
   const chartPoints = chartSeries.map((s) => ({
     label: s.label,
     value: s[metric],
   }));
-  const hasData = points.some((p) => p.value > 0);
 
   const dismissed = fetcher.formData
     ? fetcher.formData.get("intent") === "dismiss"
@@ -529,59 +525,15 @@ export default function Dashboard() {
           </s-query-container>
           <s-divider />
           <s-box padding="base">
-            {hasData ? (
-              <s-stack gap="small">
-                <AreaChart
-                  data={chartPoints}
-                  format={current.format}
-                  axisFormat={current.axis}
-                  label={`${current.label}, ${inRange(range)}`}
-                />
-                <s-stack
-                  direction="inline"
-                  justifyContent="space-between"
-                  alignItems="center"
-                  gap="base"
-                >
-                  <s-text color="subdued">{current.note}</s-text>
-                  <s-button
-                    variant="tertiary"
-                    onClick={() => setShowTable((v) => !v)}
-                  >
-                    {showTable ? "Hide table" : "Show as table"}
-                  </s-button>
-                </s-stack>
-                {showTable ? (
-                  <s-table variant="auto">
-                    <s-table-header-row>
-                      <s-table-header listSlot="primary">Day</s-table-header>
-                      <s-table-header format="numeric" listSlot="secondary">
-                        {current.label}
-                      </s-table-header>
-                    </s-table-header-row>
-                    <s-table-body>
-                      {points
-                        .filter((p) => p.value > 0)
-                        .reverse()
-                        .map((p) => (
-                          <s-table-row key={p.label}>
-                            <s-table-cell>{shortDate(p.label)}</s-table-cell>
-                            <s-table-cell>
-                              {current.format(p.value)}
-                            </s-table-cell>
-                          </s-table-row>
-                        ))}
-                    </s-table-body>
-                  </s-table>
-                ) : null}
-              </s-stack>
-            ) : (
-              <EmptyState
-                icon="chart-line"
-                heading={`No ${current.label.toLowerCase()} ${inRange(range)} yet`}
-                text="The chart fills in as customers edit orders and accept upsells."
+            <s-stack gap="small">
+              <AreaChart
+                data={chartPoints}
+                format={current.format}
+                axisFormat={current.axis}
+                label={`${current.label}, ${inRange(range)}`}
               />
-            )}
+              <s-text color="subdued">{current.note}</s-text>
+            </s-stack>
           </s-box>
         </Card>
 

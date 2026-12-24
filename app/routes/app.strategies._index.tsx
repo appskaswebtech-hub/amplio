@@ -62,7 +62,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const acceptsPerDay = new Map(labels.map((l) => [l, 0]));
   const orderSumPerDay = new Map(labels.map((l) => [l, 0]));
   const viewsPerDay = new Map(labels.map((l) => [l, 0]));
-  // The chart's own buckets: every hour for ranges up to ~3 months, else days.
+  // The chart's own buckets: every hour for a single day, else days.
   const buckets = chartBuckets(labels);
   const perBucket = new Map(buckets.keys.map((k) => [k, 0]));
   for (const a of accepts) {
@@ -105,7 +105,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       conversion: labels.map((l) => (viewsPerDay.get(l)! ? (acceptsPerDay.get(l)! / viewsPerDay.get(l)!) * 100 : 0)),
       views: labels.map((l) => viewsPerDay.get(l)!),
     },
-    // Hourly keys ("2026-12-16T14") make the chart hover hour by hour.
+    // For a single day, hourly keys ("2026-12-16T14") make the chart hover hour by hour.
     chart: {
       labels: buckets.keys,
       postPurchase: buckets.keys.map((k) => round(perBucket.get(k)!)),

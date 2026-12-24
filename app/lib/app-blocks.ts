@@ -77,6 +77,30 @@ export const BLOCKS = [
     field: "allowPickupChange",
     live: false,
   },
+  {
+    key: "contact-us",
+    title: "Contact Form",
+    text: "Let customers send you a message while editing or cancelling their order. It's emailed to you and shown in Analytics.",
+    icon: "chat",
+    field: "allowSupportMessages",
+    live: true,
+  },
+  {
+    key: "rating",
+    title: "Rating After Edits",
+    text: "Ask customers to rate how easy it was to change their order, from 1 to 5 stars.",
+    icon: "star",
+    field: "askEditRating",
+    live: true,
+  },
+  {
+    key: "invoice",
+    title: "Invoice Download",
+    text: "Let customers download a printable invoice from the order status page.",
+    icon: "receipt",
+    field: "allowInvoiceDownload",
+    live: true,
+  },
 ] as const;
 
 export type BlockKey = (typeof BLOCKS)[number]["key"];

@@ -1,5 +1,6 @@
 import { Sparkline } from "./charts";
 import { BRAND, TONE_TINT, type TileTone } from "./theme";
+import { CalcLabel, NAME_UNDERLINE_COLOR, type Calc } from "./calc-tip";
 
 /** Small shared building blocks for the admin pages. */
 
@@ -119,7 +120,7 @@ export function BigNumber({ children }: { children: React.ReactNode }) {
   return <s-heading accessibilityRole="none">{children}</s-heading>;
 }
 
-/** Metric label; hovering it shows the explanation (no underline, as the client asked). */
+/** Metric label; hovering it shows the explanation, signalled by a dotted underline (as in the reference). */
 export function DashedLabel({
   id,
   children,
@@ -129,10 +130,19 @@ export function DashedLabel({
   children: React.ReactNode;
   note?: string;
 }) {
+  const explained = !!(note && id);
   return (
     <s-stack direction="inline">
-      <s-text interestFor={note ? id : undefined}>{children}</s-text>
-      {note && id ? <s-tooltip id={id}>{note}</s-tooltip> : null}
+      <span
+        style={
+          explained
+            ? { display: "inline-block", alignSelf: "flex-start", borderBottom: `1px dotted ${NAME_UNDERLINE_COLOR}` }
+            : undefined
+        }
+      >
+        <s-text interestFor={explained ? id : undefined}>{children}</s-text>
+      </span>
+      {explained ? <s-tooltip id={id}>{note}</s-tooltip> : null}
     </s-stack>
   );
 }
@@ -239,13 +249,14 @@ export const CARD_SHADOW =
  * Applies the same look to Polaris' own components, app-wide (design only):
  * - s-section blocks get our corners and shadow,
  * - s-button CTAs get Shopify's 12px corners (measured on its 28px buttons),
- * - s-text with a tooltip loses Polaris' dotted underline (its only use of --p-color-border).
+ * - s-text with a tooltip loses Polaris' own dotted underline (its only use of
+ *   --p-color-border): Polaris draws it for mouse pointers only, so names with a hover
+ *   explanation draw the same dotted line themselves (DashedLabel, CalcLabel) on every device.
  * Polaris reads these variables inside its shadow DOM.
  */
 export const BLOCK_CSS = [
   `s-section{--s-section-border-radius-f4125:${CARD_RADIUS}px;--s-section-shadow-f4125:${CARD_SHADOW};--p-border-radius-container-f4125:${CARD_RADIUS}px;--p-shadow-container-f4125:${CARD_SHADOW}}`,
   `s-button{--p-border-radius-action-f4125:12px}`,
-  // No dotted line under metric labels that have a hover explanation; the tooltip still shows.
   `s-text{--p-color-border-f4125:transparent}`,
 ].join("");
 
@@ -274,17 +285,19 @@ export function Card({
   );
 }
 
-/** Small KPI card like Shopify Analytics: label, value, sparkline on the right. */
+/** Small KPI card like Shopify Analytics: label, value, sparkline on the right. `calc`: how it's calculated, on hover. */
 export function KpiCard({
   label,
   value,
   spark,
   hint,
+  calc,
 }: {
   label: string;
   value: string;
   spark?: number[];
   hint?: string;
+  calc?: Calc;
 }) {
   return (
     <Card
@@ -296,10 +309,16 @@ export function KpiCard({
       <s-grid gridTemplateColumns="minmax(0, 1fr) auto" gap="small" alignItems="center">
         <s-stack gap="small-400">
           <span
-            title={label}
+            title={calc ? undefined : label}
             style={{ display: "block", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
           >
-            <s-text type="strong">{label}</s-text>
+            {calc ? (
+              <CalcLabel title={label} calc={calc}>
+                <s-text type="strong">{label}</s-text>
+              </CalcLabel>
+            ) : (
+              <s-text type="strong">{label}</s-text>
+            )}
           </span>
           <s-text type="strong">{value}</s-text>
           {hint ? <s-text color="subdued">{hint}</s-text> : null}

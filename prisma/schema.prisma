@@ -116,6 +116,7 @@ model ShopSettings {
   slackEnabled         Boolean @default(true)
   notifyOnUpsell       Boolean @default(true)
   notifyOnSurvey       Boolean @default(false)
+  notifyOnSupport      Boolean @default(true) // a customer sent a message from the contact form
 
   // Settings → Post-Purchase Editing
   timeWindows          String  @default("[]") // JSON [{from:"HH:MM",to:"HH:MM",minutes}]
@@ -144,6 +145,20 @@ model ShopSettings {
   trackingEnabled      Boolean @default(true)
   trackingHeading      String  @default("Track your order")
   brandColor           String  @default("#2563eb")
+
+  // App blocks → Contact Form, Rating After Edits, Invoice Download
+  allowSupportMessages Boolean @default(true)
+  supportInboxEmail    String  @default("") // "" = the store's email from Shopify
+  askEditRating        Boolean @default(true)
+  allowInvoiceDownload Boolean @default(false)
+  invoiceCompanyNumber String  @default("") // company / VAT number printed on invoices
+  invoiceFooter        String  @default("")
+
+  // Settings → Address Validation (Google Address Validation API)
+  addressValidationEnabled   Boolean @default(false)
+  googleAddressKey           String  @default("") // AES-256-GCM encrypted
+  addressValidationCountries String  @default("[]") // JSON ["DK", ...]; [] = every supported region
+  addressValidationTag       Boolean @default(true) // tag orders whose address is still unconfirmed
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -230,6 +245,8 @@ model OfferEvent {
   orderTotal Float   @default(0) // original order total, for "Upsell vs. AOV"
   customerRef String? // customer id (or email) - "Product Offer Behavior" needs what they already saw
   productIds  String  @default("") // VIEW: comma-separated product GIDs shown
+  // ACCEPT: the products bought, JSON [{ id: product GID, units, revenue }] ("" before Dec 2026)
+  lines       String  @default("")
   createdAt DateTime @default(now())
 
   @@index([shop, type, createdAt])
@@ -337,4 +354,86 @@ model IntegrationConnection {
   updatedAt   DateTime @updatedAt
 
   @@unique([shop, provider])
+}
+
+/// A message a customer sent from the contact form on the thank-you or order status page.
+model SupportMessage {
+  id        String   @id @default(cuid())
+  shop      String
+  orderId   String
+  orderName String
+  email     String
+  message   String
+  context   String   @default("GENERAL") // EDIT | CANCEL | GENERAL
+  source    String // THANK_YOU | ORDER_STATUS
+  emailed   Boolean  @default(false) // sent to the store's inbox
+  createdAt DateTime @default(now())
+
+  @@index([shop, createdAt])
+  @@index([shop, orderId])
+}
+
+/// A customer's 1–5 star rating of changing their order (one per order).
+model EditRating {
+  id        String   @id @default(cuid())
+  shop      String
+  orderId   String
+  orderName String
+  stars     Int
+  comment   String   @default("")
+  source    String // THANK_YOU | ORDER_STATUS
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([shop, orderId])
+  @@index([shop, createdAt])
+}
+
+/// Customer actions that aren't order edits. INVOICE: an invoice downloaded or printed.
+model CustomerEvent {
+  id        String   @id @default(cuid())
+  shop      String
+  orderId   String
+  orderName String   @default("")
+  type      String
+  createdAt DateTime @default(now())
+
+  @@index([shop, type, createdAt])
+}
+
+/// How a cancellation went: KEPT (opened the cancel form, then kept the order), CANCELLED,
+/// or REORDERED (cancelled, then ordered again within 24 hours). checkedAt: the reorder check ran.
+model CancelOutcome {
+  id         String    @id @default(cuid())
+  shop       String
+  orderId    String
+  orderName  String
+  reason     String    @default("")
+  outcome    String
+  customerId String?
+  email      String?
+  reorderId  String?
+  checkedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([shop, createdAt])
+  @@index([outcome, checkedAt])
+}
+
+/// Google's verdict on an order's shipping address, and what the customer did about it.
+model AddressCheck {
+  id          String   @id @default(cuid())
+  shop        String
+  orderId     String
+  orderName   String
+  countryCode String
+  verdict     String // OK | SUGGEST | FIX | ERROR
+  suggestion  String   @default("") // JSON {address1, address2, city, zip}
+  outcome     String   @default("PENDING") // PENDING | SUGGESTION_USED | FIXED | CONFIRMED
+  tagged      Boolean  @default(false) // the order carries the "Amplio: check address" tag
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([shop, orderId])
+  @@index([shop, createdAt])
 }

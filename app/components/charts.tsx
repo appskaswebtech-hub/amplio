@@ -263,10 +263,13 @@ function usePlotArea(box: RefObject<HTMLDivElement | null>) {
 
 /** Fewest pixels between two day labels under the hourly chart. */
 const DAY_LABEL_GAP = 56;
+/** Fewest pixels between two hour labels ("14:00") under a single day's chart. */
+const HOUR_LABEL_GAP = 44;
 
 /**
  * One point per hour (`hours` = "YYYY-MM-DDTHH", 24 per day from 00), so hovering moves
- * hour by hour ("Dec 16, 14:00"), with only the days on the x-axis.
+ * hour by hour ("Dec 16, 14:00"). Over several days only the days are on the x-axis;
+ * a single day shows its hours (00:00, 02:00 … 22:00) with the date under them.
  */
 export function HourlyAreaChart({
   hours,
@@ -286,12 +289,22 @@ export function HourlyAreaChart({
   height?: number;
   showLegend?: boolean;
 }) {
+  const day = hours[0]?.slice(0, 10) ?? "";
+  const oneDay = hours.length > 0 && hours.every((h) => h.startsWith(day));
   return (
     <OwnAxisAreaChart
       keys={hours}
       ticks={hours.flatMap((h, index) =>
-        index % 24 === 0 ? [{ index, text: shortDate(h.slice(0, 10)) }] : [],
+        oneDay
+          ? index % 2 === 0
+            ? [{ index, text: `${h.slice(11, 13)}:00` }]
+            : []
+          : index % 24 === 0
+            ? [{ index, text: shortDate(h.slice(0, 10)) }]
+            : [],
       )}
+      caption={oneDay ? shortDate(day) : undefined}
+      gap={oneDay ? HOUR_LABEL_GAP : DAY_LABEL_GAP}
       titleFormatter={hourTitle}
       series={series}
       format={format}
@@ -307,11 +320,14 @@ export function HourlyAreaChart({
  * Area chart whose x-axis labels are drawn here, in a row under the plot area
  * measured from the chart (Polaris Viz's own x-axis is hidden), so they never
  * touch the line. `ticks` are the points that may get a label; every k-th one
- * is shown so labels stay DAY_LABEL_GAP apart.
+ * is shown so labels stay `gap` pixels apart. `caption` is a second line under
+ * the first label (a single day's date under its hours).
  */
 function OwnAxisAreaChart({
   keys,
   ticks,
+  caption,
+  gap = DAY_LABEL_GAP,
   titleFormatter,
   series,
   format,
@@ -322,6 +338,8 @@ function OwnAxisAreaChart({
 }: {
   keys: string[];
   ticks: { index: number; text: string }[];
+  caption?: string;
+  gap?: number;
   titleFormatter: (v: string | number | null) => string;
   series: Series[];
   format: (n: number) => string;
@@ -338,11 +356,21 @@ function OwnAxisAreaChart({
   // Points between two ticks, then every k-th tick so the labels don't touch.
   const apart = ticks.length > 1 ? ticks[1].index - ticks[0].index : 1;
   const step = plot
-    ? Math.max(1, Math.ceil(DAY_LABEL_GAP / ((apart / last) * plot.width)))
+    ? Math.max(1, Math.ceil(gap / ((apart / last) * plot.width)))
     : 1;
+  // The label row, plus a line for the caption: the plot gives up that height.
+  const axis = caption ? 36 : 20;
+  const labelStyle = {
+    position: "absolute",
+    transform: "translateX(-50%)",
+    fontSize: 11,
+    lineHeight: "16px",
+    color: "#616161",
+    whiteSpace: "nowrap",
+  } as const;
   return (
     <div ref={box} style={{ position: "relative" }}>
-      <Frame height={height - 20 - (showLegend ? 24 : 0)} filled label={label}>
+      <Frame height={height - axis - (showLegend ? 24 : 0)} filled label={label}>
         <LineChart
           data={series.map((s, i) => ({
             name: s.label,
@@ -362,7 +390,7 @@ function OwnAxisAreaChart({
         />
       </Frame>
       {/* x-axis labels, under the point each one belongs to. */}
-      <div aria-hidden="true" style={{ position: "relative", height: 20 }}>
+      <div aria-hidden="true" style={{ position: "relative", height: axis }}>
         {plot
           ? ticks.map((t, i) =>
               // The very last point's label would stick out past the chart.
@@ -370,14 +398,9 @@ function OwnAxisAreaChart({
                 <span
                   key={t.index}
                   style={{
-                    position: "absolute",
+                    ...labelStyle,
                     top: 4,
                     left: plot.left + (t.index / last) * plot.width,
-                    transform: "translateX(-50%)",
-                    fontSize: 11,
-                    lineHeight: "16px",
-                    color: "#616161",
-                    whiteSpace: "nowrap",
                   }}
                 >
                   {t.text}
@@ -385,6 +408,17 @@ function OwnAxisAreaChart({
               ),
             )
           : null}
+        {plot && caption && ticks.length ? (
+          <span
+            style={{
+              ...labelStyle,
+              top: 20,
+              left: plot.left + (ticks[0].index / last) * plot.width,
+            }}
+          >
+            {caption}
+          </span>
+        ) : null}
       </div>
       {/* Legend, like Polaris Viz's. */}
       {!showLegend ? null : ready ? (
